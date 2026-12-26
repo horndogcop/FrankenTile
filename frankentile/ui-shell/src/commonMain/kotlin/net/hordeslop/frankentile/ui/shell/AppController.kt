@@ -17,6 +17,7 @@ import net.hordeslop.frankentile.core.model.DryRunEstimate
 import net.hordeslop.frankentile.core.model.HordeModelInfo
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
+import net.hordeslop.frankentile.core.model.PreUpscaleConfig
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TileOverride
@@ -358,6 +359,27 @@ internal class AppController(
                     refreshCacheBytes()
                 }
                 .onFailure { err -> editorError = readableError(err) }
+        }
+    }
+
+    fun clearPreUpscaleCache(job: JobRecord) {
+        scope.launch {
+            val latest = container.jobRepository.getById(job.id) ?: job
+            val pre = (latest.mode as? UpscaleModeConfig.Img2Img)
+                ?.preUpscale as? PreUpscaleConfig.RemoteAlchemist
+                ?: return@launch
+            val forms = pre.extraForms.map { it.apiName }.distinct().sorted().joinToString(",").ifEmpty { "none" }
+            val suffix = "/${pre.upscaler.apiName}/$forms"
+            val matchingKeys = latest.preUpscaleCacheEntries.keys.filter { it.endsWith(suffix) }
+            if (matchingKeys.isEmpty()) {
+                container.jobOrchestrator.clearPreUpscaleCache(latest.id, null)
+            } else {
+                matchingKeys.forEach { key ->
+                    container.jobOrchestrator.clearPreUpscaleCache(latest.id, key)
+                }
+            }
+            refreshCacheBytes()
+            editorStatus = "Cleared cached Remote Alchemist Pass-1 image. Next run will regenerate Pass 1."
         }
     }
 

@@ -75,6 +75,7 @@ fun EditorScreen(
     onEstimateCost: (UpscaleModeConfig.Img2Img, TileConfig) -> Unit,
     onFetchModels: () -> Unit,
     onExportOutput: () -> Unit,
+    onClearPreUpscaleCache: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val job = state.activeJob
@@ -196,6 +197,7 @@ fun EditorScreen(
                 },
                 onEstimateCost = { i2i -> onEstimateCost(i2i, job.plan.config) },
                 onFetchModels = onFetchModels,
+                onClearPreUpscaleCache = onClearPreUpscaleCache,
             )
 
             TilingConfigCard(

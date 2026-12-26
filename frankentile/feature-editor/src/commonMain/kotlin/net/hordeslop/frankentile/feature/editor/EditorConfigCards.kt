@@ -58,6 +58,7 @@ internal fun ModeConfigCard(
     onUpdateMode: (UpscaleModeConfig) -> Unit,
     onEstimateCost: (UpscaleModeConfig.Img2Img) -> Unit,
     onFetchModels: () -> Unit,
+    onClearPreUpscaleCache: () -> Unit = {},
 ) {
     val isAlchemist = job.mode is UpscaleModeConfig.Alchemist
 
@@ -360,11 +361,18 @@ internal fun ModeConfigCard(
                 )
                 if (!scaleInvalid) {
                     Text(
-                        text = "Output ${job.plan.outputWidth}×${job.plan.outputHeight} px · sent directly to AI Horde i2i (rounded to multiples of 64, cropped locally without resizing).",
+                        text = "Output ${job.plan.outputWidth}×${job.plan.outputHeight} px · tiles edge-padded to multiples of 64 and cropped cleanly after img2img.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+
+                PreUpscaleAndSharpenSection(
+                    job = job,
+                    mode = mode,
+                    onUpdateMode = { onUpdateMode(it) },
+                    onClearPreUpscaleCache = onClearPreUpscaleCache,
+                )
 
                 FtSwitchRow(
                     label = "Use shared seed across tiles",

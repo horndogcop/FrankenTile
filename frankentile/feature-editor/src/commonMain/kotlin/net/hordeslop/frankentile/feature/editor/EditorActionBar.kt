@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.JobStatus
 import net.hordeslop.frankentile.core.orchestrator.ActiveJobState
+import net.hordeslop.frankentile.core.orchestrator.JobPhase
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
@@ -45,7 +46,11 @@ internal fun EditorActionBar(
 
     FtSurfaceCard {
         val total = activeState.totalTiles.coerceAtLeast(1)
-        val fraction = activeState.completedTiles.toFloat() / total.toFloat()
+        val fraction = if (activeState.activePhase == JobPhase.PASS_1_PRE_UPSCALE && activeState.pass1TotalUnits > 0) {
+            activeState.pass1CompletedUnits.toFloat() / activeState.pass1TotalUnits.toFloat()
+        } else {
+            activeState.completedTiles.toFloat() / total.toFloat()
+        }
         val isRunning = activeState.status == JobStatus.RUNNING
         val isPaused = activeState.status == JobStatus.PAUSED
         val hasFailed = activeState.failedTiles > 0
@@ -57,9 +62,25 @@ internal fun EditorActionBar(
         }
         val primaryAction = if (canResume || hasFailed) onResume else onStartUpscale
 
+        val phaseSummary = when (activeState.activePhase) {
+            JobPhase.PASS_1_PRE_UPSCALE -> {
+                val p1Total = activeState.pass1TotalUnits.coerceAtLeast(1)
+                "Pass 1 (Remote Alchemist ${activeState.pass1CompletedUnits}/$p1Total)"
+            }
+            JobPhase.PASS_2_UPSCALE -> buildString {
+                if (activeState.pass1CacheHit) {
+                    append("Pass 1 cached (0 kudos) · ")
+                } else if (activeState.pass1TotalUnits > 0) {
+                    append("Pass 2 (img2img) · ")
+                }
+                append("${activeState.completedTiles}/${activeState.totalTiles} done")
+            }
+            JobPhase.STITCHING -> "Stitching ${activeState.completedTiles}/${activeState.totalTiles} tiles…"
+        }
+
         FtSectionHeader(
             title = "Job Controls",
-            subtitle = "Status: ${activeState.status} · ${activeState.completedTiles}/${activeState.totalTiles} done" +
+            subtitle = "Status: ${activeState.status} · $phaseSummary" +
                 if (activeState.failedTiles > 0) " · ${activeState.failedTiles} failed" else "",
         )
 

@@ -200,6 +200,9 @@ fun FrankenTileApp(
                                 val preview = controller.outputPreview ?: return@EditorScreen
                                 controller.exportOutput(current, preview, settings)
                             },
+                            onClearPreUpscaleCache = {
+                                activeJob?.let { controller.clearPreUpscaleCache(it) }
+                            },
                         )
 
                         FrankenTileDestination.HISTORY -> HistoryScreen(

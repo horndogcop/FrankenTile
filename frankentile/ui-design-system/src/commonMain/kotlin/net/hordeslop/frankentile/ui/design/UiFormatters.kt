@@ -26,6 +26,7 @@ import net.hordeslop.frankentile.core.model.ExportFormat
 import net.hordeslop.frankentile.core.model.FeatherCurve
 import net.hordeslop.frankentile.core.model.FrankenTileError
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
+import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UserQuota
 import net.hordeslop.frankentile.core.model.toReadableMessage
@@ -188,4 +189,19 @@ fun ColorMatchMode.displayLabel(): String = when (this) {
     ColorMatchMode.NONE -> "None"
     ColorMatchMode.LINEAR_GAIN_OFFSET -> "Linear Gain/Offset"
     ColorMatchMode.OVERLAP_MEAN_SHIFT -> "Overlap Mean Shift"
+}
+
+fun ScaleMismatchStrategy.displayLabel(): String = when (this) {
+    ScaleMismatchStrategy.RESIZE_BEFORE_I2I -> "Local Resize Before i2i"
+    ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE -> "Full-Native i2i -> Downscale After"
+    ScaleMismatchStrategy.SERVER_LATENT_RESIZE -> "Server Latent Downscale (Horde)"
+}
+
+fun ScaleMismatchStrategy.descriptionText(): String = when (this) {
+    ScaleMismatchStrategy.RESIZE_BEFORE_I2I ->
+        "Resizes pre-upscaled tiles locally to the i2i target, edge-pads to a multiple of 64, and uploads 1:1."
+    ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE ->
+        "Runs i2i at full native pre-upscaled resolution (when <= 2048 px per tile), then resizes locally after stitching."
+    ScaleMismatchStrategy.SERVER_LATENT_RESIZE ->
+        "Uploads native tiles and requests smaller multiple-of-64 dimensions so AI Horde workers downscale in latent space."
 }
