@@ -184,7 +184,8 @@ object PreUpscalePipeline {
         return LocalResampler.resize(cropped, targetWidth, targetHeight, nonFixedFilter(reconcileFilter))
     }
 
-    internal fun cropRegion(source: RawPixelImage, x: Int, y: Int, width: Int, height: Int): RawPixelImage {
+    /** Extracts a rectangular RGBA region of size `[width] x [height]` starting at `([x], [y])`. */
+    fun cropRegion(source: RawPixelImage, x: Int, y: Int, width: Int, height: Int): RawPixelImage {
         require(width > 0 && height > 0 && source.width > 0 && source.height > 0) {
             "Crop source (${source.width}x${source.height}) and region (${width}x${height}) must be positive."
         }
