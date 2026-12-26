@@ -4,15 +4,14 @@ package net.hordeslop.frankentile.core.imaging
 
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.EdgePaddingMode
+import net.hordeslop.frankentile.core.model.LocalResizeFilter
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TilePlan
 import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.platform.RawPixelImage
-import kotlin.math.floor
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -291,77 +290,9 @@ class DefaultEdgePadder : EdgePadder {
  * Bilinear resizer operating in premultiplied linear RGB to avoid dark edge halos
  * around semi-transparent pixels and preserve tonal accuracy across scales.
  */
-class DefaultImageResizer : ImageResizer {
-    override fun resize(source: RawPixelImage, targetWidth: Int, targetHeight: Int): RawPixelImage {
-        require(targetWidth > 0 && targetHeight > 0) {
-            "Target dimensions must be positive, got ${targetWidth}x$targetHeight"
-        }
-        if (source.width == targetWidth && source.height == targetHeight) {
-            return source.copy(rgba = source.rgba.copyOf())
-        }
-
-        val out = ByteArray(targetWidth * targetHeight * 4)
-        val scaleX = source.width.toDouble() / targetWidth.toDouble()
-        val scaleY = source.height.toDouble() / targetHeight.toDouble()
-
-        for (y in 0 until targetHeight) {
-            val srcY = ((y + 0.5) * scaleY - 0.5).coerceIn(0.0, (source.height - 1).toDouble())
-            val y0 = floor(srcY).toInt()
-            val y1 = min(y0 + 1, source.height - 1)
-            val fy = (srcY - y0).toFloat()
-
-            for (x in 0 until targetWidth) {
-                val srcX = ((x + 0.5) * scaleX - 0.5).coerceIn(0.0, (source.width - 1).toDouble())
-                val x0 = floor(srcX).toInt()
-                val x1 = min(x0 + 1, source.width - 1)
-                val fx = (srcX - x0).toFloat()
-
-                val w00 = (1f - fx) * (1f - fy)
-                val w10 = fx * (1f - fy)
-                val w01 = (1f - fx) * fy
-                val w11 = fx * fy
-
-                val i00 = PixelOps.offset(x0, y0, source.width)
-                val i10 = PixelOps.offset(x1, y0, source.width)
-                val i01 = PixelOps.offset(x0, y1, source.width)
-                val i11 = PixelOps.offset(x1, y1, source.width)
-
-                val a00 = PixelOps.byteToInt(source.rgba[i00 + 3]) / 255f
-                val a10 = PixelOps.byteToInt(source.rgba[i10 + 3]) / 255f
-                val a01 = PixelOps.byteToInt(source.rgba[i01 + 3]) / 255f
-                val a11 = PixelOps.byteToInt(source.rgba[i11 + 3]) / 255f
-
-                val a = a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11
-                val dstIdx = PixelOps.offset(x, y, targetWidth)
-                if (a <= 1e-6f) {
-                    continue
-                }
-
-                val rPremul = PixelOps.srgbToLinear(source.rgba[i00]) * a00 * w00 +
-                    PixelOps.srgbToLinear(source.rgba[i10]) * a10 * w10 +
-                    PixelOps.srgbToLinear(source.rgba[i01]) * a01 * w01 +
-                    PixelOps.srgbToLinear(source.rgba[i11]) * a11 * w11
-                val gPremul = PixelOps.srgbToLinear(source.rgba[i00 + 1]) * a00 * w00 +
-                    PixelOps.srgbToLinear(source.rgba[i10 + 1]) * a10 * w10 +
-                    PixelOps.srgbToLinear(source.rgba[i01 + 1]) * a01 * w01 +
-                    PixelOps.srgbToLinear(source.rgba[i11 + 1]) * a11 * w11
-                val bPremul = PixelOps.srgbToLinear(source.rgba[i00 + 2]) * a00 * w00 +
-                    PixelOps.srgbToLinear(source.rgba[i10 + 2]) * a10 * w10 +
-                    PixelOps.srgbToLinear(source.rgba[i01 + 2]) * a01 * w01 +
-                    PixelOps.srgbToLinear(source.rgba[i11 + 2]) * a11 * w11
-
-                out[dstIdx] = PixelOps.linearToSrgb(rPremul / a)
-                out[dstIdx + 1] = PixelOps.linearToSrgb(gPremul / a)
-                out[dstIdx + 2] = PixelOps.linearToSrgb(bPremul / a)
-                out[dstIdx + 3] = PixelOps.clampByte(a)
-            }
-        }
-
-        return RawPixelImage(
-            width = targetWidth,
-            height = targetHeight,
-            rgba = out,
-            hasAlpha = source.hasAlpha,
-        )
-    }
+class DefaultImageResizer(
+    private val defaultFilter: LocalResizeFilter = LocalResizeFilter.BILINEAR,
+) : ImageResizer {
+    override fun resize(source: RawPixelImage, targetWidth: Int, targetHeight: Int): RawPixelImage =
+        LocalResampler.resize(source, targetWidth, targetHeight, defaultFilter)
 }
