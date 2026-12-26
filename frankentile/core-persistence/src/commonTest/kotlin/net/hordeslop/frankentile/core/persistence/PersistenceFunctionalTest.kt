@@ -5,9 +5,12 @@ package net.hordeslop.frankentile.core.persistence
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import net.hordeslop.frankentile.core.model.AlchemistUpscaler
+import net.hordeslop.frankentile.core.model.HordeTaskId
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
+import net.hordeslop.frankentile.core.model.LocalResizeFilter
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
+import net.hordeslop.frankentile.core.model.PreUpscaleConfig
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
@@ -181,8 +184,17 @@ class PersistenceFunctionalTest {
     }
 
     @Test
-    fun jobRecordReferencedBlobKeysIncludesSourceThumbnailOutputAndTiles() {
-        val job = sampleJob(id = "j1", updatedAt = 1_000L)
+    fun jobRecordReferencedBlobKeysIncludesSourceThumbnailOutputTilesAndPreUpscaleCache() {
+        val job = sampleJob(id = "j1", updatedAt = 1_000L).copy(
+            preUpscaleCacheEntries = mapOf(
+                "job/j1/preupscale/full/RealESRGAN_x4plus/none" to PreUpscaleCacheEntry(
+                    blobKey = "job/j1/preupscale-full.bin",
+                    hordeTaskId = HordeTaskId("pass1-task-1"),
+                    width = 2048,
+                    height = 2048,
+                ),
+            ),
+        )
         val keys = job.referencedBlobKeys(outputBlobKey = "job/j1/output.bin")
         assertEquals(
             setOf(
@@ -190,9 +202,31 @@ class PersistenceFunctionalTest {
                 "job/j1/thumb.bin",
                 "job/j1/output.bin",
                 "job/j1/tile-r0c0.bin",
+                "job/j1/preupscale-full.bin",
             ),
             keys,
         )
+    }
+
+    @Test
+    fun purgeUnusedPreservesPreUpscaleCacheBlobsReferencedByActiveJob() = runTest {
+        val blobs = FakeBlobStorage()
+        val cache = LocalArtifactCache(blobs, keyPrefix = "job/")
+        val job = sampleJob(id = "j1", updatedAt = 1_000L).copy(
+            preUpscaleCacheEntries = mapOf(
+                "k1" to PreUpscaleCacheEntry(blobKey = "job/j1/preupscale.bin"),
+            ),
+        )
+        cache.putBlob("job/j1/source.bin", ByteArray(4))
+        cache.putBlob("job/j1/thumb.bin", ByteArray(4))
+        cache.putBlob("job/j1/tile-r0c0.bin", ByteArray(4))
+        cache.putBlob("job/j1/preupscale.bin", ByteArray(8))
+        cache.putBlob("job/deleted/preupscale.bin", ByteArray(12))
+
+        val freed = cache.purgeUnused(job.referencedBlobKeys())
+        assertEquals(12L, freed)
+        assertNotNull(cache.getBlob("job/j1/preupscale.bin"))
+        assertNull(cache.getBlob("job/deleted/preupscale.bin"))
     }
 
     @Test
@@ -255,5 +289,12 @@ class PersistenceFunctionalTest {
         assertEquals(2.0, loaded.plan.config.scaleFactor)
         assertEquals(1024, loaded.plan.tiles.single().effectiveRequestWidth)
         assertEquals(1024, loaded.plan.tiles.single().effectiveRequestHeight)
+        val i2i = loaded.mode as UpscaleModeConfig.Img2Img
+        assertEquals(
+            PreUpscaleConfig.Local(filter = LocalResizeFilter.BICUBIC_CATMULL_ROM),
+            i2i.preUpscale,
+        )
+        assertEquals(false, i2i.unsharpMask.enabled)
+        assertTrue(loaded.preUpscaleCacheEntries.isEmpty())
     }
 }

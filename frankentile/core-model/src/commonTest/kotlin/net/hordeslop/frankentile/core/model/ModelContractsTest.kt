@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0 OR Unlicense
 package net.hordeslop.frankentile.core.model
 
+import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class ModelContractsTest {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
 
     @Test
     fun defaultUploadAndExportFormatsDefaultToPng() {
@@ -20,5 +30,98 @@ class ModelContractsTest {
         val appSettings = AppSettings()
         assertEquals(UploadFormat.PNG, appSettings.defaultTileConfig.uploadFormat)
         assertEquals(ExportFormat.PNG, appSettings.defaultExportConfig.format)
+    }
+
+    @Test
+    fun img2ImgDefaultsToCatmullRomLocalPreUpscaleAndDisabledUnsharpMask() {
+        val mode = UpscaleModeConfig.Img2Img()
+        val pre = mode.preUpscale as PreUpscaleConfig.Local
+        assertEquals(LocalResizeFilter.BICUBIC_CATMULL_ROM, pre.filter)
+        assertEquals(2, pre.pixelArtScale)
+        assertEquals(ScaleMismatchStrategy.RESIZE_BEFORE_I2I, pre.mismatchStrategy)
+        assertEquals(LocalResizeFilter.BICUBIC_CATMULL_ROM, pre.reconcileFilter)
+        assertEquals(false, mode.unsharpMask.enabled)
+        assertEquals(0.5f, mode.unsharpMask.amount)
+        assertEquals(1.0f, mode.unsharpMask.radiusPx)
+        assertEquals(4, mode.unsharpMask.threshold)
+        assertTrue(mode.unsharpMask.luminanceOnly)
+    }
+
+    @Test
+    fun allTwelveLocalFiltersAndElevenAlchemistUpscalersPresent() {
+        assertEquals(12, LocalResizeFilter.entries.size)
+        assertEquals(11, AlchemistUpscaler.entries.size)
+        assertEquals(3, ScaleMismatchStrategy.entries.size)
+    }
+
+    @Test
+    fun unsharpMaskAndPixelArtScaleValidateBounds() {
+        assertFailsWith<IllegalArgumentException> { UnsharpMaskConfig(amount = -0.1f) }
+        assertFailsWith<IllegalArgumentException> { UnsharpMaskConfig(amount = 2.1f) }
+        assertFailsWith<IllegalArgumentException> { UnsharpMaskConfig(amount = Float.NaN) }
+        assertFailsWith<IllegalArgumentException> { UnsharpMaskConfig(radiusPx = 0.4f) }
+        assertFailsWith<IllegalArgumentException> { UnsharpMaskConfig(radiusPx = 5.1f) }
+        assertFailsWith<IllegalArgumentException> { UnsharpMaskConfig(threshold = -1) }
+        assertFailsWith<IllegalArgumentException> { UnsharpMaskConfig(threshold = 33) }
+        assertFailsWith<IllegalArgumentException> { PreUpscaleConfig.Local(pixelArtScale = 1) }
+        assertFailsWith<IllegalArgumentException> { PreUpscaleConfig.Local(pixelArtScale = 7) }
+    }
+
+    @Test
+    fun preUpscaleCacheKeyIsOrderIndependentAndDeduplicatesExtraForms() {
+        val id = JobId("job-42")
+        val k1 = preUpscaleCacheKey(
+            jobId = id,
+            scope = "full",
+            upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            extraForms = listOf(AlchemistExtraForm.GFPGAN, AlchemistExtraForm.CODE_FORMERS),
+        )
+        val k2 = preUpscaleCacheKey(
+            jobId = id,
+            scope = "full",
+            upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            extraForms = listOf(AlchemistExtraForm.CODE_FORMERS, AlchemistExtraForm.GFPGAN, AlchemistExtraForm.GFPGAN),
+        )
+        val kOtherUpscaler = preUpscaleCacheKey(
+            jobId = id,
+            scope = "full",
+            upscaler = AlchemistUpscaler.REAL_ESRGAN_X2_PLUS,
+            extraForms = listOf(AlchemistExtraForm.CODE_FORMERS, AlchemistExtraForm.GFPGAN),
+        )
+        val kNone = preUpscaleCacheKey(
+            jobId = id,
+            scope = "full",
+            upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            extraForms = emptyList(),
+        )
+        assertEquals(k1, k2)
+        assertNotEquals(k1, kOtherUpscaler)
+        assertNotEquals(k1, kNone)
+        assertEquals("job/job-42/preupscale/full/RealESRGAN_x4plus/CodeFormers,GFPGAN", k1)
+        assertEquals("job/job-42/preupscale/full/RealESRGAN_x4plus/none", kNone)
+    }
+
+    @Test
+    fun preUpscaleConfigsRoundTripThroughJson() {
+        val configs = listOf(
+            PreUpscaleConfig.None,
+            PreUpscaleConfig.Local(
+                filter = LocalResizeFilter.LOHALO,
+                pixelArtScale = 3,
+                mismatchStrategy = ScaleMismatchStrategy.SERVER_LATENT_RESIZE,
+                reconcileFilter = LocalResizeFilter.LANCZOS3,
+            ),
+            PreUpscaleConfig.RemoteAlchemist(
+                upscaler = AlchemistUpscaler.NOMOS_8K_SC_4X,
+                extraForms = listOf(AlchemistExtraForm.GFPGAN_V1_3),
+                mismatchStrategy = ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE,
+                reconcileFilter = LocalResizeFilter.NOHALO,
+            ),
+        )
+        for (cfg in configs) {
+            val encoded = json.encodeToString(PreUpscaleConfig.serializer(), cfg)
+            val decoded = json.decodeFromString(PreUpscaleConfig.serializer(), encoded)
+            assertEquals(cfg, decoded)
+        }
     }
 }

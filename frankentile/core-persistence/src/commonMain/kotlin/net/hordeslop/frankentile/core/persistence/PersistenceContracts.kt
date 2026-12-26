@@ -28,6 +28,14 @@ data class TileCheckpoint(
 )
 
 @Serializable
+data class PreUpscaleCacheEntry(
+    val blobKey: String,
+    val hordeTaskId: HordeTaskId? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
+@Serializable
 data class JobRecord(
     val id: JobId,
     val title: String,
@@ -39,6 +47,7 @@ data class JobRecord(
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
     val tiles: Map<String, TileCheckpoint> = emptyMap(),
+    val preUpscaleCacheEntries: Map<String, PreUpscaleCacheEntry> = emptyMap(),
 ) {
     /** Returns all blob keys referenced by this job, optionally including a derived output key. */
     fun referencedBlobKeys(outputBlobKey: String? = null): Set<String> = buildSet {
@@ -47,6 +56,9 @@ data class JobRecord(
         outputBlobKey?.let(::add)
         tiles.values.forEach { cp ->
             cp.resultBlobKey?.let(::add)
+        }
+        preUpscaleCacheEntries.values.forEach { entry ->
+            add(entry.blobKey)
         }
     }
 }
