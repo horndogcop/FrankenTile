@@ -6,20 +6,232 @@ on:
     tags: ["v*"]
   pull_request:
     branches: ["main"]
+  workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
     working-directory: frankentile
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tree_sha: ${{ steps.dedupe.outputs.tree_sha }}
+      workflow_sha: ${{ steps.dedupe.outputs.workflow_sha }}
+      run_common: ${{ steps.dedupe.outputs.run_common }}
+      run_android: ${{ steps.dedupe.outputs.run_android }}
+      run_wasm_job: ${{ steps.dedupe.outputs.run_wasm_job }}
+      skip_wasm_build: ${{ steps.dedupe.outputs.skip_wasm_build }}
+      wasm_run_id: ${{ steps.dedupe.outputs.wasm_run_id }}
+      run_ios: ${{ steps.dedupe.outputs.run_ios }}
+    steps:
+      - name: Checkout workflow and commit tree metadata
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/workflows
+
+      - name: Check for existing passing CI run on identical state
+        id: dedupe
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          IOS_REQUESTED: ${{ (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && 'true' || 'false' }}
+          PAGES_PUSH: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'true' || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import subprocess
+          import urllib.request
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+          token = os.environ["GH_TOKEN"]
+          target_sha = os.environ["TARGET_SHA"]
+          current_run_id = int(os.environ["CURRENT_RUN_ID"])
+          event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+          ios_requested = os.environ.get("IOS_REQUESTED") == "true"
+          pages_push = os.environ.get("PAGES_PUSH") == "true"
+          runner_temp = os.environ["RUNNER_TEMP"]
+          output_path = os.environ["GITHUB_OUTPUT"]
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+
+          tree_sha = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
+          with open(".github/workflows/ci.yml", "rb") as wf:
+              workflow_sha = hashlib.sha256(wf.read()).hexdigest()
+
+          fp_artifact = f"ci-fingerprint-{tree_sha}-{workflow_sha}"
+          wasm_artifact = f"wasm-dist-{tree_sha}-{workflow_sha}"
+
+          tracked_jobs = [
+              "verify-common-and-desktop",
+              "verify-android",
+              "verify-wasm",
+              "verify-ios",
+          ]
+          passed_jobs = {}
+          wasm_run_id = ""
+          lookup_note = ""
+
+          def api_get(path: str):
+              req = urllib.request.Request(
+                  f"{api_url}{path}",
+                  headers={
+                      "Authorization": f"Bearer {token}",
+                      "Accept": "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "frankentile-ci-dedupe",
+                  },
+              )
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  return json.loads(resp.read().decode("utf-8"))
+
+          if event_name == "workflow_dispatch":
+              lookup_note = "Manual `workflow_dispatch` trigger always bypasses CI deduplication."
+          else:
+              try:
+                  runs_payload = api_get(
+                      f"/repos/{repo}/actions/workflows/ci.yml/runs"
+                      f"?head_sha={target_sha}&status=success&per_page=25"
+                  )
+                  candidates = [
+                      r for r in runs_payload.get("workflow_runs", [])
+                      if r.get("id") != current_run_id and r.get("conclusion") == "success"
+                  ]
+                  for run in candidates[:10]:
+                      run_id = run["id"]
+                      run_url = run.get("html_url", "")
+                      artifacts_payload = api_get(f"/repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100")
+                      active_names = {
+                          art["name"]
+                          for art in artifacts_payload.get("artifacts", [])
+                          if not art.get("expired", False)
+                      }
+                      if fp_artifact not in active_names:
+                          continue
+
+                      jobs_payload = api_get(f"/repos/{repo}/actions/runs/{run_id}/jobs?per_page=100")
+                      for job in jobs_payload.get("jobs", []):
+                          jname = job.get("name")
+                          if jname in tracked_jobs and job.get("conclusion") == "success" and jname not in passed_jobs:
+                              passed_jobs[jname] = {
+                                  "id": run_id,
+                                  "url": run_url,
+                                  "event": run.get("event", ""),
+                              }
+                      if not wasm_run_id and "verify-wasm" in passed_jobs and wasm_artifact in active_names:
+                          wasm_run_id = str(run_id)
+
+                      needed_done = (
+                          "verify-common-and-desktop" in passed_jobs
+                          and "verify-android" in passed_jobs
+                          and "verify-wasm" in passed_jobs
+                          and (not ios_requested or "verify-ios" in passed_jobs)
+                          and (not pages_push or bool(wasm_run_id))
+                      )
+                      if needed_done:
+                          break
+              except Exception as exc:
+                  lookup_note = f"Dedupe lookup failed ({exc}); running all applicable jobs."
+                  passed_jobs = {}
+                  wasm_run_id = ""
+
+          run_common = "verify-common-and-desktop" not in passed_jobs
+          run_android = "verify-android" not in passed_jobs
+          wasm_passed = "verify-wasm" in passed_jobs
+          skip_wasm_build = wasm_passed and bool(wasm_run_id)
+          run_wasm_job = (not wasm_passed) or pages_push
+          run_ios = ios_requested and ("verify-ios" not in passed_jobs)
+          upload_fingerprint = (
+              event_name == "workflow_dispatch"
+              or run_common
+              or run_android
+              or (not wasm_passed)
+              or run_ios
+          )
+
+          if upload_fingerprint:
+              fp_dir = os.path.join(runner_temp, "ci-fp")
+              os.makedirs(fp_dir, exist_ok=True)
+              with open(os.path.join(fp_dir, "fingerprint.json"), "w", encoding="utf-8") as fh:
+                  json.dump(
+                      {
+                          "commit": target_sha,
+                          "tree": tree_sha,
+                          "workflow": workflow_sha,
+                          "event": event_name,
+                      },
+                      fh,
+                  )
+
+          outputs = {
+              "tree_sha": tree_sha,
+              "workflow_sha": workflow_sha,
+              "run_common": str(run_common).lower(),
+              "run_android": str(run_android).lower(),
+              "run_wasm_job": str(run_wasm_job).lower(),
+              "skip_wasm_build": str(skip_wasm_build).lower(),
+              "wasm_run_id": wasm_run_id,
+              "run_ios": str(run_ios).lower(),
+              "upload_fingerprint": str(upload_fingerprint).lower(),
+          }
+          with open(output_path, "a", encoding="utf-8") as out:
+              for k, v in outputs.items():
+                  out.write(f"{k}={v}\n")
+
+          if summary_path:
+              def status_cell(job_name: str, applicable: bool = True, extra: str = "") -> str:
+                  if not applicable:
+                      return "Skipped (not triggered on this event)"
+                  if job_name in passed_jobs:
+                      info = passed_jobs[job_name]
+                      suffix = f" ({extra})" if extra else ""
+                      return f"Skipped{suffix} — passed in [{info['id']}]({info['url']}) (`{info['event']}`)"
+                  return "Run"
+
+              wasm_extra = "reusing Wasm artifact for Pages" if pages_push and skip_wasm_build else ""
+              lines = [
+                  "### CI Deduplication Summary",
+                  f"- Event: `{event_name}` | Commit: `{target_sha[:12]}` | Tree: `{tree_sha[:12]}` | Workflow: `{workflow_sha[:12]}`",
+              ]
+              if lookup_note:
+                  lines.append(f"- Note: {lookup_note}")
+              lines.extend([
+                  "",
+                  "| Job | Decision |",
+                  "| --- | --- |",
+                  f"| `verify-common-and-desktop` | {status_cell('verify-common-and-desktop')} |",
+                  f"| `verify-android` | {status_cell('verify-android')} |",
+                  f"| `verify-wasm` | {status_cell('verify-wasm', True, wasm_extra)} |",
+                  f"| `verify-ios` | {status_cell('verify-ios', ios_requested)} |",
+              ])
+              with open(summary_path, "a", encoding="utf-8") as sf:
+                  sf.write("\n".join(lines) + "\n")
+          PY
+
+      - name: Upload commit and workflow fingerprint artifact
+        if: steps.dedupe.outputs.upload_fingerprint == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-fingerprint-${{ steps.dedupe.outputs.tree_sha }}-${{ steps.dedupe.outputs.workflow_sha }}
+          path: ${{ runner.temp }}/ci-fp/fingerprint.json
+          retention-days: 90
+          if-no-files-found: error
+
   verify-common-and-desktop:
+    needs: prepare
+    if: needs.prepare.outputs.run_common == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -49,6 +261,8 @@ jobs:
             :app-desktop:compileKotlin
 
   verify-android:
+    needs: prepare
+    if: needs.prepare.outputs.run_android == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -69,26 +283,64 @@ jobs:
         run: gradle --configuration-cache :app-android:assembleDebug :app-android:assembleRelease :app-android:lintDebug
 
   verify-wasm:
+    needs: prepare
+    if: needs.prepare.outputs.run_wasm_job == 'true'
     runs-on: ubuntu-latest
     steps:
+      - name: Restore Wasm distribution from prior passing run
+        id: restore_wasm
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.prepare.outputs.skip_wasm_build == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: wasm-dist-${{ needs.prepare.outputs.tree_sha }}-${{ needs.prepare.outputs.workflow_sha }}
+          run-id: ${{ needs.prepare.outputs.wasm_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: frankentile/app-wasm/build/dist/wasmJs/productionExecutable
+
+      - name: Verify restored Wasm artifact
+        id: wasm_state
+        working-directory: .
+        run: |
+          if [ "${{ steps.restore_wasm.outcome }}" = "success" ] && [ -f "frankentile/app-wasm/build/dist/wasmJs/productionExecutable/.nojekyll" ]; then
+            echo "restored=true" >> "$GITHUB_OUTPUT"
+            echo "Reusing Wasm production distribution from passing run ${{ needs.prepare.outputs.wasm_run_id }}."
+          else
+            echo "restored=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Checkout
+        if: steps.wasm_state.outputs.restored != 'true'
         uses: actions/checkout@v7
 
       - name: Set up JDK 25
+        if: steps.wasm_state.outputs.restored != 'true'
         uses: actions/setup-java@v6
         with:
           distribution: zulu
           java-version: "25"
 
       - name: Set up Gradle
+        if: steps.wasm_state.outputs.restored != 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           build-root-directory: frankentile
 
       - name: Build Wasm production distribution
+        if: steps.wasm_state.outputs.restored != 'true'
         run: |
           gradle --configuration-cache :app-wasm:wasmJsBrowserDistribution
           touch app-wasm/build/dist/wasmJs/productionExecutable/.nojekyll
+
+      - name: Upload Wasm distribution artifact for reuse
+        if: success() && steps.wasm_state.outputs.restored != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wasm-dist-${{ needs.prepare.outputs.tree_sha }}-${{ needs.prepare.outputs.workflow_sha }}
+          path: frankentile/app-wasm/build/dist/wasmJs/productionExecutable
+          include-hidden-files: true
+          retention-days: 3
+          if-no-files-found: error
 
       - name: Upload GitHub Pages artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -112,7 +364,8 @@ jobs:
         uses: actions/deploy-pages@v5
 
   verify-ios:
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    needs: prepare
+    if: needs.prepare.outputs.run_ios == 'true'
     runs-on: macos-latest
     steps:
       - name: Checkout
