@@ -456,8 +456,10 @@ class ImagingPipelineFunctionalTest {
         val tile = plan.tiles.single()
         assertEquals(250, plan.outputWidth)
         assertEquals(250, plan.outputHeight)
-        assertEquals(512, tile.requestWidth)
-        assertEquals(512, tile.requestHeight)
+        assertEquals(400, tile.requestWidth)
+        assertEquals(400, tile.requestHeight)
+        assertEquals(0, tile.padRight)
+        assertEquals(0, tile.padBottom)
 
         val stitched = DefaultStreamingStitcher().stitch(
             plan = plan,
@@ -469,5 +471,33 @@ class ImagingPipelineFunctionalTest {
         )
         assertEquals(250, stitched.width)
         assertEquals(250, stitched.height)
+    }
+
+    @Test
+    fun alchemistTilePlanning_usesExactTileDimensionsWithoutArtificial64MultiplePadding() {
+        val mode = UpscaleModeConfig.Alchemist(upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS)
+        val config = TileConfig(tileSize = 512, overlap = 64, scaleFactor = 4.0)
+        val plan = planner.plan(sourceWidth = 640, sourceHeight = 480, config = config, mode = mode)
+        assertEquals(2, plan.cols)
+        assertEquals(1, plan.rows)
+        for (tile in plan.tiles) {
+            assertEquals(0, tile.padLeft, "padLeft must be 0")
+            assertEquals(0, tile.padTop, "padTop must be 0")
+            assertEquals(0, tile.padRight, "padRight must be 0 for Alchemist without artificial padding")
+            assertEquals(0, tile.padBottom, "padBottom must be 0 for Alchemist without artificial padding")
+            assertEquals(tile.srcWidth, tile.paddedWidth)
+            assertEquals(tile.srcHeight, tile.paddedHeight)
+            assertEquals(tile.srcWidth * 4, tile.requestWidth)
+            assertEquals(tile.srcHeight * 4, tile.requestHeight)
+            assertEquals(tile.srcWidth * 4, tile.targetWidth)
+            assertEquals(tile.srcHeight * 4, tile.targetHeight)
+        }
+        val left = plan.tiles[0]
+        val right = plan.tiles[1]
+        assertEquals(0, left.targetX)
+        assertEquals(352 * 4, left.targetWidth)
+        assertEquals((352 - 64) * 4, right.targetX)
+        assertEquals(352 * 4, right.targetWidth)
+        assertEquals(64 * 4, (left.targetX + left.targetWidth) - right.targetX, "Output overlap must equal 256px")
     }
 }
