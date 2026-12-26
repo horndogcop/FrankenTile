@@ -40,6 +40,7 @@ import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
 import net.hordeslop.frankentile.core.model.LocalResizeFilter
 import net.hordeslop.frankentile.core.model.PreUpscaleConfig
+import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TileOverride
@@ -88,6 +89,7 @@ class DefaultJobOrchestrator(
     private val tilePlanner: TilePlanner = DefaultTilePlanner(),
     private val delayFn: suspend (Long) -> Unit = { delay(it) },
     private val parentScope: CoroutineScope? = null,
+    private val fullSourceAlchemistPixelLimit: Long = AppSettings.MAX_ALCHEMIST_PIXELS.toLong(),
 ) : JobOrchestrator {
 
     private val _activeJobState = MutableStateFlow(ActiveJobState())
@@ -190,20 +192,23 @@ class DefaultJobOrchestrator(
         }
 
         val updatedCacheEntries = LinkedHashMap(record.preUpscaleCacheEntries)
+        val preferredPreKey = (record.mode as? UpscaleModeConfig.Img2Img)
+            ?.let { (it.preUpscale as? PreUpscaleConfig.RemoteAlchemist)?.upscaler?.apiName }
         for ((cacheKey, entry) in updatedCacheEntries) {
             val taskId = entry.hordeTaskId ?: continue
+            var updatedEntry = entry.copy(hordeTaskId = null)
             try {
                 val partial = hordeClient.cancelInterrogation(taskId).getOrNull()
-                val preferredKey = (record.mode as? UpscaleModeConfig.Img2Img)
-                    ?.let { (it.preUpscale as? PreUpscaleConfig.RemoteAlchemist)?.upscaler?.apiName }
-                val partialRef = partial?.let { res ->
-                    (preferredKey?.let { res.resultImageUrlsOrBase64[it] })
-                        ?: res.resultImageUrlsOrBase64.values.firstOrNull()
-                }
+                val partialRef = partial?.let { extractAlchemistImage(it, preferredPreKey) }
                 if (partialRef != null) {
                     val bytes = fetchResultBytes(partialRef).getOrNull()
-                    if (bytes != null) {
+                    val decoded = bytes?.let { runCatching { imageCodec.decodeRgba(it) }.getOrNull() }
+                    if (bytes != null && decoded != null) {
                         artifactCache.putBlob(entry.blobKey, bytes)
+                        updatedEntry = updatedEntry.copy(
+                            width = decoded.width,
+                            height = decoded.height,
+                        )
                     }
                 }
             } catch (e: CancellationException) {
@@ -211,7 +216,7 @@ class DefaultJobOrchestrator(
             } catch (_: Throwable) {
                 // Best-effort cancellation for Pass-1 Alchemist tasks.
             }
-            updatedCacheEntries[cacheKey] = entry.copy(hordeTaskId = null)
+            updatedCacheEntries[cacheKey] = updatedEntry
         }
 
         val updated = record.copy(
@@ -227,12 +232,14 @@ class DefaultJobOrchestrator(
     }
 
     override suspend fun clearPreUpscaleCache(jobId: JobId, cacheKey: String?) {
+        val isRunning = stateMutex.withLock { activeRunJobs[jobId]?.isActive == true }
+        if (isRunning) return
+
         val record = jobRepository.getById(jobId) ?: return
         val keysToClear = if (cacheKey != null) {
             listOf(cacheKey)
         } else {
-            val active = activePass1CacheKey(record)
-            if (active != null) listOf(active) else emptyList()
+            activePass1CacheKeys(record)
         }
         if (keysToClear.isEmpty()) return
 
@@ -357,7 +364,7 @@ class DefaultJobOrchestrator(
             val taskId = cp.hordeTaskId
             if (taskId != null && cp.status == TileStatus.PENDING && taskId.value !in liveIds) {
                 try {
-                    val reconciled = reconcileMissingTask(jobId, record.mode, cp, taskId)
+                    val reconciled = reconcileMissingTask(jobId, record, cp, taskId)
                     if (reconciled != cp) {
                         updatedTiles[key] = reconciled
                         changed = true
@@ -383,10 +390,10 @@ class DefaultJobOrchestrator(
 
     private suspend fun reconcileMissingTask(
         jobId: JobId,
-        mode: UpscaleModeConfig,
+        record: JobRecord,
         cp: TileCheckpoint,
         taskId: HordeTaskId,
-    ): TileCheckpoint = when (mode) {
+    ): TileCheckpoint = when (val mode = record.mode) {
         is UpscaleModeConfig.Alchemist -> {
             val status = hordeClient.getInterrogationStatus(taskId).getOrElse { throwable ->
                 val err = unwrapError(throwable)
@@ -455,8 +462,34 @@ class DefaultJobOrchestrator(
                             lastError = err.toReadableMessage(),
                         )
                     }
+                    val rect = record.plan.tiles.firstOrNull { it.id == cp.tileId }
+                    val reconstructed = rect?.let {
+                        reconstructPreUpscalePrep(
+                            record = record,
+                            rect = it,
+                            sourceWidth = record.plan.sourceWidth,
+                            sourceHeight = record.plan.sourceHeight,
+                        )
+                    }
+                    val finalBytes = if (rect != null && reconstructed != null) {
+                        alignReturnedTileBytes(
+                            rawBytes = bytes,
+                            record = record,
+                            rect = rect,
+                            prep = reconstructed.first,
+                            reconcileFilter = reconstructed.second,
+                        ).getOrElse {
+                            return cp.copy(
+                                status = TileStatus.FAILED,
+                                hordeTaskId = null,
+                                lastError = FrankenTileError.DecodeFailed.toReadableMessage(),
+                            )
+                        }
+                    } else {
+                        bytes
+                    }
                     val blobKey = tileResultBlobKey(jobId, cp.tileId)
-                    artifactCache.putBlob(blobKey, bytes)
+                    artifactCache.putBlob(blobKey, finalBytes)
                     cp.copy(
                         status = TileStatus.COMPLETED,
                         resultBlobKey = blobKey,
@@ -585,8 +618,10 @@ class DefaultJobOrchestrator(
 
         val remotePre = (currentRecord.mode as? UpscaleModeConfig.Img2Img)
             ?.preUpscale as? PreUpscaleConfig.RemoteAlchemist
-        val useFullSourcePass1 = remotePre != null && canRunFullSourceAlchemist(preparedSource)
+        val useFullSourcePass1 = remotePre != null && canRunFullSourceAlchemist(preparedSource, fullSourceAlchemistPixelLimit)
         var fullSourcePreUpscaled: RawPixelImage? = null
+        val pass1CompletedTiles = mutableSetOf<TileId>()
+        var pass1PerTileHits = 0
 
         var registeredJob: Job? = null
         try {
@@ -669,8 +704,17 @@ class DefaultJobOrchestrator(
                             )
                         }
                     }
-                } else if (remotePre != null) {
+                } else if (remotePre != null && tilesToRun.isNotEmpty()) {
                     pass1Total = tilesToRun.size
+                    activePhase = JobPhase.PASS_1_PRE_UPSCALE
+                    publishState(
+                        currentRecord,
+                        lastError = null,
+                        activePhase = activePhase,
+                        pass1CacheHit = false,
+                        pass1CompletedUnits = 0,
+                        pass1TotalUnits = pass1Total,
+                    )
                 }
 
                 tilesToRun.map { rect ->
@@ -685,6 +729,26 @@ class DefaultJobOrchestrator(
                                 fullSourcePreUpscaled = fullSourcePreUpscaled,
                                 apiKey = apiKey,
                                 settings = settings,
+                                onPass1TileComplete = { cacheHit ->
+                                    recordMutex.withLock {
+                                        if (!useFullSourcePass1 && remotePre != null && pass1CompletedTiles.add(rect.id)) {
+                                            pass1Done = pass1CompletedTiles.size
+                                            if (cacheHit) pass1PerTileHits++
+                                            if (pass1Done >= pass1Total) {
+                                                activePhase = JobPhase.PASS_2_UPSCALE
+                                                pass1CacheHit = pass1Total > 0 && pass1PerTileHits == pass1Total
+                                            }
+                                            publishState(
+                                                currentRecord,
+                                                lastError = lastError,
+                                                activePhase = activePhase,
+                                                pass1CacheHit = pass1CacheHit,
+                                                pass1CompletedUnits = pass1Done,
+                                                pass1TotalUnits = pass1Total,
+                                            )
+                                        }
+                                    }
+                                },
                                 onUpdateCacheEntry = { key, entry ->
                                     recordMutex.withLock {
                                         val nextEntries = LinkedHashMap(currentRecord.preUpscaleCacheEntries)
@@ -922,17 +986,19 @@ class DefaultJobOrchestrator(
         fullSourcePreUpscaled: RawPixelImage?,
         apiKey: String,
         settings: AppSettings,
+        onPass1TileComplete: suspend (cacheHit: Boolean) -> Unit,
         onUpdateCacheEntry: suspend (String, PreUpscaleCacheEntry) -> Unit,
         onCheckpoint: suspend (TileCheckpoint, FrankenTileError?) -> Unit,
     ): FrankenTileError? {
-        val record = recordSnapshot()
-        var cp = record.tiles[rect.id.value] ?: TileCheckpoint(tileId = rect.id)
+        val initialRecord = recordSnapshot()
+        var cp = initialRecord.tiles[rect.id.value] ?: TileCheckpoint(tileId = rect.id)
         val maxAttempts = settings.autoRetryCount + 1
         var lastPrep: PreUpscalePreparation? = null
         var lastReconcileFilter: LocalResizeFilter = LocalResizeFilter.BICUBIC_CATMULL_ROM
 
         while (true) {
             if (isInterrupted(jobId)) return null
+            val record = recordSnapshot()
 
             // Reuse existing Horde task ID on resume without resubmitting.
             var taskId = cp.hordeTaskId
@@ -957,6 +1023,7 @@ class DefaultJobOrchestrator(
                         fullSourcePreUpscaled = fullSourcePreUpscaled,
                         apiKey = apiKey,
                         settings = settings,
+                        onPass1TileComplete = onPass1TileComplete,
                         onUpdateCacheEntry = onUpdateCacheEntry,
                     )
                 } catch (e: CancellationException) {
@@ -1031,6 +1098,19 @@ class DefaultJobOrchestrator(
                         onCheckpoint(cp, null)
                     }
                 }
+            } else {
+                // Reconstruct expected prep geometry on resume (when Pass-2 taskId already existed).
+                val reconstructed = reconstructPreUpscalePrep(
+                    record = record,
+                    rect = rect,
+                    sourceWidth = preparedSource.width,
+                    sourceHeight = preparedSource.height,
+                )
+                if (reconstructed != null) {
+                    lastPrep = reconstructed.first
+                    lastReconcileFilter = reconstructed.second
+                }
+                onPass1TileComplete(true)
             }
 
             // Poll existing task ID until done/faulted/cancelled or interrupted.
@@ -1059,30 +1139,17 @@ class DefaultJobOrchestrator(
                         onCheckpoint(cp, err)
                         return err
                     }
-                    val finalBytes = if (lastPrep != null && (lastPrep.hasPadding || lastPrep.usedStrategy != null)) {
-                        val aligned = runCatching {
-                            val decoded = imageCodec.decodeRgba(rawBytes)
-                            val cropped = PreUpscalePipeline.cropAndReconcileReturnedTile(
-                                raw = decoded,
-                                prep = lastPrep,
-                                targetWidth = rect.targetWidth,
-                                targetHeight = rect.targetHeight,
-                                reconcileFilter = lastReconcileFilter,
-                            )
-                            imageCodec.encode(
-                                cropped,
-                                record.plan.config.uploadFormat,
-                                record.plan.config.uploadQuality,
-                            )
-                        }.getOrElse {
-                            val err = FrankenTileError.DecodeFailed
-                            cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
-                            onCheckpoint(cp, err)
-                            return err
-                        }
-                        aligned
-                    } else {
-                        rawBytes
+                    val finalBytes = alignReturnedTileBytes(
+                        rawBytes = rawBytes,
+                        record = record,
+                        rect = rect,
+                        prep = lastPrep,
+                        reconcileFilter = lastReconcileFilter,
+                    ).getOrElse {
+                        val err = FrankenTileError.DecodeFailed
+                        cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
+                        onCheckpoint(cp, err)
+                        return err
                     }
                     val blobKey = tileResultBlobKey(jobId, rect.id)
                     artifactCache.putBlob(blobKey, finalBytes)
@@ -1119,6 +1186,7 @@ class DefaultJobOrchestrator(
         fullSourcePreUpscaled: RawPixelImage?,
         apiKey: String,
         settings: AppSettings,
+        onPass1TileComplete: suspend (cacheHit: Boolean) -> Unit,
         onUpdateCacheEntry: suspend (String, PreUpscaleCacheEntry) -> Unit,
     ): UploadSpecOutcome {
         val record = recordSnapshot()
@@ -1178,13 +1246,14 @@ class DefaultJobOrchestrator(
             }
             is PreUpscaleConfig.RemoteAlchemist -> {
                 val tilePre = if (fullSourcePreUpscaled != null) {
-                    val sx = fullSourcePreUpscaled.width.toDouble() / preparedSource.width.toDouble()
-                    val sy = fullSourcePreUpscaled.height.toDouble() / preparedSource.height.toDouble()
-                    val cx = (rect.srcX * sx).roundToInt().coerceIn(0, (fullSourcePreUpscaled.width - 1).coerceAtLeast(0))
-                    val cy = (rect.srcY * sy).roundToInt().coerceIn(0, (fullSourcePreUpscaled.height - 1).coerceAtLeast(0))
-                    val cw = (rect.srcWidth * sx).roundToInt().coerceIn(1, (fullSourcePreUpscaled.width - cx).coerceAtLeast(1))
-                    val ch = (rect.srcHeight * sy).roundToInt().coerceIn(1, (fullSourcePreUpscaled.height - cy).coerceAtLeast(1))
-                    PreUpscalePipeline.cropRegion(fullSourcePreUpscaled, cx, cy, cw, ch)
+                    val bounds = fullSourceTileBounds(
+                        fullWidth = fullSourcePreUpscaled.width,
+                        fullHeight = fullSourcePreUpscaled.height,
+                        sourceWidth = preparedSource.width,
+                        sourceHeight = preparedSource.height,
+                        rect = rect,
+                    )
+                    PreUpscalePipeline.cropRegion(fullSourcePreUpscaled, bounds[0], bounds[1], bounds[2], bounds[3])
                 } else {
                     val tileCrop = PreUpscalePipeline.cropRegion(
                         preparedSource,
@@ -1207,7 +1276,10 @@ class DefaultJobOrchestrator(
                     )) {
                         is Pass1Outcome.Interrupted -> return UploadSpecOutcome.Interrupted
                         is Pass1Outcome.Failure -> return UploadSpecOutcome.Failure(outcome.error)
-                        is Pass1Outcome.Success -> outcome.image
+                        is Pass1Outcome.Success -> {
+                            onPass1TileComplete(outcome.cacheHit)
+                            outcome.image
+                        }
                     }
                 }
                 val prep = PreUpscalePipeline.prepareForI2i(
@@ -1230,46 +1302,189 @@ class DefaultJobOrchestrator(
         }
     }
 
+    private suspend fun alignReturnedTileBytes(
+        rawBytes: ByteArray,
+        record: JobRecord,
+        rect: TileRect,
+        prep: PreUpscalePreparation?,
+        reconcileFilter: LocalResizeFilter,
+    ): Result<ByteArray> {
+        if (prep == null || (!prep.hasPadding && prep.usedStrategy == null)) {
+            return Result.success(rawBytes)
+        }
+        return try {
+            val decoded = imageCodec.decodeRgba(rawBytes)
+            val cropped = PreUpscalePipeline.cropAndReconcileReturnedTile(
+                raw = decoded,
+                prep = prep,
+                targetWidth = rect.targetWidth,
+                targetHeight = rect.targetHeight,
+                reconcileFilter = reconcileFilter,
+            )
+            Result.success(
+                imageCodec.encode(
+                    cropped,
+                    record.plan.config.uploadFormat,
+                    record.plan.config.uploadQuality,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
+    private fun reconstructPreUpscalePrep(
+        record: JobRecord,
+        rect: TileRect,
+        sourceWidth: Int,
+        sourceHeight: Int,
+    ): Pair<PreUpscalePreparation, LocalResizeFilter>? {
+        val mode = record.mode as? UpscaleModeConfig.Img2Img ?: return null
+        val pre = mode.preUpscale
+        val preW: Int
+        val preH: Int
+        val strategy: ScaleMismatchStrategy
+        val reconcileFilter: LocalResizeFilter
+        when (pre) {
+            PreUpscaleConfig.None -> return null
+            is PreUpscaleConfig.Local -> {
+                if (pre.filter.supportedFactors.isNotEmpty()) {
+                    val factor = PreUpscalePipeline.effectivePixelArtFactor(pre.filter, pre.pixelArtScale)
+                    preW = rect.srcWidth * factor
+                    preH = rect.srcHeight * factor
+                } else {
+                    preW = rect.targetWidth
+                    preH = rect.targetHeight
+                }
+                strategy = pre.mismatchStrategy
+                reconcileFilter = pre.reconcileFilter
+            }
+            is PreUpscaleConfig.RemoteAlchemist -> {
+                val fullKey = preUpscaleCacheKey(record.id, FULL_SOURCE_CACHE_SCOPE, pre.upscaler, pre.extraForms)
+                val fullEntry = record.preUpscaleCacheEntries[fullKey]?.takeIf { it.width > 0 && it.height > 0 }
+                if (fullEntry != null && sourceWidth > 0 && sourceHeight > 0) {
+                    val bounds = fullSourceTileBounds(
+                        fullWidth = fullEntry.width,
+                        fullHeight = fullEntry.height,
+                        sourceWidth = sourceWidth,
+                        sourceHeight = sourceHeight,
+                        rect = rect,
+                    )
+                    preW = bounds[2]
+                    preH = bounds[3]
+                } else {
+                    val tileKey = preUpscaleCacheKey(record.id, rect.id.value, pre.upscaler, pre.extraForms)
+                    val tileEntry = record.preUpscaleCacheEntries[tileKey]?.takeIf { it.width > 0 && it.height > 0 }
+                    if (tileEntry != null) {
+                        preW = tileEntry.width
+                        preH = tileEntry.height
+                    } else {
+                        preW = rect.srcWidth * pre.upscaler.scaleFactor
+                        preH = rect.srcHeight * pre.upscaler.scaleFactor
+                    }
+                }
+                strategy = pre.mismatchStrategy
+                reconcileFilter = pre.reconcileFilter
+            }
+        }
+
+        val mismatch = PreUpscalePipeline.hasScaleMismatch(preW, preH, rect.targetWidth, rect.targetHeight)
+        val contentW: Int
+        val contentH: Int
+        val usedStrategy: ScaleMismatchStrategy?
+        val requestW: Int
+        val requestH: Int
+        if (!mismatch) {
+            contentW = preW
+            contentH = preH
+            usedStrategy = null
+            requestW = ceilTo64(contentW)
+            requestH = ceilTo64(contentH)
+        } else {
+            when (strategy) {
+                ScaleMismatchStrategy.RESIZE_BEFORE_I2I -> {
+                    contentW = rect.targetWidth
+                    contentH = rect.targetHeight
+                    usedStrategy = ScaleMismatchStrategy.RESIZE_BEFORE_I2I
+                    requestW = ceilTo64(contentW)
+                    requestH = ceilTo64(contentH)
+                }
+                ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE -> {
+                    contentW = preW
+                    contentH = preH
+                    usedStrategy = ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE
+                    requestW = ceilTo64(preW)
+                    requestH = ceilTo64(preH)
+                }
+                ScaleMismatchStrategy.SERVER_LATENT_RESIZE -> {
+                    contentW = preW
+                    contentH = preH
+                    usedStrategy = ScaleMismatchStrategy.SERVER_LATENT_RESIZE
+                    requestW = ceilTo64(rect.targetWidth)
+                        .coerceIn(MULTIPLE_OF_64, AppSettings.MAX_I2I_OUTPUT_DIMENSION)
+                    requestH = ceilTo64(rect.targetHeight)
+                        .coerceIn(MULTIPLE_OF_64, AppSettings.MAX_I2I_OUTPUT_DIMENSION)
+                }
+            }
+        }
+        val paddedW = ceilTo64(contentW)
+        val paddedH = ceilTo64(contentH)
+        val prep = PreUpscalePreparation(
+            uploadTile = RawPixelImage(width = paddedW, height = paddedH, rgba = ByteArray(0), hasAlpha = false),
+            contentWidth = contentW,
+            contentHeight = contentH,
+            requestWidth = requestW,
+            requestHeight = requestH,
+            padLeft = 0,
+            padTop = 0,
+            padRight = (paddedW - contentW).coerceAtLeast(0),
+            padBottom = (paddedH - contentH).coerceAtLeast(0),
+            usedStrategy = usedStrategy,
+        )
+        return prep to reconcileFilter
+    }
+
+    private fun ceilTo64(value: Int): Int =
+        ((value.coerceAtLeast(1) + MULTIPLE_OF_64 - 1) / MULTIPLE_OF_64) * MULTIPLE_OF_64
+
+    private fun fullSourceTileBounds(
+        fullWidth: Int,
+        fullHeight: Int,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        rect: TileRect,
+    ): IntArray {
+        val sx = fullWidth.toDouble() / sourceWidth.coerceAtLeast(1).toDouble()
+        val sy = fullHeight.toDouble() / sourceHeight.coerceAtLeast(1).toDouble()
+        val cx = (rect.srcX * sx).roundToInt().coerceIn(0, (fullWidth - 1).coerceAtLeast(0))
+        val cy = (rect.srcY * sy).roundToInt().coerceIn(0, (fullHeight - 1).coerceAtLeast(0))
+        val endX = ((rect.srcX + rect.srcWidth) * sx).roundToInt().coerceIn(cx + 1, fullWidth)
+        val endY = ((rect.srcY + rect.srcHeight) * sy).roundToInt().coerceIn(cy + 1, fullHeight)
+        return intArrayOf(cx, cy, (endX - cx).coerceAtLeast(1), (endY - cy).coerceAtLeast(1))
+    }
+
     private suspend fun pollAlchemistInterrogation(
         jobId: JobId,
         taskId: HordeTaskId,
         preferredKey: String,
         settings: AppSettings,
-    ): PollOutcome {
-        var waitMs = settings.minPollIntervalMs.coerceAtLeast(100L)
-        val maxWaitMs = settings.maxPollIntervalMs.coerceAtLeast(waitMs)
-        val maxConsecutivePollErrors = max(MIN_CONSECUTIVE_POLL_ERRORS, settings.autoRetryCount + 1)
-        var consecutivePollErrors = 0
-
-        while (true) {
-            if (isInterrupted(jobId)) return PollOutcome.Interrupted
-            val result = hordeClient.getInterrogationStatus(taskId).getOrElse { throwable ->
-                val err = unwrapError(throwable)
-                if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
-                    consecutivePollErrors++
-                    delayFn(retryDelayMs(err, waitMs))
-                    waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
-                    continue
-                }
-                return PollOutcome.Failure(err)
+    ): PollOutcome = pollWithRetry(jobId, settings) {
+        val result = hordeClient.getInterrogationStatus(taskId).getOrElse { throw it }
+        when (result.state) {
+            InterrogationState.DONE, InterrogationState.PARTIAL -> {
+                val ref = extractAlchemistImage(result, preferredKey)
+                    ?: return@pollWithRetry PollOutcome.Failure(
+                        FrankenTileError.WorkerFaulted("Alchemist returned no image."),
+                    )
+                PollOutcome.Success(imageUrlOrBase64 = ref, workerName = null)
             }
-            consecutivePollErrors = 0
-            when (result.state) {
-                InterrogationState.DONE, InterrogationState.PARTIAL -> {
-                    val ref = result.resultImageUrlsOrBase64[preferredKey]
-                        ?: result.resultImageUrlsOrBase64.values.firstOrNull()
-                        ?: return PollOutcome.Failure(FrankenTileError.WorkerFaulted("Alchemist returned no image."))
-                    return PollOutcome.Success(imageUrlOrBase64 = ref, workerName = null)
-                }
-                InterrogationState.FAULTED ->
-                    return PollOutcome.Failure(FrankenTileError.WorkerFaulted("Alchemist task faulted."))
-                InterrogationState.CANCELLED ->
-                    return PollOutcome.Failure(FrankenTileError.Cancelled)
-                InterrogationState.WAITING, InterrogationState.PROCESSING -> {
-                    delayFn(waitMs)
-                    waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
-                }
-            }
+            InterrogationState.FAULTED ->
+                PollOutcome.Failure(FrankenTileError.WorkerFaulted("Alchemist task faulted."))
+            InterrogationState.CANCELLED ->
+                PollOutcome.Failure(FrankenTileError.Cancelled)
+            InterrogationState.WAITING, InterrogationState.PROCESSING -> null
         }
     }
 
@@ -1290,6 +1505,31 @@ class DefaultJobOrchestrator(
             )
         }
 
+        return pollWithRetry(jobId, settings) {
+            val check = hordeClient.checkGeneration(taskId).getOrElse { throw it }
+            when {
+                check.faulted -> PollOutcome.Failure(FrankenTileError.WorkerFaulted("img2img task faulted."))
+                !check.done -> null
+                else -> {
+                    val images = hordeClient.getGenerationStatus(taskId).getOrElse { throw it }
+                    val first = images.firstOrNull()
+                        ?: return@pollWithRetry PollOutcome.Failure(
+                            FrankenTileError.WorkerFaulted("img2img returned no image."),
+                        )
+                    PollOutcome.Success(
+                        imageUrlOrBase64 = first.imageUrlOrBase64,
+                        workerName = first.workerName,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun pollWithRetry(
+        jobId: JobId,
+        settings: AppSettings,
+        step: suspend () -> PollOutcome?,
+    ): PollOutcome {
         var waitMs = settings.minPollIntervalMs.coerceAtLeast(100L)
         val maxWaitMs = settings.maxPollIntervalMs.coerceAtLeast(waitMs)
         val maxConsecutivePollErrors = max(MIN_CONSECUTIVE_POLL_ERRORS, settings.autoRetryCount + 1)
@@ -1297,7 +1537,11 @@ class DefaultJobOrchestrator(
 
         while (true) {
             if (isInterrupted(jobId)) return PollOutcome.Interrupted
-            val check = hordeClient.checkGeneration(taskId).getOrElse { throwable ->
+            val outcome = try {
+                step()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (throwable: Throwable) {
                 val err = unwrapError(throwable)
                 if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
                     consecutivePollErrors++
@@ -1307,29 +1551,8 @@ class DefaultJobOrchestrator(
                 }
                 return PollOutcome.Failure(err)
             }
-            if (check.faulted) {
-                return PollOutcome.Failure(FrankenTileError.WorkerFaulted("img2img task faulted."))
-            }
-            if (check.done) {
-                val images = hordeClient.getGenerationStatus(taskId).getOrElse { throwable ->
-                    val err = unwrapError(throwable)
-                    if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
-                        consecutivePollErrors++
-                        delayFn(retryDelayMs(err, waitMs))
-                        waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
-                        continue
-                    }
-                    return PollOutcome.Failure(err)
-                }
-                consecutivePollErrors = 0
-                val first = images.firstOrNull()
-                    ?: return PollOutcome.Failure(FrankenTileError.WorkerFaulted("img2img returned no image."))
-                return PollOutcome.Success(
-                    imageUrlOrBase64 = first.imageUrlOrBase64,
-                    workerName = first.workerName,
-                )
-            }
             consecutivePollErrors = 0
+            if (outcome != null) return outcome
             delayFn(waitMs)
             waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
         }
@@ -1337,13 +1560,16 @@ class DefaultJobOrchestrator(
 
     private fun extractAlchemistImage(
         result: InterrogationResult,
+        preferredKey: String?,
+    ): String? =
+        (preferredKey?.let { result.resultImageUrlsOrBase64[it] })
+            ?: result.resultImageUrlsOrBase64.values.firstOrNull()
+
+    private fun extractAlchemistImage(
+        result: InterrogationResult,
         mode: UpscaleModeConfig.Alchemist,
         override: TileOverride?,
-    ): String? {
-        val preferredKey = (override?.upscaler ?: mode.upscaler).apiName
-        return result.resultImageUrlsOrBase64[preferredKey]
-            ?: result.resultImageUrlsOrBase64.values.firstOrNull()
-    }
+    ): String? = extractAlchemistImage(result, (override?.upscaler ?: mode.upscaler).apiName)
 
     private suspend fun fetchResultBytes(urlOrBase64: String): Result<ByteArray> {
         val trimmed = urlOrBase64.trim()
@@ -1452,6 +1678,7 @@ class DefaultJobOrchestrator(
     companion object {
         private const val CANCEL_JOIN_TIMEOUT_MS = 5_000L
         private const val MIN_CONSECUTIVE_POLL_ERRORS = 3
+        private const val MULTIPLE_OF_64 = 64
         private const val FULL_SOURCE_CACHE_SCOPE = "full"
         private val DONE_STATUSES = setOf(TileStatus.COMPLETED, TileStatus.BLENDED)
         private val ACTIVE_REMOTE_STATUSES = setOf(TileStatus.PENDING, TileStatus.DOWNLOADING)
@@ -1462,9 +1689,12 @@ class DefaultJobOrchestrator(
         fun jobOutputBlobKey(jobId: JobId): String =
             "job/${jobId.value}/output.bin"
 
-        fun canRunFullSourceAlchemist(source: RawPixelImage): Boolean {
+        fun canRunFullSourceAlchemist(
+            source: RawPixelImage,
+            pixelLimit: Long = AppSettings.MAX_ALCHEMIST_PIXELS.toLong(),
+        ): Boolean {
             val pixels = source.width.toLong() * source.height.toLong()
-            if (pixels > AppSettings.MAX_ALCHEMIST_PIXELS) return false
+            if (pixels > pixelLimit) return false
             val cols = (source.width + 511) / 512
             val rows = (source.height + 511) / 512
             return cols * rows <= AppSettings.MAX_ALCHEMIST_SERVER_TILES
@@ -1474,6 +1704,26 @@ class DefaultJobOrchestrator(
             val mode = record.mode as? UpscaleModeConfig.Img2Img ?: return null
             val pre = mode.preUpscale as? PreUpscaleConfig.RemoteAlchemist ?: return null
             return preUpscaleCacheKey(record.id, FULL_SOURCE_CACHE_SCOPE, pre.upscaler, pre.extraForms)
+        }
+
+        fun activePass1CacheKeys(record: JobRecord): List<String> {
+            val mode = record.mode as? UpscaleModeConfig.Img2Img ?: return emptyList()
+            val pre = mode.preUpscale as? PreUpscaleConfig.RemoteAlchemist ?: return emptyList()
+            val sentinel = "__SCOPE_SENTINEL__"
+            val template = preUpscaleCacheKey(record.id, sentinel, pre.upscaler, pre.extraForms)
+            val prefix = template.substringBefore(sentinel)
+            val suffix = template.substringAfter(sentinel)
+            return buildSet {
+                add(preUpscaleCacheKey(record.id, FULL_SOURCE_CACHE_SCOPE, pre.upscaler, pre.extraForms))
+                record.plan.tiles.forEach { tile ->
+                    add(preUpscaleCacheKey(record.id, tile.id.value, pre.upscaler, pre.extraForms))
+                }
+                record.preUpscaleCacheEntries.keys.forEach { existingKey ->
+                    if (existingKey.startsWith(prefix) && existingKey.endsWith(suffix)) {
+                        add(existingKey)
+                    }
+                }
+            }.toList()
         }
     }
 }

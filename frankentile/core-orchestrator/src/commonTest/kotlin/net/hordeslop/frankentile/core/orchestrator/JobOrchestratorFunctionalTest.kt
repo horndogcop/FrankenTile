@@ -112,6 +112,7 @@ class JobOrchestratorFunctionalTest {
         var nextSubmitError: FrankenTileError? = null
         var pollResults = mutableMapOf<String, List<InterrogationResult>>()
         var pollCursors = mutableMapOf<String, Int>()
+        var checkResults = mutableMapOf<String, MutableList<GenerationCheckResult>>()
         var pollErrors = mutableMapOf<String, MutableList<FrankenTileError>>()
         var persistentPollErrors = mutableMapOf<String, FrankenTileError>()
         var submittedUpscalers = mutableListOf<AlchemistUpscaler>()
@@ -248,8 +249,13 @@ class JobOrchestratorFunctionalTest {
             return Result.success(id)
         }
 
-        override suspend fun checkGeneration(id: HordeTaskId): Result<GenerationCheckResult> =
-            Result.success(GenerationCheckResult(true, false, 0, 0, 1, 0))
+        override suspend fun checkGeneration(id: HordeTaskId): Result<GenerationCheckResult> {
+            val queued = checkResults[id.value]
+            if (queued != null && queued.isNotEmpty()) {
+                return Result.success(queued.removeAt(0))
+            }
+            return Result.success(GenerationCheckResult(true, false, 0, 0, 1, 0))
+        }
 
         override suspend fun getGenerationStatus(id: HordeTaskId): Result<List<GenerationImageResult>> =
             Result.success(
@@ -294,6 +300,7 @@ class JobOrchestratorFunctionalTest {
         tileSize: Int = 128,
         overlap: Int = 32,
         autoRetry: Int = 2,
+        fullSourceAlchemistPixelLimit: Long = net.hordeslop.frankentile.core.model.AppSettings.MAX_ALCHEMIST_PIXELS.toLong(),
     ): Harness {
         val clock = FakeClock()
         val disk = FakeAtomicTextStore()
@@ -328,6 +335,7 @@ class JobOrchestratorFunctionalTest {
                 recordedDelays += ms
                 delay(1)
             },
+            fullSourceAlchemistPixelLimit = fullSourceAlchemistPixelLimit,
         )
 
         val jobId = JobId("job-1")
@@ -353,7 +361,7 @@ class JobOrchestratorFunctionalTest {
             updatedAtEpochMs = clock.nowEpochMillis(),
         )
         repo.upsert(record)
-        return Harness(jobId, orch, repo, cache, horde, guard, awake, blob, recordedDelays)
+        return Harness(jobId, orch, repo, cache, horde, guard, awake, blob, recordedDelays, codec)
     }
 
     private data class Harness(
@@ -366,6 +374,7 @@ class JobOrchestratorFunctionalTest {
         val awake: FakeKeepAwake,
         val blobStorage: FaultingBlobStorage,
         val recordedDelays: MutableList<Long>,
+        val codec: RawTestImageCodec,
     )
 
     @Test
@@ -831,5 +840,174 @@ class JobOrchestratorFunctionalTest {
         assertEquals(listOf(HordeTaskId("task-1")), h.horde.cancelCalls)
         val cancelledEntry = h.repo.getById(h.jobId)?.preUpscaleCacheEntries?.get(key)
         assertEquals(null, cancelledEntry?.hordeTaskId)
+    }
+
+    @Test
+    fun localPreUpscaleContinuousAndPixelArtWithUnsharpMask() = runTest {
+        val h = setupHarness(sourceW = 64, sourceH = 64, tileSize = 64, overlap = 0)
+        val initial = h.repo.getById(h.jobId)!!
+
+        // 1. Continuous local filter (Bicubic Catmull-Rom) at exact 2x -> 128x128 with Unsharp Mask.
+        val continuousMode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "crisp lines",
+            inlineUpscaleFactor = 2.0,
+            preUpscale = PreUpscaleConfig.Local(filter = LocalResizeFilter.BICUBIC_CATMULL_ROM),
+            unsharpMask = UnsharpMaskConfig(enabled = true, amount = 0.6f, radiusPx = 1.2f, threshold = 2),
+        )
+        val continuousPlan = DefaultTilePlanner().plan(64, 64, TileConfig(tileSize = 64, overlap = 0, scaleFactor = 2.0), continuousMode)
+        h.repo.upsert(initial.copy(mode = continuousMode, plan = continuousPlan))
+        h.orch.startJob(h.jobId)
+
+        assertTrue(h.horde.submittedUpscalers.isEmpty(), "Local pre-upscale must never call submitAlchemist")
+        assertEquals(listOf(128 to 128), h.horde.submittedI2iUploads)
+        assertEquals(listOf(128 to 128), h.horde.submittedI2iSizes)
+        assertEquals(JobStatus.COMPLETED, h.repo.getById(h.jobId)?.status)
+
+        // 2. Fixed 2x pixel-art filter (EPX) targeting 2.5x (160x160) with I2I_AT_NATIVE_THEN_RESIZE (128x128 -> 160x160).
+        h.horde.submittedI2iUploads.clear()
+        h.horde.submittedI2iSizes.clear()
+        val pixelArtMode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "pixel crisp",
+            inlineUpscaleFactor = 2.5,
+            preUpscale = PreUpscaleConfig.Local(
+                filter = LocalResizeFilter.EPX,
+                pixelArtScale = 2,
+                mismatchStrategy = ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE,
+                reconcileFilter = LocalResizeFilter.LANCZOS3,
+            ),
+        )
+        val pixelArtPlan = DefaultTilePlanner().plan(64, 64, TileConfig(tileSize = 64, overlap = 0, scaleFactor = 2.5), pixelArtMode)
+        val beforeRun2 = h.repo.getById(h.jobId)!!
+        h.repo.upsert(beforeRun2.copy(mode = pixelArtMode, plan = pixelArtPlan, tiles = emptyMap(), status = JobStatus.IDLE))
+        h.orch.startJob(h.jobId)
+
+        assertTrue(h.horde.submittedUpscalers.isEmpty())
+        assertEquals(listOf(128 to 128), h.horde.submittedI2iUploads)
+        assertEquals(listOf(128 to 128), h.horde.submittedI2iSizes)
+        val completed = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.COMPLETED, completed.status)
+        val outImg = h.codec.decodeRgba(h.cache.getBlob(DefaultJobOrchestrator.jobOutputBlobKey(h.jobId))!!)
+        assertEquals(160, outImg.width)
+        assertEquals(160, outImg.height)
+    }
+
+    @Test
+    fun pass2PauseResumeAndReconcilePreservePreUpscaleCropAndReconcile() = runTest {
+        val h = setupHarness(sourceW = 64, sourceH = 64, tileSize = 64, overlap = 0)
+        val initial = h.repo.getById(h.jobId)!!
+        val pre = PreUpscaleConfig.RemoteAlchemist(
+            upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            mismatchStrategy = ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE,
+            reconcileFilter = LocalResizeFilter.BICUBIC_MITCHELL_NETRAVALI,
+        )
+        val mode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "crisp",
+            inlineUpscaleFactor = 2.5,
+            preUpscale = pre,
+        )
+        val plan = DefaultTilePlanner().plan(64, 64, TileConfig(tileSize = 64, overlap = 0, scaleFactor = 2.5), mode)
+        h.repo.upsert(initial.copy(mode = mode, plan = plan))
+        h.horde.registerImage("https://r2.example.com/task-1.png", SyntheticPixelFixtures.solidRgba(256, 256, 90, 140, 190))
+        // Hold Pass-2 i2i task "gen-2" in waiting state across the first run so pause interrupts mid-Pass-2.
+        h.horde.checkResults["gen-2"] = MutableList(20) {
+            GenerationCheckResult(false, false, 1, 5, 0, 0)
+        }
+
+        val run1 = async { h.orch.startJob(h.jobId) }
+        delay(5L)
+        h.orch.pauseJob(h.jobId)
+        run1.await()
+
+        val pausedJob = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.PAUSED, pausedJob.status)
+        assertEquals(HordeTaskId("gen-2"), pausedJob.tiles["r0_c0"]?.hordeTaskId)
+
+        // First verify offline reconcileActiveGenerations also applies crop-and-reconcile (256x256 -> 160x160).
+        h.horde.checkResults.clear()
+        h.orch.reconcileActiveGenerations(h.jobId)
+        val reconciledJob = h.repo.getById(h.jobId)!!
+        val reconciledTile = h.codec.decodeRgba(h.cache.getBlob(reconciledJob.tiles["r0_c0"]!!.resultBlobKey!!)!!)
+        assertEquals(160, reconciledTile.width, "Reconciled Pass-2 tile must be cropped/reconciled to targetWidth")
+        assertEquals(160, reconciledTile.height, "Reconciled Pass-2 tile must be cropped/reconciled to targetHeight")
+
+        // Reset tile back to PENDING with gen-2 to also verify resumeJob applies crop-and-reconcile and stitches cleanly.
+        val pausedAgain = reconciledJob.copy(
+            status = JobStatus.PAUSED,
+            tiles = mapOf(
+                "r0_c0" to pausedJob.tiles["r0_c0"]!!,
+            ),
+        )
+        h.repo.upsert(pausedAgain)
+        h.orch.resumeJob(h.jobId)
+
+        val completed = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.COMPLETED, completed.status)
+        assertEquals(2, h.horde.submitCount, "Resume must reuse both Pass-1 cache and persisted Pass-2 task ID")
+        val tileBlob = h.cache.getBlob(completed.tiles["r0_c0"]!!.resultBlobKey!!)!!
+        val decodedTile = h.codec.decodeRgba(tileBlob)
+        assertEquals(160, decodedTile.width, "Resumed Pass-2 tile must be cropped/reconciled to targetWidth")
+        assertEquals(160, decodedTile.height, "Resumed Pass-2 tile must be cropped/reconciled to targetHeight")
+    }
+
+    @Test
+    fun remoteAlchemistPerTilePass1CachesAndClearsAllTileScopes() = runTest {
+        // Force per-tile Pass-1 mode by capping full-source Alchemist ceiling below 128x64.
+        val h = setupHarness(
+            sourceW = 128,
+            sourceH = 64,
+            tileSize = 64,
+            overlap = 0,
+            fullSourceAlchemistPixelLimit = 64L * 64L,
+        )
+        val initial = h.repo.getById(h.jobId)!!
+        val pre = PreUpscaleConfig.RemoteAlchemist(
+            upscaler = AlchemistUpscaler.REAL_ESRGAN_X2_PLUS,
+            extraForms = listOf(AlchemistExtraForm.GFPGAN),
+        )
+        val mode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "per-tile crisp",
+            inlineUpscaleFactor = 2.0,
+            preUpscale = pre,
+        )
+        val plan = DefaultTilePlanner().plan(128, 64, TileConfig(tileSize = 64, overlap = 0, scaleFactor = 2.0), mode)
+        assertEquals(2, plan.tiles.size)
+        h.repo.upsert(initial.copy(mode = mode, plan = plan))
+        h.horde.registerImage("https://r2.example.com/task-1.png", SyntheticPixelFixtures.solidRgba(128, 128, 70, 120, 170))
+        h.horde.registerImage("https://r2.example.com/task-2.png", SyntheticPixelFixtures.solidRgba(128, 128, 80, 130, 180))
+
+        h.orch.startJob(h.jobId)
+        assertEquals(2, h.horde.submittedUpscalers.size, "Each tile must invoke Pass 1 once when above full-source ceiling")
+        assertEquals(2, h.orch.activeJobState.value.pass1CompletedUnits)
+        assertEquals(2, h.orch.activeJobState.value.pass1TotalUnits)
+        assertFalse(h.orch.activeJobState.value.pass1CacheHit)
+
+        // Preserve an entry for a DIFFERENT upscaler to verify selective clear preserves unrelated caches.
+        val otherKey = preUpscaleCacheKey(h.jobId, "r0_c0", AlchemistUpscaler.REAL_ESRGAN_X4_PLUS, pre.extraForms)
+        val afterRun1 = h.repo.getById(h.jobId)!!
+        val seededEntries = LinkedHashMap(afterRun1.preUpscaleCacheEntries)
+        seededEntries[otherKey] = net.hordeslop.frankentile.core.persistence.PreUpscaleCacheEntry(
+            blobKey = "$otherKey.bin",
+            width = 256,
+            height = 256,
+        )
+        h.repo.upsert(afterRun1.copy(preUpscaleCacheEntries = seededEntries, tiles = emptyMap(), status = JobStatus.IDLE))
+
+        // Second run must hit both per-tile caches (0 extra Alchemist submissions).
+        h.orch.startJob(h.jobId)
+        assertEquals(2, h.horde.submittedUpscalers.size, "Re-running must reuse per-tile Pass-1 caches")
+        assertTrue(h.orch.activeJobState.value.pass1CacheHit)
+
+        // Clearing active cache without explicit key must delete ALL active tile-scoped entries while keeping otherKey.
+        h.orch.clearPreUpscaleCache(h.jobId, cacheKey = null)
+        val afterClear = h.repo.getById(h.jobId)!!
+        val tile0Key = preUpscaleCacheKey(h.jobId, "r0_c0", pre.upscaler, pre.extraForms)
+        val tile1Key = preUpscaleCacheKey(h.jobId, "r0_c1", pre.upscaler, pre.extraForms)
+        assertFalse(tile0Key in afterClear.preUpscaleCacheEntries)
+        assertFalse(tile1Key in afterClear.preUpscaleCacheEntries)
+        assertTrue(otherKey in afterClear.preUpscaleCacheEntries)
     }
 }
