@@ -451,18 +451,23 @@ private fun EditorPreviewCard(
                     if (showGrid) {
                         val accentColor = MaterialTheme.colorScheme.primary
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val srcW = job.plan.sourceWidth.coerceAtLeast(1).toFloat()
-                            val srcH = job.plan.sourceHeight.coerceAtLeast(1).toFloat()
-                            val sx = size.width / srcW
-                            val sy = size.height / srcH
+                            val isOutput = previewLayer == EditorPreviewLayer.OUTPUT
+                            val refW = (if (isOutput) job.plan.outputWidth else job.plan.sourceWidth).coerceAtLeast(1).toFloat()
+                            val refH = (if (isOutput) job.plan.outputHeight else job.plan.sourceHeight).coerceAtLeast(1).toFloat()
+                            val sx = size.width / refW
+                            val sy = size.height / refH
                             for (rect in job.plan.tiles) {
                                 val st = activeState.tileStatuses[rect.id] ?: TileStatus.QUEUED
                                 val isSelected = rect.id == selectedTileId
                                 val color = if (isSelected) accentColor else tileStatusColor(st)
+                                val x = (if (isOutput) rect.targetX else rect.srcX).toFloat() * sx
+                                val y = (if (isOutput) rect.targetY else rect.srcY).toFloat() * sy
+                                val w = (if (isOutput) rect.targetWidth else rect.srcWidth).toFloat() * sx
+                                val h = (if (isOutput) rect.targetHeight else rect.srcHeight).toFloat() * sy
                                 drawRect(
                                     color = color,
-                                    topLeft = Offset(rect.srcX * sx, rect.srcY * sy),
-                                    size = Size(rect.srcWidth * sx, rect.srcHeight * sy),
+                                    topLeft = Offset(x, y),
+                                    size = Size(w, h),
                                     style = Stroke(width = if (isSelected) 3.5f else 1.75f),
                                 )
                             }
@@ -640,7 +645,7 @@ private fun TileInspectorCard(
     FtSurfaceCard {
         FtSectionHeader(
             title = "Tile Inspector: ${tile.id.value}",
-            subtitle = "Row ${tile.row}, Col ${tile.col} · ${tile.srcWidth}×${tile.srcHeight} src → ${tile.targetWidth}×${tile.targetHeight} out (req ${tile.effectiveRequestWidth}×${tile.effectiveRequestHeight}) · pad L${tile.padLeft}/T${tile.padTop}/R${tile.padRight}/B${tile.padBottom}",
+            subtitle = "Row ${tile.row}, Col ${tile.col} · src (${tile.srcX},${tile.srcY} · ${tile.srcWidth}×${tile.srcHeight}) → out (${tile.targetX},${tile.targetY} · ${tile.targetWidth}×${tile.targetHeight}) · pad L${tile.padLeft}/T${tile.padTop}/R${tile.padRight}/B${tile.padBottom}",
         )
         FtKeyValueRow("Status", tileStatus.name)
         FtKeyValueRow("Attempts", (checkpoint?.attempts ?: 0).toString())

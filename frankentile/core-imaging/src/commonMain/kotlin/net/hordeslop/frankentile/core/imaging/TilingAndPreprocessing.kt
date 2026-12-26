@@ -67,7 +67,7 @@ class DefaultTilePlanner : TilePlanner {
                 }
 
                 is UpscaleModeConfig.Alchemist -> {
-                    paddedH = PixelOps.ceilToMultiple(ySpan.size, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                    paddedH = ySpan.size
                     reqOutH = paddedH * mode.upscaler.scaleFactor
                 }
             }
@@ -98,7 +98,7 @@ class DefaultTilePlanner : TilePlanner {
                     }
 
                     is UpscaleModeConfig.Alchemist -> {
-                        paddedW = PixelOps.ceilToMultiple(xSpan.size, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                        paddedW = xSpan.size
                         reqOutW = paddedW * mode.upscaler.scaleFactor
                     }
                 }
