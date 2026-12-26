@@ -126,3 +126,5 @@ expect fun createPlatformClock(): PlatformClock
 expect fun createPlatformLogger(): PlatformLogger
 /** Optional platform caveat displayed next to API key inputs (e.g. unencrypted browser localStorage). */
 expect fun platformKeyStorageNote(): String?
+/** Human-readable description of the local artifact cache storage backend for this platform. */
+expect fun platformArtifactStorageDescription(): String

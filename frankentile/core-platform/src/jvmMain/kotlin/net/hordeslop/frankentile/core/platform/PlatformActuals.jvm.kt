@@ -392,3 +392,4 @@ actual fun createPlatformClock(): PlatformClock = object : PlatformClock {
 }
 actual fun createPlatformLogger(): PlatformLogger = SimpleLogger("JVM")
 actual fun platformKeyStorageNote(): String? = null
+actual fun platformArtifactStorageDescription(): String = "Local application data directory"

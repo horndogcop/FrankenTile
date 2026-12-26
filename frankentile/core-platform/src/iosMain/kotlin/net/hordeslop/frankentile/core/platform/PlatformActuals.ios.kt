@@ -385,3 +385,4 @@ actual fun createPlatformClock(): PlatformClock = object : PlatformClock {
 }
 actual fun createPlatformLogger(): PlatformLogger = SimpleLogger("iOS")
 actual fun platformKeyStorageNote(): String? = null
+actual fun platformArtifactStorageDescription(): String = "App sandbox storage"

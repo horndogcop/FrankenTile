@@ -28,6 +28,7 @@ import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.platform.platformArtifactStorageDescription
 import net.hordeslop.frankentile.core.platform.platformKeyStorageNote
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
@@ -299,7 +300,7 @@ fun SettingsScreen(
         FtSurfaceCard {
             FtSectionHeader(
                 title = "Artifact Cache",
-                subtitle = "Stores source images, tile checkpoints, and stitched outputs locally (IndexedDB on Wasm).",
+                subtitle = "Stores source images, tile checkpoints, and stitched outputs locally in ${platformArtifactStorageDescription()}.",
             )
             FtKeyValueRow("Stored Bytes", formatBytes(state.cacheBytes))
             Row(

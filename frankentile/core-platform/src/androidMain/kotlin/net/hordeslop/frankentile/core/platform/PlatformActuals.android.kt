@@ -428,3 +428,4 @@ actual fun createPlatformClock(): PlatformClock = object : PlatformClock {
 }
 actual fun createPlatformLogger(): PlatformLogger = SimpleLogger("Android")
 actual fun platformKeyStorageNote(): String? = null
+actual fun platformArtifactStorageDescription(): String = "App-local storage"
