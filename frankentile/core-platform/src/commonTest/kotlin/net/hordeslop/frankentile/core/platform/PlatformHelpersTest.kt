@@ -2,12 +2,16 @@
 
 package net.hordeslop.frankentile.core.platform
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ExportFormat
 import net.hordeslop.frankentile.core.model.UploadFormat
+import net.hordeslop.frankentile.core.model.runSuspendCatching
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -83,5 +87,19 @@ class PlatformHelpersTest {
         assertEquals(255, flipH.rgba[2].toInt() and 0xFF) // left = blue
         assertEquals(255, flipH.rgba[4].toInt() and 0xFF) // right = red
         assertTrue(ExifOrientation.parseJpeg(byteArrayOf(1, 2, 3)) == 1)
+    }
+
+    @Test
+    fun runSuspendCatchingCapturesFailuresButRethrowsCancellation() = runTest {
+        val ok = runSuspendCatching { 42 }
+        assertEquals(42, ok.getOrThrow())
+
+        val failed = runSuspendCatching { error("boom") }
+        assertTrue(failed.isFailure)
+        assertEquals("boom", failed.exceptionOrNull()?.message)
+
+        assertFailsWith<CancellationException> {
+            runSuspendCatching { throw CancellationException("cancelled") }
+        }
     }
 }

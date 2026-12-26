@@ -48,7 +48,9 @@ import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.ceilDiv
 import net.hordeslop.frankentile.core.model.preUpscaleCacheKey
+import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.model.toReadableMessage
 import net.hordeslop.frankentile.core.persistence.ArtifactCache
 import net.hordeslop.frankentile.core.persistence.JobRecord
@@ -202,7 +204,7 @@ class DefaultJobOrchestrator(
                 val partialRef = partial?.let { extractAlchemistImage(it, preferredPreKey) }
                 if (partialRef != null) {
                     val bytes = fetchResultBytes(partialRef).getOrNull()
-                    val decoded = bytes?.let { runCatching { imageCodec.decodeRgba(it) }.getOrNull() }
+                    val decoded = bytes?.let { runSuspendCatching { imageCodec.decodeRgba(it) }.getOrNull() }
                     if (bytes != null && decoded != null) {
                         artifactCache.putBlob(entry.blobKey, bytes)
                         updatedEntry = updatedEntry.copy(
@@ -559,9 +561,7 @@ class DefaultJobOrchestrator(
             publishState(failed, lastError = FrankenTileError.DecodeFailed)
             return
         }
-        val decodedSource = try {
-            imageCodec.decodeRgba(sourceBytes)
-        } catch (_: Throwable) {
+        val decodedSource = runSuspendCatching { imageCodec.decodeRgba(sourceBytes) }.getOrElse {
             val failed = initial.copy(status = JobStatus.FAILED, updatedAtEpochMs = clock.nowEpochMillis())
             jobRepository.upsert(failed)
             publishState(failed, lastError = FrankenTileError.DecodeFailed)
@@ -891,7 +891,7 @@ class DefaultJobOrchestrator(
         if (existingEntry != null) {
             val cachedBytes = artifactCache.getBlob(existingEntry.blobKey)
             if (cachedBytes != null) {
-                val decoded = runCatching { imageCodec.decodeRgba(cachedBytes) }.getOrNull()
+                val decoded = runSuspendCatching { imageCodec.decodeRgba(cachedBytes) }.getOrNull()
                 if (decoded != null) {
                     return Pass1Outcome.Success(image = decoded, cacheHit = true)
                 }
@@ -959,7 +959,7 @@ class DefaultJobOrchestrator(
                         }
                         return Pass1Outcome.Failure(err)
                     }
-                    val decoded = runCatching { imageCodec.decodeRgba(bytes) }.getOrElse {
+                    val decoded = runSuspendCatching { imageCodec.decodeRgba(bytes) }.getOrElse {
                         return Pass1Outcome.Failure(FrankenTileError.DecodeFailed)
                     }
                     artifactCache.putBlob(blobKey, bytes)
@@ -1390,64 +1390,15 @@ class DefaultJobOrchestrator(
             }
         }
 
-        val mismatch = PreUpscalePipeline.hasScaleMismatch(preW, preH, rect.targetWidth, rect.targetHeight)
-        val contentW: Int
-        val contentH: Int
-        val usedStrategy: ScaleMismatchStrategy?
-        val requestW: Int
-        val requestH: Int
-        if (!mismatch) {
-            contentW = preW
-            contentH = preH
-            usedStrategy = null
-            requestW = ceilTo64(contentW)
-            requestH = ceilTo64(contentH)
-        } else {
-            when (strategy) {
-                ScaleMismatchStrategy.RESIZE_BEFORE_I2I -> {
-                    contentW = rect.targetWidth
-                    contentH = rect.targetHeight
-                    usedStrategy = ScaleMismatchStrategy.RESIZE_BEFORE_I2I
-                    requestW = ceilTo64(contentW)
-                    requestH = ceilTo64(contentH)
-                }
-                ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE -> {
-                    contentW = preW
-                    contentH = preH
-                    usedStrategy = ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE
-                    requestW = ceilTo64(preW)
-                    requestH = ceilTo64(preH)
-                }
-                ScaleMismatchStrategy.SERVER_LATENT_RESIZE -> {
-                    contentW = preW
-                    contentH = preH
-                    usedStrategy = ScaleMismatchStrategy.SERVER_LATENT_RESIZE
-                    requestW = ceilTo64(rect.targetWidth)
-                        .coerceIn(MULTIPLE_OF_64, AppSettings.MAX_I2I_OUTPUT_DIMENSION)
-                    requestH = ceilTo64(rect.targetHeight)
-                        .coerceIn(MULTIPLE_OF_64, AppSettings.MAX_I2I_OUTPUT_DIMENSION)
-                }
-            }
-        }
-        val paddedW = ceilTo64(contentW)
-        val paddedH = ceilTo64(contentH)
-        val prep = PreUpscalePreparation(
-            uploadTile = RawPixelImage(width = paddedW, height = paddedH, rgba = ByteArray(0), hasAlpha = false),
-            contentWidth = contentW,
-            contentHeight = contentH,
-            requestWidth = requestW,
-            requestHeight = requestH,
-            padLeft = 0,
-            padTop = 0,
-            padRight = (paddedW - contentW).coerceAtLeast(0),
-            padBottom = (paddedH - contentH).coerceAtLeast(0),
-            usedStrategy = usedStrategy,
+        val prep = PreUpscalePipeline.reconstructPreparation(
+            preUpscaledWidth = preW,
+            preUpscaledHeight = preH,
+            targetWidth = rect.targetWidth,
+            targetHeight = rect.targetHeight,
+            strategy = strategy,
         )
         return prep to reconcileFilter
     }
-
-    private fun ceilTo64(value: Int): Int =
-        ((value.coerceAtLeast(1) + MULTIPLE_OF_64 - 1) / MULTIPLE_OF_64) * MULTIPLE_OF_64
 
     private fun fullSourceTileBounds(
         fullWidth: Int,
@@ -1678,7 +1629,6 @@ class DefaultJobOrchestrator(
     companion object {
         private const val CANCEL_JOIN_TIMEOUT_MS = 5_000L
         private const val MIN_CONSECUTIVE_POLL_ERRORS = 3
-        private const val MULTIPLE_OF_64 = 64
         private const val FULL_SOURCE_CACHE_SCOPE = "full"
         private val DONE_STATUSES = setOf(TileStatus.COMPLETED, TileStatus.BLENDED)
         private val ACTIVE_REMOTE_STATUSES = setOf(TileStatus.PENDING, TileStatus.DOWNLOADING)
@@ -1695,8 +1645,8 @@ class DefaultJobOrchestrator(
         ): Boolean {
             val pixels = source.width.toLong() * source.height.toLong()
             if (pixels > pixelLimit) return false
-            val cols = (source.width + 511) / 512
-            val rows = (source.height + 511) / 512
+            val cols = ceilDiv(source.width, AppSettings.ALCHEMIST_SERVER_TILE_SIZE)
+            val rows = ceilDiv(source.height, AppSettings.ALCHEMIST_SERVER_TILE_SIZE)
             return cols * rows <= AppSettings.MAX_ALCHEMIST_SERVER_TILES
         }
 

@@ -10,10 +10,27 @@ import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.UnsharpMaskConfig
+import net.hordeslop.frankentile.core.model.ceilToMultiple
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+/**
+ * Planned dimensions and edge-padding layout for submitting a pre-upscaled tile to AI Horde `i2i`.
+ */
+data class PreparedTileGeometry(
+    val contentWidth: Int,
+    val contentHeight: Int,
+    val paddedWidth: Int,
+    val paddedHeight: Int,
+    val requestWidth: Int,
+    val requestHeight: Int,
+    val usedStrategy: ScaleMismatchStrategy?,
+) {
+    val padRight: Int get() = (paddedWidth - contentWidth).coerceAtLeast(0)
+    val padBottom: Int get() = (paddedHeight - contentHeight).coerceAtLeast(0)
+}
 
 /**
  * Describes how a pre-upscaled tile was prepared for AI Horde `i2i` upload, including
@@ -42,7 +59,6 @@ data class PreUpscalePreparation(
  * - crop padding back off and finalize tile dimensions cleanly before stitching.
  */
 object PreUpscalePipeline {
-    private const val MULTIPLE_OF_64 = 64
     private val edgePadder = DefaultEdgePadder()
 
     /** Returns true when a fixed-scale pre-upscaler's native dimensions differ from the i2i target. */
@@ -71,6 +87,120 @@ object PreUpscalePipeline {
     }
 
     /**
+     * Plans the upload padding and AI Horde request geometry for a pre-upscaled tile without
+     * mutating pixel buffers, shared between live submission and resume recovery.
+     */
+    fun planPreparedGeometry(
+        preUpscaledWidth: Int,
+        preUpscaledHeight: Int,
+        targetWidth: Int,
+        targetHeight: Int,
+        strategy: ScaleMismatchStrategy,
+        validateBounds: Boolean = true,
+    ): PreparedTileGeometry {
+        require(preUpscaledWidth > 0 && preUpscaledHeight > 0) {
+            "Pre-upscaled dimensions must be positive, got ${preUpscaledWidth}x$preUpscaledHeight"
+        }
+        require(targetWidth > 0 && targetHeight > 0) {
+            "Target dimensions must be positive, got ${targetWidth}x$targetHeight"
+        }
+
+        val multiple = AppSettings.I2I_DIMENSION_MULTIPLE
+        val mismatch = hasScaleMismatch(preUpscaledWidth, preUpscaledHeight, targetWidth, targetHeight)
+        val contentWidth: Int
+        val contentHeight: Int
+        val requestWidth: Int
+        val requestHeight: Int
+        val usedStrategy: ScaleMismatchStrategy?
+
+        if (!mismatch) {
+            contentWidth = preUpscaledWidth
+            contentHeight = preUpscaledHeight
+            requestWidth = ceilToMultiple(contentWidth, multiple).coerceAtLeast(multiple)
+            requestHeight = ceilToMultiple(contentHeight, multiple).coerceAtLeast(multiple)
+            usedStrategy = null
+        } else {
+            when (strategy) {
+                ScaleMismatchStrategy.RESIZE_BEFORE_I2I -> {
+                    contentWidth = targetWidth
+                    contentHeight = targetHeight
+                    requestWidth = ceilToMultiple(contentWidth, multiple).coerceAtLeast(multiple)
+                    requestHeight = ceilToMultiple(contentHeight, multiple).coerceAtLeast(multiple)
+                    usedStrategy = ScaleMismatchStrategy.RESIZE_BEFORE_I2I
+                }
+
+                ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE -> {
+                    contentWidth = preUpscaledWidth
+                    contentHeight = preUpscaledHeight
+                    requestWidth = ceilToMultiple(contentWidth, multiple).coerceAtLeast(multiple)
+                    requestHeight = ceilToMultiple(contentHeight, multiple).coerceAtLeast(multiple)
+                    usedStrategy = ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE
+                }
+
+                ScaleMismatchStrategy.SERVER_LATENT_RESIZE -> {
+                    contentWidth = preUpscaledWidth
+                    contentHeight = preUpscaledHeight
+                    requestWidth = ceilToMultiple(targetWidth, multiple)
+                        .coerceIn(multiple, AppSettings.MAX_I2I_OUTPUT_DIMENSION)
+                    requestHeight = ceilToMultiple(targetHeight, multiple)
+                        .coerceIn(multiple, AppSettings.MAX_I2I_OUTPUT_DIMENSION)
+                    usedStrategy = ScaleMismatchStrategy.SERVER_LATENT_RESIZE
+                }
+            }
+        }
+
+        val paddedWidth = ceilToMultiple(contentWidth, multiple).coerceAtLeast(multiple)
+        val paddedHeight = ceilToMultiple(contentHeight, multiple).coerceAtLeast(multiple)
+        if (validateBounds && mismatch) {
+            validateUploadBounds(paddedWidth, paddedHeight)
+        }
+        return PreparedTileGeometry(
+            contentWidth = contentWidth,
+            contentHeight = contentHeight,
+            paddedWidth = paddedWidth,
+            paddedHeight = paddedHeight,
+            requestWidth = requestWidth,
+            requestHeight = requestHeight,
+            usedStrategy = usedStrategy,
+        )
+    }
+
+    /** Reconstructs [PreUpscalePreparation] metadata (without pixel data) for offline resume recovery. */
+    fun reconstructPreparation(
+        preUpscaledWidth: Int,
+        preUpscaledHeight: Int,
+        targetWidth: Int,
+        targetHeight: Int,
+        strategy: ScaleMismatchStrategy,
+    ): PreUpscalePreparation {
+        val geometry = planPreparedGeometry(
+            preUpscaledWidth = preUpscaledWidth,
+            preUpscaledHeight = preUpscaledHeight,
+            targetWidth = targetWidth,
+            targetHeight = targetHeight,
+            strategy = strategy,
+            validateBounds = false,
+        )
+        return PreUpscalePreparation(
+            uploadTile = RawPixelImage(
+                width = geometry.paddedWidth,
+                height = geometry.paddedHeight,
+                rgba = ByteArray(0),
+                hasAlpha = false,
+            ),
+            contentWidth = geometry.contentWidth,
+            contentHeight = geometry.contentHeight,
+            requestWidth = geometry.requestWidth,
+            requestHeight = geometry.requestHeight,
+            padLeft = 0,
+            padTop = 0,
+            padRight = geometry.padRight,
+            padBottom = geometry.padBottom,
+            usedStrategy = geometry.usedStrategy,
+        )
+    }
+
+    /**
      * Prepares a pre-upscaled tile for Pass-2 `i2i` submission.
      * - When dimensions match `[targetWidth] x [targetHeight]`, performs **zero resampling**:
      *   applies optional Unsharp Mask and edge-pads to the next multiple of 64.
@@ -86,71 +216,26 @@ object PreUpscalePipeline {
         reconcileFilter: LocalResizeFilter,
         unsharpMask: UnsharpMaskConfig = UnsharpMaskConfig(),
     ): PreUpscalePreparation {
-        require(targetWidth > 0 && targetHeight > 0) {
-            "Target dimensions must be positive, got ${targetWidth}x$targetHeight"
+        val geometry = planPreparedGeometry(
+            preUpscaledWidth = preUpscaledTile.width,
+            preUpscaledHeight = preUpscaledTile.height,
+            targetWidth = targetWidth,
+            targetHeight = targetHeight,
+            strategy = strategy,
+            validateBounds = true,
+        )
+        val contentImage = if (geometry.usedStrategy == ScaleMismatchStrategy.RESIZE_BEFORE_I2I) {
+            val safeFilter = nonFixedFilter(reconcileFilter)
+            LocalResampler.resize(preUpscaledTile, targetWidth, targetHeight, safeFilter)
+        } else {
+            preUpscaledTile
         }
-
-        val mismatch = hasScaleMismatch(preUpscaledTile.width, preUpscaledTile.height, targetWidth, targetHeight)
-        if (!mismatch) {
-            val sharpened = UnsharpMask.apply(preUpscaledTile, unsharpMask)
-            return padTo64(
-                content = sharpened,
-                requestWidth = PixelOps.ceilToMultiple(sharpened.width, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64),
-                requestHeight = PixelOps.ceilToMultiple(sharpened.height, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64),
-                edgePaddingMode = edgePaddingMode,
-                usedStrategy = null,
-            )
-        }
-
-        return when (strategy) {
-            ScaleMismatchStrategy.RESIZE_BEFORE_I2I -> {
-                val safeFilter = nonFixedFilter(reconcileFilter)
-                val resized = LocalResampler.resize(preUpscaledTile, targetWidth, targetHeight, safeFilter)
-                val sharpened = UnsharpMask.apply(resized, unsharpMask)
-                val reqW = PixelOps.ceilToMultiple(sharpened.width, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-                val reqH = PixelOps.ceilToMultiple(sharpened.height, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-                validateUploadBounds(reqW, reqH)
-                padTo64(
-                    content = sharpened,
-                    requestWidth = reqW,
-                    requestHeight = reqH,
-                    edgePaddingMode = edgePaddingMode,
-                    usedStrategy = ScaleMismatchStrategy.RESIZE_BEFORE_I2I,
-                )
-            }
-
-            ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE -> {
-                val paddedW = PixelOps.ceilToMultiple(preUpscaledTile.width, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-                val paddedH = PixelOps.ceilToMultiple(preUpscaledTile.height, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-                validateUploadBounds(paddedW, paddedH)
-                val sharpened = UnsharpMask.apply(preUpscaledTile, unsharpMask)
-                padTo64(
-                    content = sharpened,
-                    requestWidth = paddedW,
-                    requestHeight = paddedH,
-                    edgePaddingMode = edgePaddingMode,
-                    usedStrategy = ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE,
-                )
-            }
-
-            ScaleMismatchStrategy.SERVER_LATENT_RESIZE -> {
-                val paddedW = PixelOps.ceilToMultiple(preUpscaledTile.width, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-                val paddedH = PixelOps.ceilToMultiple(preUpscaledTile.height, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-                validateUploadBounds(paddedW, paddedH)
-                val reqW = PixelOps.ceilToMultiple(targetWidth, MULTIPLE_OF_64)
-                    .coerceIn(MULTIPLE_OF_64, AppSettings.MAX_I2I_OUTPUT_DIMENSION)
-                val reqH = PixelOps.ceilToMultiple(targetHeight, MULTIPLE_OF_64)
-                    .coerceIn(MULTIPLE_OF_64, AppSettings.MAX_I2I_OUTPUT_DIMENSION)
-                val sharpened = UnsharpMask.apply(preUpscaledTile, unsharpMask)
-                padTo64(
-                    content = sharpened,
-                    requestWidth = reqW,
-                    requestHeight = reqH,
-                    edgePaddingMode = edgePaddingMode,
-                    usedStrategy = ScaleMismatchStrategy.SERVER_LATENT_RESIZE,
-                )
-            }
-        }
+        val sharpened = UnsharpMask.apply(contentImage, unsharpMask)
+        return padToMultiple(
+            content = sharpened,
+            geometry = geometry,
+            edgePaddingMode = edgePaddingMode,
+        )
     }
 
     /**
@@ -203,17 +288,13 @@ object PreUpscalePipeline {
         return RawPixelImage(width = width, height = height, rgba = out, hasAlpha = source.hasAlpha)
     }
 
-    private fun padTo64(
+    private fun padToMultiple(
         content: RawPixelImage,
-        requestWidth: Int,
-        requestHeight: Int,
+        geometry: PreparedTileGeometry,
         edgePaddingMode: EdgePaddingMode,
-        usedStrategy: ScaleMismatchStrategy?,
     ): PreUpscalePreparation {
-        val paddedW = PixelOps.ceilToMultiple(content.width, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-        val paddedH = PixelOps.ceilToMultiple(content.height, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-        val padRight = (paddedW - content.width).coerceAtLeast(0)
-        val padBottom = (paddedH - content.height).coerceAtLeast(0)
+        val padRight = geometry.padRight
+        val padBottom = geometry.padBottom
         val uploadTile = if (padRight == 0 && padBottom == 0) {
             content
         } else {
@@ -233,8 +314,8 @@ object PreUpscalePipeline {
                 targetY = 0,
                 targetWidth = content.width,
                 targetHeight = content.height,
-                requestWidth = requestWidth,
-                requestHeight = requestHeight,
+                requestWidth = geometry.requestWidth,
+                requestHeight = geometry.requestHeight,
             )
             edgePadder.extractAndPad(content, padRect, edgePaddingMode)
         }
@@ -242,13 +323,13 @@ object PreUpscalePipeline {
             uploadTile = uploadTile,
             contentWidth = content.width,
             contentHeight = content.height,
-            requestWidth = requestWidth,
-            requestHeight = requestHeight,
+            requestWidth = geometry.requestWidth,
+            requestHeight = geometry.requestHeight,
             padLeft = 0,
             padTop = 0,
             padRight = padRight,
             padBottom = padBottom,
-            usedStrategy = usedStrategy,
+            usedStrategy = geometry.usedStrategy,
         )
     }
 

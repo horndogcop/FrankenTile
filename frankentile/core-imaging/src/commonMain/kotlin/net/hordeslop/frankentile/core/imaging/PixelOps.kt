@@ -61,17 +61,4 @@ internal object PixelOps {
         }
         return idx
     }
-
-    fun ceilToMultiple(value: Int, multiple: Int): Int {
-        require(multiple > 0) { "multiple must be positive" }
-        if (value <= 0) return 0
-        val remainder = value % multiple
-        return if (remainder == 0) value else value + (multiple - remainder)
-    }
-
-    fun ceilDiv(numerator: Int, denominator: Int): Int {
-        require(denominator > 0) { "denominator must be positive" }
-        if (numerator <= 0) return 0
-        return (numerator + denominator - 1) / denominator
-    }
 }

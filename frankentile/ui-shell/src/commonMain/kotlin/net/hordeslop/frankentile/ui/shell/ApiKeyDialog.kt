@@ -21,6 +21,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import net.hordeslop.frankentile.core.model.AppSettings
@@ -76,7 +78,11 @@ fun ApiKeyDialog(
                 )
 
                 if (isVerifying) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentDescription = "Verifying AI Horde API key" },
+                    )
                 }
 
                 if (!statusMessage.isNullOrBlank()) {

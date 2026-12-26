@@ -15,6 +15,7 @@ import kotlinx.cinterop.value
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
 import net.hordeslop.frankentile.core.model.UploadFormat
+import net.hordeslop.frankentile.core.model.runSuspendCatching
 import platform.CoreFoundation.CFDictionaryAddValue
 import platform.CoreFoundation.CFDictionaryCreateMutable
 import platform.CoreFoundation.CFRelease
@@ -209,7 +210,7 @@ private class IosFileBridge : FileBridge {
         bytes: ByteArray,
         suggestedName: String,
         mimeType: String,
-    ): Result<String> = runCatching {
+    ): Result<String> = runSuspendCatching {
         val dir = iosAppSubdir("exports")
         val path = "$dir/${PlatformCodecHelpers.sanitizeFileName(suggestedName)}"
         check(bytes.toNSData().writeToFile(path, atomically = true)) {

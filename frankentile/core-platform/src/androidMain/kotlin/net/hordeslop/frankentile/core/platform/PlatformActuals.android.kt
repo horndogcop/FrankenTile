@@ -24,6 +24,7 @@ import kotlinx.coroutines.withContext
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
 import net.hordeslop.frankentile.core.model.UploadFormat
+import net.hordeslop.frankentile.core.model.runSuspendCatching
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -195,7 +196,7 @@ private class AndroidFileBridge : FileBridge {
         suggestedName: String,
         mimeType: String,
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             val context = AndroidPlatformContext.requireAppContext()
             val safeName = PlatformCodecHelpers.sanitizeFileName(suggestedName)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -235,7 +236,7 @@ private class AndroidFileBridge : FileBridge {
         suggestedName: String,
         mimeType: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             val context = AndroidPlatformContext.requireAppContext()
             val saved = saveImage(bytes, suggestedName, mimeType).getOrThrow()
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -253,21 +254,23 @@ private class AndroidFileBridge : FileBridge {
 
 private class AndroidClipboardBridge : ClipboardBridge {
     override suspend fun readImage(): ByteArray? = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             val context = AndroidPlatformContext.requireAppContext()
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@runCatching null
-            val item = cm.primaryClip?.getItemAt(0) ?: return@runCatching null
-            val uri = item.uri ?: return@runCatching null
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return@runSuspendCatching null
+            val item = cm.primaryClip?.getItemAt(0) ?: return@runSuspendCatching null
+            val uri = item.uri ?: return@runSuspendCatching null
             context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
         }.getOrNull()
     }
 
     override suspend fun writeImage(bytes: ByteArray, mimeType: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             val saved = AndroidFileBridge().saveImage(bytes, "frankentile-clipboard.png", mimeType).getOrNull()
-                ?: return@runCatching false
+                ?: return@runSuspendCatching false
             val context = AndroidPlatformContext.requireAppContext()
-            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@runCatching false
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return@runSuspendCatching false
             val clip = ClipData.newUri(context.contentResolver, "FrankenTile Image", android.net.Uri.parse(saved))
             cm.setPrimaryClip(clip)
             true
@@ -305,9 +308,9 @@ private class AndroidSecureKeyStore : SecureKeyStore {
     override suspend fun readApiKey(): String? = withContext(Dispatchers.IO) {
         val prefs = AndroidPlatformContext.requireAppContext().getSharedPreferences(prefsName, Context.MODE_PRIVATE)
         val stored = prefs.getString(prefKey, null) ?: return@withContext null
-        runCatching {
+        runSuspendCatching {
             val parts = stored.split(':', limit = 2)
-            if (parts.size != 2) return@runCatching null
+            if (parts.size != 2) return@runSuspendCatching null
             val iv = Base64.decode(parts[0], Base64.NO_WRAP)
             val ct = Base64.decode(parts[1], Base64.NO_WRAP)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")

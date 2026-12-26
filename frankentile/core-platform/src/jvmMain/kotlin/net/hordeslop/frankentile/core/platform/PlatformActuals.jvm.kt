@@ -7,6 +7,7 @@ import kotlinx.coroutines.withContext
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
 import net.hordeslop.frankentile.core.model.UploadFormat
+import net.hordeslop.frankentile.core.model.runSuspendCatching
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
@@ -212,7 +213,7 @@ internal class JvmFileBridge(
         suggestedName: String,
         mimeType: String,
     ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
+        runSuspendCatching {
             val dir = exportDirProvider()
             Files.createDirectories(dir)
             val safeName = PlatformCodecHelpers.sanitizeFileName(suggestedName)
@@ -242,13 +243,14 @@ internal class JvmFileBridge(
 internal class JvmClipboardBridge : ClipboardBridge {
     override suspend fun readImage(): ByteArray? = withContext(Dispatchers.IO) {
         if (GraphicsEnvironment.isHeadless()) return@withContext null
-        runCatching {
+        runSuspendCatching {
             val clipboard = Toolkit.getDefaultToolkit().systemClipboard
-            if (!clipboard.isDataFlavorAvailable(DataFlavor.imageFlavor)) return@runCatching null
-            val awtImage = clipboard.getData(DataFlavor.imageFlavor) as? java.awt.Image ?: return@runCatching null
+            if (!clipboard.isDataFlavorAvailable(DataFlavor.imageFlavor)) return@runSuspendCatching null
+            val awtImage = clipboard.getData(DataFlavor.imageFlavor) as? java.awt.Image
+                ?: return@runSuspendCatching null
             val w = awtImage.getWidth(null)
             val h = awtImage.getHeight(null)
-            if (w <= 0 || h <= 0) return@runCatching null
+            if (w <= 0 || h <= 0) return@runSuspendCatching null
             val buffered = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
             val g = buffered.createGraphics()
             try {
@@ -265,8 +267,9 @@ internal class JvmClipboardBridge : ClipboardBridge {
 
     override suspend fun writeImage(bytes: ByteArray, mimeType: String): Boolean = withContext(Dispatchers.IO) {
         if (GraphicsEnvironment.isHeadless()) return@withContext false
-        runCatching {
-            val buffered = ByteArrayInputStream(bytes).use { ImageIO.read(it) } ?: return@runCatching false
+        runSuspendCatching {
+            val buffered = ByteArrayInputStream(bytes).use { ImageIO.read(it) }
+                ?: return@runSuspendCatching false
             val transferable = object : Transferable {
                 override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(DataFlavor.imageFlavor)
                 override fun isDataFlavorSupported(flavor: DataFlavor): Boolean = flavor == DataFlavor.imageFlavor
@@ -286,7 +289,7 @@ internal class JvmSecureKeyStore(
 ) : SecureKeyStore {
     override suspend fun readApiKey(): String? = withContext(Dispatchers.IO) {
         if (!Files.exists(keyFile)) return@withContext null
-        runCatching { Files.readString(keyFile, Charsets.UTF_8).trim().ifEmpty { null } }.getOrNull()
+        runSuspendCatching { Files.readString(keyFile, Charsets.UTF_8).trim().ifEmpty { null } }.getOrNull()
     }
 
     override suspend fun writeApiKey(key: String) = withContext(Dispatchers.IO) {

@@ -367,6 +367,10 @@ class DefaultSeamHeatmapRenderer : SeamHeatmapRenderer {
     override fun render(plan: TilePlan): RawPixelImage {
         val w = plan.outputWidth
         val h = plan.outputHeight
+        val pixelCount = w.toLong() * h.toLong()
+        require(w > 0 && h > 0 && pixelCount <= Int.MAX_VALUE / 4L) {
+            "Seam heatmap image (${w}x$h) exceeds maximum RGBA buffer size."
+        }
         val counts = IntArray(w * h)
         for (tile in plan.tiles) {
             val yEnd = min(tile.targetY + tile.targetHeight, h)

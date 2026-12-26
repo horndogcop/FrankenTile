@@ -2,8 +2,41 @@
 
 package net.hordeslop.frankentile.core.model
 
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.roundToLong
+
+/**
+ * Rounds positive [value] up to the nearest multiple of [multiple] (returns 0 for non-positive inputs).
+ */
+fun ceilToMultiple(value: Int, multiple: Int): Int {
+    require(multiple > 0) { "multiple must be positive" }
+    if (value <= 0) return 0
+    val remainder = value % multiple
+    return if (remainder == 0) value else value + (multiple - remainder)
+}
+
+/**
+ * Computes `ceil(numerator / denominator)` using integer arithmetic (returns 0 for non-positive numerators).
+ */
+fun ceilDiv(numerator: Int, denominator: Int): Int {
+    require(denominator > 0) { "denominator must be positive" }
+    if (numerator <= 0) return 0
+    return (numerator + denominator - 1) / denominator
+}
+
+/**
+ * Equivalent to [runCatching] for `suspend` blocks, rethrowing [CancellationException]
+ * so structured coroutine cancellation is never swallowed.
+ */
+suspend inline fun <T> runSuspendCatching(block: suspend () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (t: Throwable) {
+        Result.failure(t)
+    }
 
 /**
  * Strips any accidental `data:image/...;base64,` prefix and surrounding whitespace so

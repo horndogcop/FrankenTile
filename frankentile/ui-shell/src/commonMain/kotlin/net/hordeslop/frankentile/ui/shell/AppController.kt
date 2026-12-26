@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.horde.HordeCallException
@@ -23,6 +24,7 @@ import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.orchestrator.DefaultJobOrchestrator
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.core.persistence.TileCheckpoint
@@ -86,6 +88,8 @@ internal class AppController(
             try {
                 action()
                 outputReloadTick++
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 editorError = readableError(t)
             } finally {
@@ -106,11 +110,9 @@ internal class AppController(
     }
 
     suspend fun refreshCacheBytes() {
-        cacheBytes = try {
+        cacheBytes = runSuspendCatching {
             container.artifactCache.totalBytes()
-        } catch (_: Throwable) {
-            0L
-        }
+        }.getOrDefault(0L)
     }
 
     private suspend fun effectiveApiKey(overrideDraft: String? = null): String {
@@ -128,33 +130,36 @@ internal class AppController(
         apiKeyStatus = null
         val trimmed = rawKey.trim()
         val lookupKey = trimmed.ifEmpty { AppSettings.ANONYMOUS_API_KEY }
-        container.hordeClient.findUser(apiKey = lookupKey)
-            .onSuccess { quota ->
-                settingsQuota = quota
-                historyQuota = quota
-                if (saveIfValid) {
-                    if (trimmed.isEmpty()) {
-                        container.secureKeyStore.clearApiKey()
-                        storedApiKey = ""
-                        hasStoredApiKey = false
-                    } else {
-                        container.secureKeyStore.writeApiKey(trimmed)
-                        storedApiKey = trimmed
-                        hasStoredApiKey = true
+        try {
+            container.hordeClient.findUser(apiKey = lookupKey)
+                .onSuccess { quota ->
+                    settingsQuota = quota
+                    historyQuota = quota
+                    if (saveIfValid) {
+                        if (trimmed.isEmpty()) {
+                            container.secureKeyStore.clearApiKey()
+                            storedApiKey = ""
+                            hasStoredApiKey = false
+                        } else {
+                            container.secureKeyStore.writeApiKey(trimmed)
+                            storedApiKey = trimmed
+                            hasStoredApiKey = true
+                        }
                     }
+                    val name = quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0"
+                    val summary = "Validated $name (${formatDecimal(quota.kudos, 1)} kudos)."
+                    apiKeyStatus = summary
+                    settingsStatus = summary
                 }
-                val name = quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0"
-                val summary = "Validated $name (${formatDecimal(quota.kudos, 1)} kudos)."
-                apiKeyStatus = summary
-                settingsStatus = summary
-            }
-            .onFailure { err ->
-                settingsQuota = null
-                val msg = readableError(err)
-                apiKeyError = msg
-                settingsError = msg
-            }
-        settingsVerifying = false
+                .onFailure { err ->
+                    settingsQuota = null
+                    val msg = readableError(err)
+                    apiKeyError = msg
+                    settingsError = msg
+                }
+        } finally {
+            settingsVerifying = false
+        }
     }
 
     suspend fun loadImageModels(forceRefresh: Boolean) {
@@ -230,6 +235,8 @@ internal class AppController(
             destination = FrankenTileDestination.EDITOR
             editorStatus = "Loaded $title (${decoded.width}×${decoded.height}, ${plan.totalTiles} tile(s))."
             refreshCacheBytes()
+        } catch (e: CancellationException) {
+            throw e
         } catch (t: Throwable) {
             editorError = "Failed to open image: ${t.message ?: "Unknown error"}"
             editorStatus = null
@@ -252,9 +259,12 @@ internal class AppController(
                     settings = settings,
                     predecoded = sample,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 editorError = "Failed to generate synthetic sample: ${t.message}"
                 editorStatus = null
+            } finally {
                 editorBusy = false
             }
         }
@@ -308,6 +318,8 @@ internal class AppController(
                 if (invalidated) {
                     refreshCacheBytes()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 editorError = "Invalid tile configuration: ${t.message}"
             }
@@ -332,16 +344,20 @@ internal class AppController(
 
     fun pauseJob(jobId: JobId) {
         scope.launch {
-            container.jobOrchestrator.pauseJob(jobId)
-            editorStatus = "Job paused. In-flight AI Horde tasks were kept alive."
+            runSuspendCatching { container.jobOrchestrator.pauseJob(jobId) }
+                .onSuccess { editorStatus = "Job paused. In-flight AI Horde tasks were kept alive." }
+                .onFailure { err -> editorError = readableError(err) }
         }
     }
 
     fun cancelJob(jobId: JobId) {
         scope.launch {
-            container.jobOrchestrator.cancelJob(jobId)
-            editorStatus = "Job cancelled. Any partial results returned by AI Horde were saved."
-            refreshCacheBytes()
+            runSuspendCatching { container.jobOrchestrator.cancelJob(jobId) }
+                .onSuccess {
+                    editorStatus = "Job cancelled. Any partial results returned by AI Horde were saved."
+                    refreshCacheBytes()
+                }
+                .onFailure { err -> editorError = readableError(err) }
         }
     }
 
@@ -355,6 +371,8 @@ internal class AppController(
                 outputReloadTick++
                 editorStatus = "Offline re-stitch complete."
                 refreshCacheBytes()
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 editorError = "Re-stitch failed: ${t.message}"
                 editorStatus = null
@@ -405,6 +423,8 @@ internal class AppController(
                     .onFailure { err ->
                         editorError = "Export failed: ${err.message}"
                     }
+            } catch (e: CancellationException) {
+                throw e
             } catch (t: Throwable) {
                 editorError = "Export failed: ${t.message}"
             } finally {
@@ -418,25 +438,35 @@ internal class AppController(
             historyRefreshing = true
             historyError = null
             historyStatus = null
-            container.hordeClient.findUser(
-                apiKey = effectiveApiKey(),
-                fieldsOnly = "username,kudos,concurrency,active_generations",
-            ).onSuccess { quota ->
-                historyQuota = quota
-                settingsQuota = quota
-                historyStatus = "Account status refreshed."
-            }.onFailure { err ->
-                historyError = readableError(err)
+            try {
+                container.hordeClient.findUser(
+                    apiKey = effectiveApiKey(),
+                    fieldsOnly = "username,kudos,concurrency,active_generations",
+                ).onSuccess { quota ->
+                    historyQuota = quota
+                    settingsQuota = quota
+                    historyStatus = "Account status refreshed."
+                }.onFailure { err ->
+                    historyError = readableError(err)
+                }
+            } finally {
+                historyRefreshing = false
             }
-            historyRefreshing = false
         }
     }
 
     fun reconcileJob(jobId: JobId) {
         scope.launch {
             historyError = null
-            container.jobOrchestrator.reconcileActiveGenerations(jobId)
-            historyStatus = "Reconciled job ${jobId.value} against account active_generations."
+            runSuspendCatching {
+                container.jobOrchestrator.reconcileActiveGenerations(jobId)
+            }.onSuccess {
+                outputReloadTick++
+                refreshCacheBytes()
+                historyStatus = "Reconciled job ${jobId.value} against account active_generations."
+            }.onFailure { err ->
+                historyError = readableError(err)
+            }
         }
     }
 
@@ -543,6 +573,7 @@ internal class AppController(
                         status = JobStatus.IDLE,
                         thumbnailBlobKey = null,
                         tiles = resetTiles,
+                        preUpscaleCacheEntries = emptyMap(),
                         updatedAtEpochMs = now,
                     ),
                 )
@@ -550,6 +581,7 @@ internal class AppController(
             sourcePreview = null
             outputPreview = null
             loadedSourceJobId = null
+            dryRunEstimate = null
             refreshCacheBytes()
             settingsStatus = "Cleared all cached blobs and reset job checkpoints."
         }

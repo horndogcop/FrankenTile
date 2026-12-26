@@ -76,7 +76,7 @@ internal class AtomicJsonStore<T>(
         } else {
             try {
                 normalize(json.decodeFromString(serializer, raw))
-            } catch (e: Throwable) {
+            } catch (e: Exception) {
                 onCorruptData(e)
                 defaultValue()
             }

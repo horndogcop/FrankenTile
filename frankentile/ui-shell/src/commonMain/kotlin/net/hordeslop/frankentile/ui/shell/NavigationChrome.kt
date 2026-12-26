@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -362,6 +363,7 @@ private fun ShellHeaderBar(
             if (showMenuButton) {
                 OutlinedButton(
                     onClick = onOpenMenu,
+                    modifier = Modifier.heightIn(min = 48.dp),
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
@@ -382,6 +384,7 @@ private fun ShellHeaderBar(
                 Box {
                     OutlinedButton(
                         onClick = { layoutMenuExpanded = true },
+                        modifier = Modifier.heightIn(min = 48.dp),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     ) {
@@ -423,6 +426,7 @@ private fun ShellHeaderBar(
 
             OutlinedButton(
                 onClick = onOpenApiKeyDialog,
+                modifier = Modifier.heightIn(min = 48.dp),
                 shape = RoundedCornerShape(8.dp),
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
             ) {

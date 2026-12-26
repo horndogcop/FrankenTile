@@ -241,4 +241,35 @@ class PreUpscalePipelineTest {
         val sample = PixelAssertions.pixelAt(stitched, 64, 64)
         assertTrue(sample[0] < 120, "Expected color match anchored to original (100) to pull drift (140) down, got ${sample[0]}")
     }
+
+    @Test
+    fun reconstructPreparationMatchesPrepareForI2iGeometry() {
+        val native = makePattern(256, 256)
+        ScaleMismatchStrategy.entries.forEach { strategy ->
+            val live = PreUpscalePipeline.prepareForI2i(
+                preUpscaledTile = native,
+                targetWidth = 160,
+                targetHeight = 160,
+                edgePaddingMode = EdgePaddingMode.MIRROR_REFLECT,
+                strategy = strategy,
+                reconcileFilter = LocalResizeFilter.BICUBIC_CATMULL_ROM,
+            )
+            val reconstructed = PreUpscalePipeline.reconstructPreparation(
+                preUpscaledWidth = 256,
+                preUpscaledHeight = 256,
+                targetWidth = 160,
+                targetHeight = 160,
+                strategy = strategy,
+            )
+            assertEquals(live.contentWidth, reconstructed.contentWidth)
+            assertEquals(live.contentHeight, reconstructed.contentHeight)
+            assertEquals(live.requestWidth, reconstructed.requestWidth)
+            assertEquals(live.requestHeight, reconstructed.requestHeight)
+            assertEquals(live.padRight, reconstructed.padRight)
+            assertEquals(live.padBottom, reconstructed.padBottom)
+            assertEquals(live.uploadTile.width, reconstructed.uploadTile.width)
+            assertEquals(live.uploadTile.height, reconstructed.uploadTile.height)
+            assertEquals(live.usedStrategy, reconstructed.usedStrategy)
+        }
+    }
 }

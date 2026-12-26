@@ -12,6 +12,8 @@ import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TilePlan
 import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.ceilDiv
+import net.hordeslop.frankentile.core.model.ceilToMultiple
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -128,7 +130,8 @@ class DefaultTilePlanner : TilePlanner {
         val paddedSize: Int
         when (mode) {
             is UpscaleModeConfig.Img2Img -> {
-                requestSize = PixelOps.ceilToMultiple(targetSize, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                val multiple = AppSettings.I2I_DIMENSION_MULTIPLE
+                requestSize = ceilToMultiple(targetSize, multiple).coerceAtLeast(multiple)
                 paddedSize = max(span.size, (requestSize / scale).roundToInt())
                 require(paddedSize <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
                     "Padded i2i tile input $axisLabel ($paddedSize) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION}). Reduce tile size slightly."
@@ -157,7 +160,8 @@ class DefaultTilePlanner : TilePlanner {
                 require(tileSize <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
                     "i2i tile input size ($tileSize) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION})."
                 }
-                val outDim = PixelOps.ceilToMultiple((tileSize * scale).roundToInt().coerceAtLeast(1), MULTIPLE_OF_64)
+                val multiple = AppSettings.I2I_DIMENSION_MULTIPLE
+                val outDim = ceilToMultiple((tileSize * scale).roundToInt().coerceAtLeast(1), multiple)
                 require(outDim <= AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
                     "i2i output tile size ($outDim) exceeds AI Horde limit (${AppSettings.MAX_I2I_OUTPUT_DIMENSION})."
                 }
@@ -170,7 +174,7 @@ class DefaultTilePlanner : TilePlanner {
                     pre.mismatchStrategy != ScaleMismatchStrategy.RESIZE_BEFORE_I2I &&
                     PreUpscalePipeline.hasScaleMismatch(pre, scale)
                 ) {
-                    val nativePadded = PixelOps.ceilToMultiple(tileSize * pre.upscaler.scaleFactor, MULTIPLE_OF_64)
+                    val nativePadded = ceilToMultiple(tileSize * pre.upscaler.scaleFactor, multiple)
                     require(nativePadded <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
                         "Native pre-upscaled tile ($nativePadded px) exceeds AI Horde i2i input limit (${AppSettings.MAX_I2I_INPUT_DIMENSION} px) for ${pre.mismatchStrategy}. Use RESIZE_BEFORE_I2I or reduce tile size."
                     }
@@ -182,7 +186,7 @@ class DefaultTilePlanner : TilePlanner {
                 require(tilePixels <= AppSettings.MAX_ALCHEMIST_PIXELS) {
                     "Alchemist tile pixel count ($tilePixels) exceeds limit (${AppSettings.MAX_ALCHEMIST_PIXELS})."
                 }
-                val serverTilesPerSide = PixelOps.ceilDiv(tileSize, ALCHEMIST_SERVER_TILE_SIZE)
+                val serverTilesPerSide = ceilDiv(tileSize, AppSettings.ALCHEMIST_SERVER_TILE_SIZE)
                 val serverTiles = serverTilesPerSide * serverTilesPerSide
                 require(serverTiles <= AppSettings.MAX_ALCHEMIST_SERVER_TILES) {
                     "Alchemist tile requires $serverTiles server tiles (max ${AppSettings.MAX_ALCHEMIST_SERVER_TILES})."
@@ -201,7 +205,7 @@ class DefaultTilePlanner : TilePlanner {
     private fun partitionAxis(dimension: Int, maxTileSize: Int, overlap: Int): List<AxisSpan> {
         if (dimension <= maxTileSize) return listOf(AxisSpan(start = 0, size = dimension))
         val stride = maxTileSize - overlap
-        val count = PixelOps.ceilDiv(dimension - maxTileSize, stride) + 1
+        val count = ceilDiv(dimension - maxTileSize, stride) + 1
         val totalSpan = dimension + (count - 1) * overlap
         val baseSize = totalSpan / count
         val remainder = totalSpan % count
@@ -214,11 +218,6 @@ class DefaultTilePlanner : TilePlanner {
             start += size - overlap
         }
         return spans
-    }
-
-    private companion object {
-        const val MULTIPLE_OF_64 = 64
-        const val ALCHEMIST_SERVER_TILE_SIZE = 512
     }
 }
 

@@ -19,10 +19,12 @@ import com.mohamedrejeb.calf.io.readByteArray
 import com.mohamedrejeb.calf.picker.FilePickerFileType
 import com.mohamedrejeb.calf.picker.FilePickerSelectionMode
 import com.mohamedrejeb.calf.picker.rememberFilePickerLauncher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.orchestrator.DefaultJobOrchestrator
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.feature.editor.EditorScreen
@@ -90,10 +92,10 @@ fun FrankenTileApp(
             return@LaunchedEffect
         }
         if (controller.loadedSourceJobId == job.id && controller.sourcePreview != null) return@LaunchedEffect
-        controller.sourcePreview = try {
+        controller.sourcePreview = runSuspendCatching {
             container.artifactCache.getBlob(job.sourceBlobKey)?.let { container.imageCodec.decodeRgba(it) }
                 .also { controller.loadedSourceJobId = job.id }
-        } catch (t: Throwable) {
+        }.getOrElse { t ->
             controller.editorError = "Could not decode source preview: ${t.message}"
             null
         }
@@ -102,12 +104,10 @@ fun FrankenTileApp(
     // Reload output preview only when switching jobs or explicitly after stitch/completion.
     LaunchedEffect(activeJob?.id, controller.outputReloadTick) {
         val job = activeJob ?: return@LaunchedEffect
-        controller.outputPreview = try {
+        controller.outputPreview = runSuspendCatching {
             val outKey = DefaultJobOrchestrator.jobOutputBlobKey(job.id)
             container.artifactCache.getBlob(outKey)?.let { container.imageCodec.decodeRgba(it) }
-        } catch (_: Throwable) {
-            null
-        }
+        }.getOrNull()
     }
 
     val isImg2ImgMode = activeJob?.mode is UpscaleModeConfig.Img2Img
@@ -127,6 +127,8 @@ fun FrankenTileApp(
                     val bytes = file.readByteArray(platformContext)
                     val name = file.getName(platformContext)?.takeIf { it.isNotBlank() } ?: "image.png"
                     controller.createJobFromImageBytes(bytes = bytes, title = name, settings = settings)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (t: Throwable) {
                     controller.editorError = "Could not read selected file: ${t.message ?: "Unknown error"}"
                 }
@@ -216,10 +218,7 @@ fun FrankenTileApp(
                             onResumeJob = { jobId ->
                                 controller.activeJobId = jobId
                                 controller.destination = FrankenTileDestination.EDITOR
-                                scope.launch {
-                                    container.jobOrchestrator.resumeJob(jobId)
-                                    controller.refreshCacheBytes()
-                                }
+                                controller.resumeUpscale(jobId)
                             },
                             onReconcileJob = controller::reconcileJob,
                             onDeleteJob = { jobId -> controller.deleteJob(jobId, jobs) },

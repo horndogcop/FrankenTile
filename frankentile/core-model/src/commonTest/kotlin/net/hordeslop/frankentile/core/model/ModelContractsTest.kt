@@ -124,4 +124,21 @@ class ModelContractsTest {
             assertEquals(cfg, decoded)
         }
     }
+
+    @Test
+    fun ceilToMultipleAndCeilDivHandleBoundaries() {
+        assertEquals(0, ceilToMultiple(0, 64))
+        assertEquals(0, ceilToMultiple(-5, 64))
+        assertEquals(64, ceilToMultiple(1, 64))
+        assertEquals(64, ceilToMultiple(64, 64))
+        assertEquals(128, ceilToMultiple(65, 64))
+        assertFailsWith<IllegalArgumentException> { ceilToMultiple(10, 0) }
+
+        assertEquals(0, ceilDiv(0, 512))
+        assertEquals(0, ceilDiv(-3, 512))
+        assertEquals(1, ceilDiv(1, 512))
+        assertEquals(1, ceilDiv(512, 512))
+        assertEquals(2, ceilDiv(513, 512))
+        assertFailsWith<IllegalArgumentException> { ceilDiv(10, 0) }
+    }
 }
