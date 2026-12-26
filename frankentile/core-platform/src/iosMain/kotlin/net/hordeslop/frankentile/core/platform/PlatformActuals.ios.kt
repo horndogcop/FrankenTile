@@ -384,3 +384,4 @@ actual fun createPlatformClock(): PlatformClock = object : PlatformClock {
     override fun nowEpochMillis(): Long = (NSDate().timeIntervalSince1970 * 1000.0).toLong()
 }
 actual fun createPlatformLogger(): PlatformLogger = SimpleLogger("iOS")
+actual fun platformKeyStorageNote(): String? = null

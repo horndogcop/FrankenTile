@@ -4,16 +4,17 @@ package net.hordeslop.frankentile.ui.design
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -117,7 +126,7 @@ fun FtButton(
         onClick = onClick,
         enabled = enabled,
         shape = RoundedCornerShape(8.dp),
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
         Text(text = label)
     }
@@ -135,7 +144,7 @@ fun FtOutlinedButton(
         enabled = enabled,
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
         Text(text = label)
     }
@@ -181,7 +190,11 @@ fun FtSectionHeader(
     subtitle: String? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(text = title, style = MaterialTheme.typography.titleMedium)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
         if (!subtitle.isNullOrBlank()) {
             Text(
                 text = subtitle,
@@ -200,7 +213,11 @@ fun FtBanner(
 ) {
     val border = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
+            },
         color = border.copy(alpha = 0.12f),
         shape = RoundedCornerShape(8.dp),
         border = BorderStroke(1.dp, border.copy(alpha = 0.55f)),
@@ -228,15 +245,22 @@ fun <T> FtOptionRow(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             options.forEach { option ->
                 val isSelected = option == selected
                 OutlinedButton(
                     onClick = { onSelect(option) },
                     shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            this.selected = isSelected
+                            role = Role.RadioButton
+                        },
                     border = BorderStroke(
                         width = if (isSelected) 1.5.dp else 1.dp,
                         color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
@@ -270,6 +294,9 @@ fun FtLabeledField(
     placeholder: String? = null,
     isPassword: Boolean = false,
     singleLine: Boolean = true,
+    keyboardType: KeyboardType = if (isPassword) KeyboardType.Password else KeyboardType.Text,
+    isError: Boolean = false,
+    supportingText: String? = null,
 ) {
     var passwordVisible by remember(isPassword) { mutableStateOf(false) }
     OutlinedTextField(
@@ -278,19 +305,21 @@ fun FtLabeledField(
         label = { Text(label) },
         placeholder = placeholder?.let { p -> { Text(p) } },
         singleLine = singleLine,
+        isError = isError,
+        supportingText = supportingText?.let { msg -> { Text(msg) } },
         visualTransformation = if (isPassword && !passwordVisible) {
             PasswordVisualTransformation()
         } else {
             VisualTransformation.None
         },
-        keyboardOptions = if (isPassword) {
-            KeyboardOptions(keyboardType = KeyboardType.Password)
-        } else {
-            KeyboardOptions.Default
-        },
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         trailingIcon = if (isPassword) {
             {
-                TextButton(onClick = { passwordVisible = !passwordVisible }) {
+                val toggleDescription = if (passwordVisible) "Hide $label" else "Show $label"
+                TextButton(
+                    onClick = { passwordVisible = !passwordVisible },
+                    modifier = Modifier.semantics { contentDescription = toggleDescription },
+                ) {
                     Text(if (passwordVisible) "Hide" else "Show")
                 }
             }
@@ -298,6 +327,41 @@ fun FtLabeledField(
             null
         },
         modifier = modifier.fillMaxWidth(),
+    )
+}
+
+/** Confirmation dialog guarding destructive or interruptive user actions. */
+@Composable
+fun FtConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+    dismissLabel: String = "Keep",
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = title) },
+        text = { Text(text = message) },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(dismissLabel)
+            }
+        },
     )
 }
 

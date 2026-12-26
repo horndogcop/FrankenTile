@@ -11,11 +11,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
 import net.hordeslop.frankentile.core.model.AlchemistExtraForm
@@ -87,6 +92,15 @@ internal fun ModeConfigCard(
                         mode.targetScaleFactor?.let { formatScaleFactor(it).removeSuffix("×") }.orEmpty(),
                     )
                 }
+                LaunchedEffect(mode.targetScaleFactor) {
+                    val external = mode.targetScaleFactor
+                    val parsedDraft = targetScaleDraft.trim().toDoubleOrNull()
+                    val inSync = (external == null && targetScaleDraft.isBlank()) ||
+                        (external != null && parsedDraft != null && abs(parsedDraft - external) < 1e-4)
+                    if (!inSync) {
+                        targetScaleDraft = external?.let { formatScaleFactor(it).removeSuffix("×") }.orEmpty()
+                    }
+                }
                 val alchemistScaleOptions = remember {
                     listOf<Double?>(null, 0.5, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0)
                 }
@@ -132,14 +146,12 @@ internal fun ModeConfigCard(
                         }
                     },
                     placeholder = "e.g. 1.5, 2.5, 3.0",
+                    keyboardType = KeyboardType.Decimal,
+                    isError = alchScaleInvalid,
+                    supportingText = if (alchScaleInvalid) {
+                        "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}, or leave blank for native scale."
+                    } else null,
                 )
-                if (alchScaleInvalid) {
-                    Text(
-                        text = "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}, or leave blank for native scale.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
 
                 Text(
                     text = "Optional Post-Processing Forms",
@@ -262,8 +274,14 @@ internal fun ModeConfigCard(
                         onUpdateMode(mode.copy(denoisingStrength = snapped))
                     },
                     valueRange = 0.05f..0.95f,
+                    modifier = Modifier.semantics {
+                        contentDescription = "Denoising strength"
+                        stateDescription = formatDecimal(mode.denoisingStrength.toDouble(), 2)
+                    },
                 )
 
+                val stepsInvalid = stepsText.trim().toIntOrNull()?.let { it !in 1..150 } != false
+                val cfgInvalid = cfgText.trim().toFloatOrNull()?.let { !it.isFinite() || it !in 1f..30f } != false
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -273,11 +291,14 @@ internal fun ModeConfigCard(
                         value = stepsText,
                         onValueChange = {
                             stepsText = it
-                            val parsed = it.toIntOrNull()
+                            val parsed = it.trim().toIntOrNull()
                             if (parsed != null && parsed in 1..150) {
                                 onUpdateMode(mode.copy(steps = parsed))
                             }
                         },
+                        keyboardType = KeyboardType.Number,
+                        isError = stepsInvalid,
+                        supportingText = if (stepsInvalid) "1–150" else null,
                         modifier = Modifier.weight(1f),
                     )
                     FtLabeledField(
@@ -285,17 +306,26 @@ internal fun ModeConfigCard(
                         value = cfgText,
                         onValueChange = {
                             cfgText = it
-                            val parsed = it.toFloatOrNull()
-                            if (parsed != null && parsed in 1f..30f) {
+                            val parsed = it.trim().toFloatOrNull()
+                            if (parsed != null && parsed.isFinite() && parsed in 1f..30f) {
                                 onUpdateMode(mode.copy(cfgScale = parsed))
                             }
                         },
+                        keyboardType = KeyboardType.Decimal,
+                        isError = cfgInvalid,
+                        supportingText = if (cfgInvalid) "1.0–30.0" else null,
                         modifier = Modifier.weight(1f),
                     )
                 }
 
                 var scaleDraft by remember(job.id) {
                     mutableStateOf(formatScaleFactor(mode.inlineUpscaleFactor).removeSuffix("×"))
+                }
+                LaunchedEffect(mode.inlineUpscaleFactor) {
+                    val parsedDraft = scaleDraft.trim().toDoubleOrNull()
+                    if (parsedDraft == null || abs(parsedDraft - mode.inlineUpscaleFactor) >= 1e-4) {
+                        scaleDraft = formatScaleFactor(mode.inlineUpscaleFactor).removeSuffix("×")
+                    }
                 }
                 val scaleOptions = remember { listOf(0.5, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0) }
                 val scaleInvalid = scaleDraft.trim().toDoubleOrNull()
@@ -322,16 +352,19 @@ internal fun ModeConfigCard(
                         }
                     },
                     placeholder = "e.g. 1.5, 2.25, 3.0",
-                )
-                Text(
-                    text = if (scaleInvalid) {
+                    keyboardType = KeyboardType.Decimal,
+                    isError = scaleInvalid,
+                    supportingText = if (scaleInvalid) {
                         "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}."
-                    } else {
-                        "Output ${job.plan.outputWidth}×${job.plan.outputHeight} px · sent directly to AI Horde i2i (rounded to multiples of 64, cropped locally without resizing)."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (scaleInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    } else null,
                 )
+                if (!scaleInvalid) {
+                    Text(
+                        text = "Output ${job.plan.outputWidth}×${job.plan.outputHeight} px · sent directly to AI Horde i2i (rounded to multiples of 64, cropped locally without resizing).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
                 FtSwitchRow(
                     label = "Use shared seed across tiles",
@@ -346,6 +379,7 @@ internal fun ModeConfigCard(
                             sharedSeed = it
                             onUpdateMode(mode.copy(sharedSeed = it.trim()))
                         },
+                        keyboardType = KeyboardType.Number,
                     )
                 }
 

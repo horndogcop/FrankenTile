@@ -124,3 +124,5 @@ expect fun createPlatformBackgroundGuard(): BackgroundGuard
 expect fun createPlatformKeepAwake(): KeepAwake
 expect fun createPlatformClock(): PlatformClock
 expect fun createPlatformLogger(): PlatformLogger
+/** Optional platform caveat displayed next to API key inputs (e.g. unencrypted browser localStorage). */
+expect fun platformKeyStorageNote(): String?

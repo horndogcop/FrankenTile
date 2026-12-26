@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.platform.platformKeyStorageNote
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtLabeledField
@@ -71,6 +72,7 @@ fun ApiKeyDialog(
                     onValueChange = { keyDraft = it },
                     placeholder = if (hasStoredApiKey) "Stored key loaded" else AppSettings.ANONYMOUS_API_KEY,
                     isPassword = true,
+                    supportingText = platformKeyStorageNote(),
                 )
 
                 if (isVerifying) {

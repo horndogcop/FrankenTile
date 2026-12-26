@@ -391,3 +391,4 @@ actual fun createPlatformClock(): PlatformClock = object : PlatformClock {
     override fun nowEpochMillis(): Long = System.currentTimeMillis()
 }
 actual fun createPlatformLogger(): PlatformLogger = SimpleLogger("JVM")
+actual fun platformKeyStorageNote(): String? = null

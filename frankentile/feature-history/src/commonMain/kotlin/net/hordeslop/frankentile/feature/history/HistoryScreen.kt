@@ -15,6 +15,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.JobId
@@ -25,6 +29,7 @@ import net.hordeslop.frankentile.core.model.UserQuota
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
+import net.hordeslop.frankentile.ui.design.FtConfirmDialog
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
@@ -50,6 +55,8 @@ fun HistoryScreen(
     onDeleteJob: (JobId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var pendingDeleteJob by remember { mutableStateOf<JobRecord?>(null) }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -89,10 +96,23 @@ fun HistoryScreen(
                     onOpen = { onOpenJob(job.id) },
                     onResume = { onResumeJob(job.id) },
                     onReconcile = { onReconcileJob(job.id) },
-                    onDelete = { onDeleteJob(job.id) },
+                    onDelete = { pendingDeleteJob = job },
                 )
             }
         }
+    }
+
+    pendingDeleteJob?.let { target ->
+        FtConfirmDialog(
+            title = "Delete saved job?",
+            message = "This removes '${target.title}' and its locally cached source image, tiles, and output.",
+            confirmLabel = "Delete Job",
+            onConfirm = {
+                pendingDeleteJob = null
+                onDeleteJob(target.id)
+            },
+            onDismiss = { pendingDeleteJob = null },
+        )
     }
 }
 

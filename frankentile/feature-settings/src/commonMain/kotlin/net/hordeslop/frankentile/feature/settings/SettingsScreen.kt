@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.ExportFormat
@@ -27,8 +28,10 @@ import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.platform.platformKeyStorageNote
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
+import net.hordeslop.frankentile.ui.design.FtConfirmDialog
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
@@ -71,6 +74,7 @@ fun SettingsScreen(
     var baseUrlDraft by remember(s.hordeBaseUrl) { mutableStateOf(s.hordeBaseUrl) }
     var minPollDraft by remember(s.minPollIntervalMs) { mutableStateOf(s.minPollIntervalMs.toString()) }
     var maxPollDraft by remember(s.maxPollIntervalMs) { mutableStateOf(s.maxPollIntervalMs.toString()) }
+    var confirmClearCache by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -103,6 +107,7 @@ fun SettingsScreen(
                 onValueChange = { keyDraft = it },
                 placeholder = if (state.hasStoredApiKey) "Stored key loaded" else AppSettings.ANONYMOUS_API_KEY,
                 isPassword = true,
+                supportingText = platformKeyStorageNote(),
             )
             if (state.isVerifying) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -152,6 +157,7 @@ fun SettingsScreen(
                 value = baseUrlDraft,
                 onValueChange = { baseUrlDraft = it },
                 placeholder = AppSettings.DEFAULT_HORDE_BASE_URL,
+                keyboardType = KeyboardType.Uri,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FtButton(label = "Save URL", onClick = { onSaveBaseUrl(baseUrlDraft) })
@@ -195,6 +201,10 @@ fun SettingsScreen(
                 optionLabel = { it.toString() },
                 onSelect = { count -> onUpdateSettings { it.copy(autoRetryCount = count) } },
             )
+            val parsedMinPoll = minPollDraft.trim().toLongOrNull()
+            val parsedMaxPoll = maxPollDraft.trim().toLongOrNull()
+            val minPollInvalid = parsedMinPoll == null || parsedMinPoll < 100L
+            val maxPollInvalid = parsedMaxPoll == null || parsedMaxPoll < (parsedMinPoll ?: 100L)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -203,20 +213,27 @@ fun SettingsScreen(
                     label = "Min Poll (ms)",
                     value = minPollDraft,
                     onValueChange = { minPollDraft = it },
+                    keyboardType = KeyboardType.Number,
+                    isError = minPollInvalid,
+                    supportingText = if (minPollInvalid) "≥ 100 ms" else null,
                     modifier = Modifier.weight(1f),
                 )
                 FtLabeledField(
                     label = "Max Poll (ms)",
                     value = maxPollDraft,
                     onValueChange = { maxPollDraft = it },
+                    keyboardType = KeyboardType.Number,
+                    isError = maxPollInvalid,
+                    supportingText = if (maxPollInvalid) "≥ Min Poll" else null,
                     modifier = Modifier.weight(1f),
                 )
             }
             FtOutlinedButton(
                 label = "Apply Poll Intervals",
+                enabled = !minPollInvalid && !maxPollInvalid,
                 onClick = {
-                    val minMs = minPollDraft.toLongOrNull()?.coerceAtLeast(100L) ?: s.minPollIntervalMs
-                    val maxMs = maxPollDraft.toLongOrNull()?.coerceAtLeast(minMs) ?: s.maxPollIntervalMs.coerceAtLeast(minMs)
+                    val minMs = parsedMinPoll ?: return@FtOutlinedButton
+                    val maxMs = parsedMaxPoll ?: return@FtOutlinedButton
                     minPollDraft = minMs.toString()
                     maxPollDraft = maxMs.toString()
                     onUpdateSettings { it.copy(minPollIntervalMs = minMs, maxPollIntervalMs = maxMs) }
@@ -291,7 +308,7 @@ fun SettingsScreen(
             ) {
                 FtOutlinedButton(label = "Refresh Size", onClick = onRefreshCacheSize)
                 FtOutlinedButton(label = "Purge Unused", onClick = onPurgeUnusedCache)
-                FtOutlinedButton(label = "Clear All", onClick = onClearAllCache)
+                FtOutlinedButton(label = "Clear All", onClick = { confirmClearCache = true })
             }
         }
 
@@ -310,5 +327,18 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+
+    if (confirmClearCache) {
+        FtConfirmDialog(
+            title = "Clear all cached artifacts?",
+            message = "This cancels any running jobs, deletes all cached source images, tiles, and stitched outputs, and resets saved job checkpoints to Idle.",
+            confirmLabel = "Clear All",
+            onConfirm = {
+                confirmClearCache = false
+                onClearAllCache()
+            },
+            onDismiss = { confirmClearCache = false },
+        )
     }
 }

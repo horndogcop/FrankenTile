@@ -552,3 +552,5 @@ actual fun createPlatformClock(): PlatformClock = object : PlatformClock {
     override fun nowEpochMillis(): Long = jsNowMillis().toLong()
 }
 actual fun createPlatformLogger(): PlatformLogger = SimpleLogger("Wasm")
+actual fun platformKeyStorageNote(): String? =
+    "On Web/Wasm, your API key is stored unencrypted in browser localStorage for this origin. Avoid saving personal keys on shared devices."

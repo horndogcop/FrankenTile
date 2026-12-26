@@ -34,8 +34,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,7 +108,9 @@ internal fun SearchableI2iModelDropdown(
                     expanded = true
                 }
                 .semantics {
+                    role = Role.DropdownList
                     contentDescription = "Select i2i model, current: $selectedModelName"
+                    stateDescription = if (expanded) "Expanded" else "Collapsed"
                 },
             color = MaterialTheme.colorScheme.surface,
             shape = RoundedCornerShape(8.dp),
@@ -158,6 +164,7 @@ internal fun SearchableI2iModelDropdown(
                     text = if (expanded) "▴" else "▾",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
         }

@@ -158,7 +158,6 @@ fun EditorScreen(
                 hasOutput = state.outputPreview != null,
                 isBusy = state.isBusy,
                 statusMessage = state.statusMessage,
-                errorMessage = visibleErrorText,
                 onStartUpscale = onStartUpscale,
                 onPause = onPause,
                 onResume = onResume,

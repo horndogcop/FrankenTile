@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -107,7 +109,27 @@ internal fun EditorPreviewCard(
             contentAlignment = Alignment.Center,
         ) {
             if (bitmapToShow != null) {
-                Box(modifier = Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = false)) {
+                val isOutput = previewLayer == EditorPreviewLayer.OUTPUT
+                Box(
+                    modifier = Modifier
+                        .aspectRatio(aspect, matchHeightConstraintsFirst = false)
+                        .pointerInput(job.plan, isOutput) {
+                            detectTapGestures { tapOffset ->
+                                val refW = (if (isOutput) job.plan.outputWidth else job.plan.sourceWidth).coerceAtLeast(1).toFloat()
+                                val refH = (if (isOutput) job.plan.outputHeight else job.plan.sourceHeight).coerceAtLeast(1).toFloat()
+                                val px = (tapOffset.x / size.width.coerceAtLeast(1).toFloat()) * refW
+                                val py = (tapOffset.y / size.height.coerceAtLeast(1).toFloat()) * refH
+                                val hit = job.plan.tiles.firstOrNull { rect ->
+                                    val x0 = (if (isOutput) rect.targetX else rect.srcX).toFloat()
+                                    val y0 = (if (isOutput) rect.targetY else rect.srcY).toFloat()
+                                    val w = (if (isOutput) rect.targetWidth else rect.srcWidth).toFloat()
+                                    val h = (if (isOutput) rect.targetHeight else rect.srcHeight).toFloat()
+                                    px >= x0 && px <= x0 + w && py >= y0 && py <= y0 + h
+                                }
+                                if (hit != null) onSelectTile(hit.id)
+                            }
+                        },
+                ) {
                     Image(
                         bitmap = bitmapToShow,
                         contentDescription = previewLayer.label,

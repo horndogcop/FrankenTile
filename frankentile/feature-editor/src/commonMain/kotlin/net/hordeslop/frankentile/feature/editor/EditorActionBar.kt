@@ -11,6 +11,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.JobStatus
@@ -18,10 +22,10 @@ import net.hordeslop.frankentile.core.orchestrator.ActiveJobState
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
+import net.hordeslop.frankentile.ui.design.FtConfirmDialog
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
-import net.hordeslop.frankentile.ui.design.formatFrankenTileError
 
 @Composable
 internal fun EditorActionBar(
@@ -30,7 +34,6 @@ internal fun EditorActionBar(
     hasOutput: Boolean,
     isBusy: Boolean,
     statusMessage: String?,
-    errorMessage: String?,
     onStartUpscale: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -38,6 +41,8 @@ internal fun EditorActionBar(
     onReStitchOffline: () -> Unit,
     onExportOutput: () -> Unit,
 ) {
+    var confirmCancel by remember(job.id) { mutableStateOf(false) }
+
     FtSurfaceCard {
         val total = activeState.totalTiles.coerceAtLeast(1)
         val fraction = activeState.completedTiles.toFloat() / total.toFloat()
@@ -82,7 +87,7 @@ internal fun EditorActionBar(
             if (isRunning || isPaused) {
                 FtOutlinedButton(
                     label = "Cancel",
-                    onClick = onCancel,
+                    onClick = { confirmCancel = true },
                 )
             }
             FtOutlinedButton(
@@ -94,6 +99,14 @@ internal fun EditorActionBar(
                 label = "Export Output",
                 onClick = onExportOutput,
                 enabled = hasOutput && !isBusy,
+            )
+        }
+
+        if (!hasOutput) {
+            Text(
+                text = "Export Output enables once a stitched output image is available.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 
@@ -121,12 +134,21 @@ internal fun EditorActionBar(
         if (!statusMessage.isNullOrBlank()) {
             FtBanner(message = statusMessage)
         }
-        val errText = errorMessage ?: activeState.lastError?.let(::formatFrankenTileError)
-        if (!errText.isNullOrBlank()) {
-            FtBanner(message = errText, isError = true)
-        }
         if (job.status == JobStatus.COMPLETED && !hasOutput) {
             FtBanner(message = "All tiles finished. Run Re-Stitch Offline if output preview needs regeneration.")
         }
+    }
+
+    if (confirmCancel) {
+        FtConfirmDialog(
+            title = "Cancel active job?",
+            message = "This will cancel pending AI Horde tasks for '${job.title}'. Any completed tiles already downloaded will remain saved locally.",
+            confirmLabel = "Cancel Job",
+            onConfirm = {
+                confirmCancel = false
+                onCancel()
+            },
+            onDismiss = { confirmCancel = false },
+        )
     }
 }

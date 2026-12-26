@@ -46,6 +46,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -108,7 +111,12 @@ fun FrankenTileNavigationShell(
                                 NavigationBarItem(
                                     selected = destination == target,
                                     onClick = { onSelectDestination(target) },
-                                    icon = { Text(target.label.first().toString()) },
+                                    icon = {
+                                        Text(
+                                            text = target.label.first().toString(),
+                                            modifier = Modifier.clearAndSetSemantics {},
+                                        )
+                                    },
                                     label = { Text(target.label) },
                                 )
                             }
@@ -174,7 +182,12 @@ fun FrankenTileNavigationShell(
                                 NavigationRailItem(
                                     selected = destination == target,
                                     onClick = { onSelectDestination(target) },
-                                    icon = { Text(target.label.first().toString()) },
+                                    icon = {
+                                        Text(
+                                            text = target.label.first().toString(),
+                                            modifier = Modifier.clearAndSetSemantics {},
+                                        )
+                                    },
                                     label = { Text(target.label) },
                                 )
                             }
@@ -182,7 +195,12 @@ fun FrankenTileNavigationShell(
                             NavigationRailItem(
                                 selected = false,
                                 onClick = onOpenApiKeyDialog,
-                                icon = { Text("K") },
+                                icon = {
+                                    Text(
+                                        text = "K",
+                                        modifier = Modifier.clearAndSetSemantics {},
+                                    )
+                                },
                                 label = { Text("Key") },
                             )
                         }
@@ -379,9 +397,20 @@ private fun ShellHeaderBar(
                         onDismissRequest = { layoutMenuExpanded = false },
                     ) {
                         NavigationLayoutMode.entries.forEach { mode ->
-                            val prefix = if (layoutMode == mode) "✓ " else ""
+                            val isSelected = layoutMode == mode
                             DropdownMenuItem(
-                                text = { Text("$prefix${mode.displayLabel()}") },
+                                text = {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        if (isSelected) {
+                                            Text(
+                                                text = "✓",
+                                                modifier = Modifier.clearAndSetSemantics {},
+                                            )
+                                        }
+                                        Text(mode.displayLabel())
+                                    }
+                                },
+                                modifier = Modifier.semantics { selected = isSelected },
                                 onClick = {
                                     layoutMenuExpanded = false
                                     onSelectLayoutMode(mode)
