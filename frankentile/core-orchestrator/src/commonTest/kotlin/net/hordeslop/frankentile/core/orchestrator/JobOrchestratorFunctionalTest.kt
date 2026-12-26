@@ -93,8 +93,11 @@ class JobOrchestratorFunctionalTest {
         var submitCount = 0
         var cancelCalls = mutableListOf<HordeTaskId>()
         var failNextSubmits = 0
+        var nextSubmitError: FrankenTileError? = null
         var pollResults = mutableMapOf<String, List<InterrogationResult>>()
         var pollCursors = mutableMapOf<String, Int>()
+        var pollErrors = mutableMapOf<String, MutableList<FrankenTileError>>()
+        var persistentPollErrors = mutableMapOf<String, FrankenTileError>()
         var submittedUpscalers = mutableListOf<AlchemistUpscaler>()
         var submittedI2iSizes = mutableListOf<Pair<Int, Int>>()
         var activeGenerations = ActiveGenerations()
@@ -128,6 +131,11 @@ class JobOrchestratorFunctionalTest {
         ): Result<HordeTaskId> {
             submitCount++
             submittedUpscalers += upscaler
+            val forced = nextSubmitError
+            if (forced != null) {
+                nextSubmitError = null
+                return Result.failure(HordeCallException(forced))
+            }
             if (failNextSubmits > 0) {
                 failNextSubmits--
                 return Result.failure(HordeCallException(FrankenTileError.Network("transient 502")))
@@ -143,6 +151,11 @@ class JobOrchestratorFunctionalTest {
         ): Result<HordeTaskId> = Result.success(HordeTaskId("cap-1"))
 
         override suspend fun getInterrogationStatus(id: HordeTaskId): Result<InterrogationResult> {
+            persistentPollErrors[id.value]?.let { return Result.failure(HordeCallException(it)) }
+            val queued = pollErrors[id.value]
+            if (queued != null && queued.isNotEmpty()) {
+                return Result.failure(HordeCallException(queued.removeAt(0)))
+            }
             val script = pollResults[id.value]
             if (script != null && script.isNotEmpty()) {
                 val idx = (pollCursors[id.value] ?: 0).coerceAtMost(script.lastIndex)
@@ -236,6 +249,19 @@ class JobOrchestratorFunctionalTest {
         }
     }
 
+    private class FaultingBlobStorage(
+        private val delegate: FakeBlobStorage = FakeBlobStorage(),
+    ) : net.hordeslop.frankentile.core.platform.BlobStorage by delegate {
+        var failPutKeyContains: String? = null
+        override suspend fun put(key: String, bytes: ByteArray) {
+            val marker = failPutKeyContains
+            if (marker != null && marker in key) {
+                throw HordeCallException(FrankenTileError.StorageFull)
+            }
+            delegate.put(key, bytes)
+        }
+    }
+
     private suspend fun setupHarness(
         sourceW: Int = 200,
         sourceH: Int = 100,
@@ -245,7 +271,7 @@ class JobOrchestratorFunctionalTest {
     ): Harness {
         val clock = FakeClock()
         val disk = FakeAtomicTextStore()
-        val blob = FakeBlobStorage()
+        val blob = FaultingBlobStorage()
         val cache = LocalArtifactCache(blob)
         val settings = LocalSettingsStore(disk)
         settings.update {
@@ -261,6 +287,7 @@ class JobOrchestratorFunctionalTest {
         val horde = FakeHordeClient(codec)
         val guard = FakeBackgroundGuard()
         val awake = FakeKeepAwake()
+        val recordedDelays = mutableListOf<Long>()
         val orch = DefaultJobOrchestrator(
             hordeClient = horde,
             jobRepository = repo,
@@ -271,7 +298,10 @@ class JobOrchestratorFunctionalTest {
             backgroundGuard = guard,
             keepAwake = awake,
             clock = clock,
-            delayFn = { delay(1) },
+            delayFn = { ms ->
+                recordedDelays += ms
+                delay(1)
+            },
         )
 
         val jobId = JobId("job-1")
@@ -297,7 +327,7 @@ class JobOrchestratorFunctionalTest {
             updatedAtEpochMs = clock.nowEpochMillis(),
         )
         repo.upsert(record)
-        return Harness(jobId, orch, repo, cache, horde, guard, awake)
+        return Harness(jobId, orch, repo, cache, horde, guard, awake, blob, recordedDelays)
     }
 
     private data class Harness(
@@ -308,6 +338,8 @@ class JobOrchestratorFunctionalTest {
         val horde: FakeHordeClient,
         val guard: FakeBackgroundGuard,
         val awake: FakeKeepAwake,
+        val blobStorage: FaultingBlobStorage,
+        val recordedDelays: MutableList<Long>,
     )
 
     @Test
@@ -408,7 +440,7 @@ class JobOrchestratorFunctionalTest {
     }
 
     @Test
-    fun reconcileActiveGenerationsMarksMissingPendingTaskAsFailed() = runTest {
+    fun reconcileActiveGenerationsMarksExpiredMissingTaskAsFailed() = runTest {
         val h = setupHarness(sourceW = 100, sourceH = 100, tileSize = 128, overlap = 0)
         val record = h.repo.getById(h.jobId)!!
         val tileId = record.plan.tiles.first().id
@@ -425,9 +457,103 @@ class JobOrchestratorFunctionalTest {
             ),
         )
         h.horde.activeGenerations = ActiveGenerations(alchemy = listOf("some-other-task"))
+        h.horde.persistentPollErrors["gone-task"] = FrankenTileError.TaskExpired
 
         h.orch.reconcileActiveGenerations(h.jobId)
         assertEquals(TileStatus.FAILED, h.repo.getById(h.jobId)?.tiles?.get(tileId.value)?.status)
+    }
+
+    @Test
+    fun reconcileActiveGenerationsHarvestsCompletedMissingTaskInsteadOfFailing() = runTest {
+        val h = setupHarness(sourceW = 100, sourceH = 100, tileSize = 128, overlap = 0)
+        val record = h.repo.getById(h.jobId)!!
+        val tileId = record.plan.tiles.first().id
+        h.repo.upsert(
+            record.copy(
+                status = JobStatus.PAUSED,
+                tiles = mapOf(
+                    tileId.value to TileCheckpoint(
+                        tileId = tileId,
+                        status = TileStatus.PENDING,
+                        hordeTaskId = HordeTaskId("finished-task"),
+                    ),
+                ),
+            ),
+        )
+        h.horde.activeGenerations = ActiveGenerations(alchemy = emptyList())
+
+        h.orch.reconcileActiveGenerations(h.jobId)
+        val reconciled = h.repo.getById(h.jobId)?.tiles?.get(tileId.value)
+        assertEquals(TileStatus.COMPLETED, reconciled?.status)
+        assertNotNull(reconciled?.resultBlobKey)
+        assertEquals(null, reconciled?.lastError)
+    }
+
+    @Test
+    fun transientPollErrorsPreserveLiveTaskWithoutResubmitting() = runTest {
+        val h = setupHarness(sourceW = 100, sourceH = 100, tileSize = 128, overlap = 0, autoRetry = 2)
+        h.horde.pollErrors["task-1"] = mutableListOf(
+            FrankenTileError.Network("timeout during poll"),
+            FrankenTileError.RateLimited(retryAfterMs = 2_500L),
+        )
+
+        h.orch.startJob(h.jobId)
+
+        assertEquals(1, h.horde.submitCount, "Transient poll errors must not clear hordeTaskId or resubmit")
+        assertTrue(2_500L in h.recordedDelays, "RateLimited retryAfterMs must be honored during poll backoff")
+        assertEquals(JobStatus.COMPLETED, h.repo.getById(h.jobId)?.status)
+    }
+
+    @Test
+    fun rateLimitedSubmitDelayIsHonoredBeforeRetry() = runTest {
+        val h = setupHarness(sourceW = 100, sourceH = 100, tileSize = 128, overlap = 0, autoRetry = 2)
+        h.horde.nextSubmitError = FrankenTileError.RateLimited(retryAfterMs = 4_200L)
+
+        h.orch.startJob(h.jobId)
+
+        assertEquals(2, h.horde.submitCount)
+        assertTrue(4_200L in h.recordedDelays, "Expected RateLimited retryAfterMs delay of 4200ms")
+        assertEquals(JobStatus.COMPLETED, h.repo.getById(h.jobId)?.status)
+    }
+
+    @Test
+    fun cancelJobContinuesDeletingRemainingTasksWhenOnePartialWriteFails() = runTest {
+        val h = setupHarness(sourceW = 200, sourceH = 100, tileSize = 128, overlap = 32)
+        val record = h.repo.getById(h.jobId)!!
+        assertTrue(record.plan.tiles.size >= 2)
+        val tileA = record.plan.tiles[0].id
+        val tileB = record.plan.tiles[1].id
+        h.repo.upsert(
+            record.copy(
+                status = JobStatus.RUNNING,
+                tiles = mapOf(
+                    tileA.value to TileCheckpoint(tileA, TileStatus.PENDING, hordeTaskId = HordeTaskId("t-a")),
+                    tileB.value to TileCheckpoint(tileB, TileStatus.PENDING, hordeTaskId = HordeTaskId("t-b")),
+                ),
+            ),
+        )
+        h.blobStorage.failPutKeyContains = tileA.value
+
+        h.orch.cancelJob(h.jobId)
+
+        assertEquals(listOf(HordeTaskId("t-a"), HordeTaskId("t-b")), h.horde.cancelCalls)
+        val cancelled = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.CANCELLED, cancelled.status)
+        assertEquals(TileStatus.CANCELLED, cancelled.tiles[tileA.value]?.status)
+        assertEquals(TileStatus.COMPLETED, cancelled.tiles[tileB.value]?.status)
+    }
+
+    @Test
+    fun retryTileWithClearOverrideResetsExistingOverride() = runTest {
+        val h = setupHarness(sourceW = 100, sourceH = 100, tileSize = 128, overlap = 0)
+        val tileId = h.repo.getById(h.jobId)!!.plan.tiles.first().id
+
+        h.orch.retryTile(h.jobId, tileId, TileOverride(upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS))
+        assertEquals(AlchemistUpscaler.REAL_ESRGAN_X4_PLUS, h.repo.getById(h.jobId)?.tiles?.get(tileId.value)?.override?.upscaler)
+
+        h.orch.retryTile(h.jobId, tileId, override = null, clearOverride = true)
+        assertEquals(null, h.repo.getById(h.jobId)?.tiles?.get(tileId.value)?.override)
+        assertEquals(AlchemistUpscaler.REAL_ESRGAN_X2_PLUS, h.horde.submittedUpscalers.last())
     }
 
     @Test

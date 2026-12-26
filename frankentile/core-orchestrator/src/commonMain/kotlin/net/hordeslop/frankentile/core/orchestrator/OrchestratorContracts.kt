@@ -24,7 +24,7 @@ data class ActiveJobState(
 )
 
 /**
- * Bounded job engine contract. Full implementation lands in Stage 5.
+ * Bounded job engine contract.
  *
  * - User-configured concurrency & polling caps layer on top of live X-RateLimit-* pacing.
  * - pauseJob() stops dispatching new tiles while keeping in-flight Horde tasks alive.
@@ -37,8 +37,18 @@ interface JobOrchestrator {
     suspend fun pauseJob(jobId: JobId)
     suspend fun resumeJob(jobId: JobId)
     suspend fun cancelJob(jobId: JobId)
-    suspend fun testSingleTile(jobId: JobId, tileId: TileId, override: TileOverride? = null)
-    suspend fun retryTile(jobId: JobId, tileId: TileId, override: TileOverride? = null)
+    suspend fun testSingleTile(
+        jobId: JobId,
+        tileId: TileId,
+        override: TileOverride? = null,
+        clearOverride: Boolean = false,
+    )
+    suspend fun retryTile(
+        jobId: JobId,
+        tileId: TileId,
+        override: TileOverride? = null,
+        clearOverride: Boolean = false,
+    )
     suspend fun reStitchOffline(jobId: JobId, updatedConfig: TileConfig)
     suspend fun reconcileActiveGenerations(jobId: JobId)
 }

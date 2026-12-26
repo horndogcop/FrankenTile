@@ -605,4 +605,27 @@ class HordeClientFunctionalTest {
         val negBodyJson = testJson.parseToJsonElement(recordedBodies[1]).jsonObject
         assertEquals("### blurry, artifacts", negBodyJson["prompt"]!!.jsonPrimitive.content)
     }
+
+    @Test
+    fun rateLimitPacerRecordHeadersPreservesMonotonicDeadlineAndMergesFields() = runTest {
+        val clock = FakeClock(currentEpochMillis = 500_000L)
+        val delays = mutableListOf<Long>()
+        val pacer = DefaultRateLimitPacer(
+            nowEpochMillis = clock::nowEpochMillis,
+            delayFn = { ms ->
+                delays += ms
+                clock.advanceByMillis(ms)
+            },
+        )
+
+        pacer.recordHeaders(limit = 20, remaining = 0, resetEpochSeconds = 520L, retryAfterSeconds = 10L)
+        pacer.recordHeaders(limit = null, remaining = null, resetEpochSeconds = null, retryAfterSeconds = 1L)
+        assertEquals(20, pacer.state.value.limit)
+        assertEquals(0, pacer.state.value.remaining)
+        assertEquals(520L, pacer.state.value.resetEpochSeconds)
+        assertEquals(1L, pacer.state.value.retryAfterSeconds)
+
+        pacer.awaitPermit(minIntervalMs = 0L, maxIntervalMs = 5_000L)
+        assertEquals(listOf(20_000L), delays)
+    }
 }

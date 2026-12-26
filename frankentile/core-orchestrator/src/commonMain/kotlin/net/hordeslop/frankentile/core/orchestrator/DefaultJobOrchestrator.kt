@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import net.hordeslop.frankentile.core.horde.HordeCallException
 import net.hordeslop.frankentile.core.horde.HordeClient
@@ -54,6 +55,8 @@ import net.hordeslop.frankentile.core.platform.KeepAwake
 import net.hordeslop.frankentile.core.platform.PlatformClock
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 import net.hordeslop.frankentile.core.platform.SecureKeyStore
+import kotlin.coroutines.coroutineContext
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -85,7 +88,7 @@ class DefaultJobOrchestrator(
     private val stateMutex = Mutex()
     private val pausedJobIds = mutableSetOf<JobId>()
     private val cancelledJobIds = mutableSetOf<JobId>()
-    private var activeRunJob: Job? = null
+    private val activeRunJobs = mutableMapOf<JobId, Job>()
 
     override suspend fun startJob(jobId: JobId) {
         runTiles(jobId = jobId, targetTileIds = null)
@@ -102,8 +105,8 @@ class DefaultJobOrchestrator(
     override suspend fun pauseJob(jobId: JobId) {
         stateMutex.withLock {
             pausedJobIds.add(jobId)
-            activeRunJob?.cancel()
         }
+        stopActiveRun(jobId)
         val record = jobRepository.getById(jobId) ?: return
         val updated = record.copy(status = JobStatus.PAUSED, updatedAtEpochMs = clock.nowEpochMillis())
         jobRepository.upsert(updated)
@@ -116,8 +119,8 @@ class DefaultJobOrchestrator(
         stateMutex.withLock {
             cancelledJobIds.add(jobId)
             pausedJobIds.remove(jobId)
-            activeRunJob?.cancel()
         }
+        stopActiveRun(jobId)
         val record = jobRepository.getById(jobId) ?: return
         val updatedTiles = LinkedHashMap(record.tiles)
 
@@ -125,44 +128,54 @@ class DefaultJobOrchestrator(
             val cp = updatedTiles[tile.id.value] ?: continue
             val taskId = cp.hordeTaskId
             if (taskId != null && cp.status in ACTIVE_REMOTE_STATUSES) {
-                when (val mode = record.mode) {
-                    is UpscaleModeConfig.Alchemist -> {
-                        val partial = hordeClient.cancelInterrogation(taskId).getOrNull()
-                        val partialRef = partial?.let { extractAlchemistImage(it, mode, cp.override) }
-                        if (partialRef != null) {
-                            val bytes = fetchResultBytes(partialRef).getOrNull()
-                            if (bytes != null) {
-                                val blobKey = tileResultBlobKey(jobId, tile.id)
-                                artifactCache.putBlob(blobKey, bytes)
-                                updatedTiles[tile.id.value] = cp.copy(
-                                    status = TileStatus.COMPLETED,
-                                    resultBlobKey = blobKey,
-                                    lastError = null,
-                                )
-                                continue
+                try {
+                    when (val mode = record.mode) {
+                        is UpscaleModeConfig.Alchemist -> {
+                            val partial = hordeClient.cancelInterrogation(taskId).getOrNull()
+                            val partialRef = partial?.let { extractAlchemistImage(it, mode, cp.override) }
+                            if (partialRef != null) {
+                                val bytes = fetchResultBytes(partialRef).getOrNull()
+                                if (bytes != null) {
+                                    val blobKey = tileResultBlobKey(jobId, tile.id)
+                                    artifactCache.putBlob(blobKey, bytes)
+                                    updatedTiles[tile.id.value] = cp.copy(
+                                        status = TileStatus.COMPLETED,
+                                        resultBlobKey = blobKey,
+                                        lastError = null,
+                                    )
+                                    continue
+                                }
+                            }
+                        }
+                        is UpscaleModeConfig.Img2Img -> {
+                            val partials = hordeClient.cancelGeneration(taskId).getOrNull().orEmpty()
+                            val first = partials.firstOrNull()
+                            if (first != null) {
+                                val bytes = fetchResultBytes(first.imageUrlOrBase64).getOrNull()
+                                if (bytes != null) {
+                                    val blobKey = tileResultBlobKey(jobId, tile.id)
+                                    artifactCache.putBlob(blobKey, bytes)
+                                    updatedTiles[tile.id.value] = cp.copy(
+                                        status = TileStatus.COMPLETED,
+                                        resultBlobKey = blobKey,
+                                        workerName = first.workerName,
+                                        lastError = null,
+                                    )
+                                    continue
+                                }
                             }
                         }
                     }
-                    is UpscaleModeConfig.Img2Img -> {
-                        val partials = hordeClient.cancelGeneration(taskId).getOrNull().orEmpty()
-                        val first = partials.firstOrNull()
-                        if (first != null) {
-                            val bytes = fetchResultBytes(first.imageUrlOrBase64).getOrNull()
-                            if (bytes != null) {
-                                val blobKey = tileResultBlobKey(jobId, tile.id)
-                                artifactCache.putBlob(blobKey, bytes)
-                                updatedTiles[tile.id.value] = cp.copy(
-                                    status = TileStatus.COMPLETED,
-                                    resultBlobKey = blobKey,
-                                    workerName = first.workerName,
-                                    lastError = null,
-                                )
-                                continue
-                            }
-                        }
-                    }
+                    updatedTiles[tile.id.value] = cp.copy(status = TileStatus.CANCELLED)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    val err = (e as? HordeCallException)?.error?.toReadableMessage() ?: e.message
+                    updatedTiles[tile.id.value] = cp.copy(
+                        status = TileStatus.CANCELLED,
+                        lastError = err ?: "Failed to save partial result during cancellation.",
+                    )
                 }
-                updatedTiles[tile.id.value] = cp.copy(status = TileStatus.CANCELLED)
             } else if (cp.status == TileStatus.QUEUED || cp.status == TileStatus.SUBMITTING) {
                 updatedTiles[tile.id.value] = cp.copy(status = TileStatus.CANCELLED)
             }
@@ -179,13 +192,23 @@ class DefaultJobOrchestrator(
         keepAwake.setEnabled(false)
     }
 
-    override suspend fun testSingleTile(jobId: JobId, tileId: TileId, override: TileOverride?) {
-        applyTileReset(jobId, tileId, override)
+    override suspend fun testSingleTile(
+        jobId: JobId,
+        tileId: TileId,
+        override: TileOverride?,
+        clearOverride: Boolean,
+    ) {
+        applyTileReset(jobId, tileId, override, clearOverride)
         runTiles(jobId = jobId, targetTileIds = setOf(tileId))
     }
 
-    override suspend fun retryTile(jobId: JobId, tileId: TileId, override: TileOverride?) {
-        applyTileReset(jobId, tileId, override)
+    override suspend fun retryTile(
+        jobId: JobId,
+        tileId: TileId,
+        override: TileOverride?,
+        clearOverride: Boolean,
+    ) {
+        applyTileReset(jobId, tileId, override, clearOverride)
         runTiles(jobId = jobId, targetTileIds = setOf(tileId))
     }
 
@@ -248,11 +271,19 @@ class DefaultJobOrchestrator(
         for ((key, cp) in updatedTiles) {
             val taskId = cp.hordeTaskId
             if (taskId != null && cp.status == TileStatus.PENDING && taskId.value !in liveIds) {
-                updatedTiles[key] = cp.copy(
-                    status = TileStatus.FAILED,
-                    lastError = "Task no longer reported in account active_generations (may have expired or finished).",
-                )
-                changed = true
+                try {
+                    val reconciled = reconcileMissingTask(jobId, record.mode, cp, taskId)
+                    if (reconciled != cp) {
+                        updatedTiles[key] = reconciled
+                        changed = true
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    // Preserve PENDING if probing/saving hit an unexpected local error.
+                    updatedTiles[key] = cp.copy(lastError = e.message)
+                    changed = true
+                }
             }
         }
         val updated = if (changed) {
@@ -265,16 +296,113 @@ class DefaultJobOrchestrator(
         publishState(updated, lastError = null)
     }
 
-    private suspend fun applyTileReset(jobId: JobId, tileId: TileId, override: TileOverride?) {
+    private suspend fun reconcileMissingTask(
+        jobId: JobId,
+        mode: UpscaleModeConfig,
+        cp: TileCheckpoint,
+        taskId: HordeTaskId,
+    ): TileCheckpoint = when (mode) {
+        is UpscaleModeConfig.Alchemist -> {
+            val status = hordeClient.getInterrogationStatus(taskId).getOrElse { throwable ->
+                val err = unwrapError(throwable)
+                return if (isTransientPollError(err)) {
+                    cp
+                } else {
+                    cp.copy(status = TileStatus.FAILED, lastError = err.toReadableMessage())
+                }
+            }
+            when (status.state) {
+                InterrogationState.DONE, InterrogationState.PARTIAL -> {
+                    val ref = extractAlchemistImage(status, mode, cp.override)
+                        ?: return cp.copy(
+                            status = TileStatus.FAILED,
+                            lastError = "Alchemist task finished without returning an image.",
+                        )
+                    val bytes = fetchResultBytes(ref).getOrElse { throwable ->
+                        val err = unwrapError(throwable)
+                        return if (isTransientPollError(err)) cp else cp.copy(
+                            status = TileStatus.FAILED,
+                            lastError = err.toReadableMessage(),
+                        )
+                    }
+                    val blobKey = tileResultBlobKey(jobId, cp.tileId)
+                    artifactCache.putBlob(blobKey, bytes)
+                    cp.copy(status = TileStatus.COMPLETED, resultBlobKey = blobKey, lastError = null)
+                }
+                InterrogationState.WAITING, InterrogationState.PROCESSING -> cp
+                InterrogationState.FAULTED ->
+                    cp.copy(status = TileStatus.FAILED, lastError = "Alchemist task faulted.")
+                InterrogationState.CANCELLED ->
+                    cp.copy(status = TileStatus.FAILED, lastError = "Alchemist task was cancelled.")
+            }
+        }
+        is UpscaleModeConfig.Img2Img -> {
+            val check = hordeClient.checkGeneration(taskId).getOrElse { throwable ->
+                val err = unwrapError(throwable)
+                return if (isTransientPollError(err)) {
+                    cp
+                } else {
+                    cp.copy(status = TileStatus.FAILED, lastError = err.toReadableMessage())
+                }
+            }
+            when {
+                check.faulted ->
+                    cp.copy(status = TileStatus.FAILED, lastError = "img2img task faulted.")
+                !check.done -> cp
+                else -> {
+                    val images = hordeClient.getGenerationStatus(taskId).getOrElse { throwable ->
+                        val err = unwrapError(throwable)
+                        return if (isTransientPollError(err)) {
+                            cp
+                        } else {
+                            cp.copy(status = TileStatus.FAILED, lastError = err.toReadableMessage())
+                        }
+                    }
+                    val first = images.firstOrNull()
+                        ?: return cp.copy(
+                            status = TileStatus.FAILED,
+                            lastError = "img2img task finished without returning an image.",
+                        )
+                    val bytes = fetchResultBytes(first.imageUrlOrBase64).getOrElse { throwable ->
+                        val err = unwrapError(throwable)
+                        return if (isTransientPollError(err)) cp else cp.copy(
+                            status = TileStatus.FAILED,
+                            lastError = err.toReadableMessage(),
+                        )
+                    }
+                    val blobKey = tileResultBlobKey(jobId, cp.tileId)
+                    artifactCache.putBlob(blobKey, bytes)
+                    cp.copy(
+                        status = TileStatus.COMPLETED,
+                        resultBlobKey = blobKey,
+                        workerName = first.workerName,
+                        lastError = null,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun applyTileReset(
+        jobId: JobId,
+        tileId: TileId,
+        override: TileOverride?,
+        clearOverride: Boolean,
+    ) {
         val record = jobRepository.getById(jobId) ?: return
         val updatedTiles = LinkedHashMap(record.tiles)
         val existing = updatedTiles[tileId.value] ?: TileCheckpoint(tileId = tileId)
+        val nextOverride = when {
+            override != null -> override
+            clearOverride -> null
+            else -> existing.override
+        }
         updatedTiles[tileId.value] = existing.copy(
             status = TileStatus.QUEUED,
             attempts = 0,
             hordeTaskId = null,
             lastError = null,
-            override = override ?: existing.override,
+            override = nextOverride,
         )
         jobRepository.upsert(
             record.copy(
@@ -282,6 +410,18 @@ class DefaultJobOrchestrator(
                 updatedAtEpochMs = clock.nowEpochMillis(),
             ),
         )
+    }
+
+    private suspend fun stopActiveRun(jobId: JobId) {
+        val jobToAwait = stateMutex.withLock {
+            activeRunJobs.remove(jobId)
+        }
+        if (jobToAwait != null && jobToAwait !== coroutineContext[Job]) {
+            jobToAwait.cancel()
+            withTimeoutOrNull(CANCEL_JOIN_TIMEOUT_MS) {
+                jobToAwait.join()
+            }
+        }
     }
 
     private suspend fun runTiles(jobId: JobId, targetTileIds: Set<TileId>?) {
@@ -354,11 +494,20 @@ class DefaultJobOrchestrator(
             matchesTarget && cp != null && cp.status !in DONE_STATUSES
         }
 
+        var registeredJob: Job? = null
         try {
             coroutineScope {
-                stateMutex.withLock {
-                    activeRunJob = coroutineContext[Job]
+                val scopeJob = coroutineContext[Job]
+                val alreadyInterrupted = stateMutex.withLock {
+                    if (jobId in pausedJobIds || jobId in cancelledJobIds) {
+                        true
+                    } else {
+                        registeredJob = scopeJob
+                        if (scopeJob != null) activeRunJobs[jobId] = scopeJob
+                        false
+                    }
                 }
+                if (alreadyInterrupted) return@coroutineScope
                 tilesToRun.map { rect ->
                     async {
                         semaphore.withPermit {
@@ -450,7 +599,9 @@ class DefaultJobOrchestrator(
             if (!isInterrupted(jobId)) throw e
         } finally {
             stateMutex.withLock {
-                activeRunJob = null
+                if (registeredJob != null && activeRunJobs[jobId] === registeredJob) {
+                    activeRunJobs.remove(jobId)
+                }
             }
             backgroundGuard.endActiveJob()
             keepAwake.setEnabled(false)
@@ -529,7 +680,7 @@ class DefaultJobOrchestrator(
                     if (isRetryable(err) && cp.attempts < maxAttempts) {
                         cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = err.toReadableMessage())
                         onCheckpoint(cp, err)
-                        delayFn(settings.minPollIntervalMs)
+                        delayFn(retryDelayMs(err, settings.minPollIntervalMs))
                         continue
                     } else {
                         cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
@@ -561,6 +712,7 @@ class DefaultJobOrchestrator(
                         if (isRetryable(err) && cp.attempts < maxAttempts) {
                             cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = err.toReadableMessage())
                             onCheckpoint(cp, err)
+                            delayFn(retryDelayMs(err, settings.minPollIntervalMs))
                             continue
                         }
                         cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
@@ -583,7 +735,7 @@ class DefaultJobOrchestrator(
                     if (isRetryable(pollResult.error) && cp.attempts < maxAttempts) {
                         cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = pollResult.error.toReadableMessage())
                         onCheckpoint(cp, pollResult.error)
-                        delayFn(settings.minPollIntervalMs)
+                        delayFn(retryDelayMs(pollResult.error, settings.minPollIntervalMs))
                         continue
                     }
                     cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = pollResult.error.toReadableMessage())
@@ -603,6 +755,8 @@ class DefaultJobOrchestrator(
     ): PollOutcome {
         var waitMs = settings.minPollIntervalMs.coerceAtLeast(100L)
         val maxWaitMs = settings.maxPollIntervalMs.coerceAtLeast(waitMs)
+        val maxConsecutivePollErrors = max(MIN_CONSECUTIVE_POLL_ERRORS, settings.autoRetryCount + 1)
+        var consecutivePollErrors = 0
 
         while (true) {
             if (isInterrupted(jobId)) return PollOutcome.Interrupted
@@ -610,8 +764,16 @@ class DefaultJobOrchestrator(
             when (val mode = record.mode) {
                 is UpscaleModeConfig.Alchemist -> {
                     val result = hordeClient.getInterrogationStatus(taskId).getOrElse { throwable ->
-                        return PollOutcome.Failure(unwrapError(throwable))
+                        val err = unwrapError(throwable)
+                        if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
+                            consecutivePollErrors++
+                            delayFn(retryDelayMs(err, waitMs))
+                            waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
+                            continue
+                        }
+                        return PollOutcome.Failure(err)
                     }
+                    consecutivePollErrors = 0
                     when (result.state) {
                         InterrogationState.DONE, InterrogationState.PARTIAL -> {
                             val ref = extractAlchemistImage(result, mode, override)
@@ -630,15 +792,30 @@ class DefaultJobOrchestrator(
                 }
                 is UpscaleModeConfig.Img2Img -> {
                     val check = hordeClient.checkGeneration(taskId).getOrElse { throwable ->
-                        return PollOutcome.Failure(unwrapError(throwable))
+                        val err = unwrapError(throwable)
+                        if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
+                            consecutivePollErrors++
+                            delayFn(retryDelayMs(err, waitMs))
+                            waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
+                            continue
+                        }
+                        return PollOutcome.Failure(err)
                     }
                     if (check.faulted) {
                         return PollOutcome.Failure(FrankenTileError.WorkerFaulted("img2img task faulted."))
                     }
                     if (check.done) {
                         val images = hordeClient.getGenerationStatus(taskId).getOrElse { throwable ->
-                            return PollOutcome.Failure(unwrapError(throwable))
+                            val err = unwrapError(throwable)
+                            if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
+                                consecutivePollErrors++
+                                delayFn(retryDelayMs(err, waitMs))
+                                waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
+                                continue
+                            }
+                            return PollOutcome.Failure(err)
                         }
+                        consecutivePollErrors = 0
                         val first = images.firstOrNull()
                             ?: return PollOutcome.Failure(FrankenTileError.WorkerFaulted("img2img returned no image."))
                         return PollOutcome.Success(
@@ -646,6 +823,7 @@ class DefaultJobOrchestrator(
                             workerName = first.workerName,
                         )
                     }
+                    consecutivePollErrors = 0
                     delayFn(waitMs)
                     waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
                 }
@@ -704,6 +882,18 @@ class DefaultJobOrchestrator(
         -> false
     }
 
+    private fun isTransientPollError(error: FrankenTileError): Boolean = when (error) {
+        is FrankenTileError.Network,
+        is FrankenTileError.RateLimited,
+        -> true
+        else -> false
+    }
+
+    private fun retryDelayMs(error: FrankenTileError, fallbackMs: Long): Long = when (error) {
+        is FrankenTileError.RateLimited -> max(error.retryAfterMs.coerceAtLeast(0L), fallbackMs)
+        else -> fallbackMs
+    }
+
     private fun unwrapError(throwable: Throwable): FrankenTileError =
         (throwable as? HordeCallException)?.error
             ?: FrankenTileError.Network(throwable.message ?: "Unexpected error")
@@ -731,6 +921,8 @@ class DefaultJobOrchestrator(
     }
 
     companion object {
+        private const val CANCEL_JOIN_TIMEOUT_MS = 5_000L
+        private const val MIN_CONSECUTIVE_POLL_ERRORS = 3
         private val DONE_STATUSES = setOf(TileStatus.COMPLETED, TileStatus.BLENDED)
         private val ACTIVE_REMOTE_STATUSES = setOf(TileStatus.PENDING, TileStatus.DOWNLOADING)
 

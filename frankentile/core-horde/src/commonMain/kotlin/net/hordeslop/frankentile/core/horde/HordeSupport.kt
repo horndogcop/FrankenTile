@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.hordeslop.frankentile.core.model.FrankenTileError
@@ -111,12 +112,17 @@ class DefaultRateLimitPacer(
     private val nowEpochMillis: () -> Long,
     private val delayFn: suspend (Long) -> Unit = { delay(it) },
 ) : RateLimitPacer {
+    private data class PacerSnapshot(
+        val rateLimitState: RateLimitState = RateLimitState(),
+        val nextAllowedEpochMs: Long = 0L,
+    )
+
     private val mutex = Mutex()
+    private val snapshot = MutableStateFlow(PacerSnapshot())
     private val _state = MutableStateFlow(RateLimitState())
     override val state: StateFlow<RateLimitState> = _state.asStateFlow()
 
     private var lastPermitEpochMs: Long = Long.MIN_VALUE
-    private var nextAllowedEpochMs: Long = 0L
 
     override suspend fun awaitPermit(minIntervalMs: Long, maxIntervalMs: Long) {
         val safeMin = minIntervalMs.coerceAtLeast(0L)
@@ -128,6 +134,7 @@ class DefaultRateLimitPacer(
             } else {
                 lastPermitEpochMs + safeMin
             }
+            val nextAllowedEpochMs = snapshot.value.nextAllowedEpochMs
             val target = max(now, max(minSpacingTarget, nextAllowedEpochMs))
             val waitMs = (target - now).coerceAtLeast(0L)
             if (waitMs > 0L) {
@@ -150,21 +157,24 @@ class DefaultRateLimitPacer(
         retryAfterSeconds: Long?,
     ) {
         val now = nowEpochMillis()
-        _state.value = RateLimitState(
-            limit = limit ?: _state.value.limit,
-            remaining = remaining ?: _state.value.remaining,
-            resetEpochSeconds = resetEpochSeconds ?: _state.value.resetEpochSeconds,
-            retryAfterSeconds = retryAfterSeconds,
-        )
-
-        var requiredUntil = nextAllowedEpochMs
-        val isExhausted = remaining != null && remaining <= 0
-        if (isExhausted && retryAfterSeconds != null && retryAfterSeconds > 0L) {
-            requiredUntil = max(requiredUntil, now + retryAfterSeconds * 1_000L)
+        snapshot.update { current ->
+            val nextRateLimit = RateLimitState(
+                limit = limit ?: current.rateLimitState.limit,
+                remaining = remaining ?: current.rateLimitState.remaining,
+                resetEpochSeconds = resetEpochSeconds ?: current.rateLimitState.resetEpochSeconds,
+                retryAfterSeconds = retryAfterSeconds,
+            )
+            var requiredUntil = current.nextAllowedEpochMs
+            val isExhausted = remaining != null && remaining <= 0
+            if (isExhausted && retryAfterSeconds != null && retryAfterSeconds > 0L) {
+                requiredUntil = max(requiredUntil, now + retryAfterSeconds * 1_000L)
+            }
+            if (isExhausted && resetEpochSeconds != null) {
+                requiredUntil = max(requiredUntil, resetEpochSeconds * 1_000L)
+            }
+            PacerSnapshot(rateLimitState = nextRateLimit, nextAllowedEpochMs = requiredUntil)
         }
-        if (isExhausted && resetEpochSeconds != null) {
-            requiredUntil = max(requiredUntil, resetEpochSeconds * 1_000L)
-        }
-        nextAllowedEpochMs = requiredUntil
+        // Re-read the latest committed snapshot so concurrent callers can never overwrite _state with an older value.
+        _state.value = snapshot.value.rateLimitState
     }
 }
