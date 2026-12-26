@@ -26,6 +26,9 @@ import net.hordeslop.frankentile.core.imaging.DefaultStreamingStitcher
 import net.hordeslop.frankentile.core.imaging.DefaultTilePlanner
 import net.hordeslop.frankentile.core.imaging.DefaultTransparentPixelStripper
 import net.hordeslop.frankentile.core.imaging.EdgePadder
+import net.hordeslop.frankentile.core.imaging.LocalResampler
+import net.hordeslop.frankentile.core.imaging.PreUpscalePipeline
+import net.hordeslop.frankentile.core.imaging.PreUpscalePreparation
 import net.hordeslop.frankentile.core.imaging.StreamingStitcher
 import net.hordeslop.frankentile.core.imaging.TilePlanner
 import net.hordeslop.frankentile.core.imaging.TransparentPixelStripper
@@ -35,6 +38,8 @@ import net.hordeslop.frankentile.core.model.HordeTaskId
 import net.hordeslop.frankentile.core.model.InterrogationState
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
+import net.hordeslop.frankentile.core.model.LocalResizeFilter
+import net.hordeslop.frankentile.core.model.PreUpscaleConfig
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TileOverride
@@ -42,10 +47,12 @@ import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.preUpscaleCacheKey
 import net.hordeslop.frankentile.core.model.toReadableMessage
 import net.hordeslop.frankentile.core.persistence.ArtifactCache
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.core.persistence.JobRepository
+import net.hordeslop.frankentile.core.persistence.PreUpscaleCacheEntry
 import net.hordeslop.frankentile.core.persistence.SettingsStore
 import net.hordeslop.frankentile.core.persistence.TileCheckpoint
 import net.hordeslop.frankentile.core.platform.BackgroundGuard
@@ -58,6 +65,7 @@ import net.hordeslop.frankentile.core.platform.SecureKeyStore
 import kotlin.coroutines.coroutineContext
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Bounded, checkpoint-persisting [JobOrchestrator] driving AI Horde v2 Alchemist and img2img
@@ -181,15 +189,68 @@ class DefaultJobOrchestrator(
             }
         }
 
+        val updatedCacheEntries = LinkedHashMap(record.preUpscaleCacheEntries)
+        for ((cacheKey, entry) in updatedCacheEntries) {
+            val taskId = entry.hordeTaskId ?: continue
+            try {
+                val partial = hordeClient.cancelInterrogation(taskId).getOrNull()
+                val preferredKey = (record.mode as? UpscaleModeConfig.Img2Img)
+                    ?.let { (it.preUpscale as? PreUpscaleConfig.RemoteAlchemist)?.upscaler?.apiName }
+                val partialRef = partial?.let { res ->
+                    (preferredKey?.let { res.resultImageUrlsOrBase64[it] })
+                        ?: res.resultImageUrlsOrBase64.values.firstOrNull()
+                }
+                if (partialRef != null) {
+                    val bytes = fetchResultBytes(partialRef).getOrNull()
+                    if (bytes != null) {
+                        artifactCache.putBlob(entry.blobKey, bytes)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Best-effort cancellation for Pass-1 Alchemist tasks.
+            }
+            updatedCacheEntries[cacheKey] = entry.copy(hordeTaskId = null)
+        }
+
         val updated = record.copy(
             status = JobStatus.CANCELLED,
             updatedAtEpochMs = clock.nowEpochMillis(),
             tiles = updatedTiles,
+            preUpscaleCacheEntries = updatedCacheEntries,
         )
         jobRepository.upsert(updated)
         publishState(updated, lastError = FrankenTileError.Cancelled)
         backgroundGuard.endActiveJob()
         keepAwake.setEnabled(false)
+    }
+
+    override suspend fun clearPreUpscaleCache(jobId: JobId, cacheKey: String?) {
+        val record = jobRepository.getById(jobId) ?: return
+        val keysToClear = if (cacheKey != null) {
+            listOf(cacheKey)
+        } else {
+            val active = activePass1CacheKey(record)
+            if (active != null) listOf(active) else emptyList()
+        }
+        if (keysToClear.isEmpty()) return
+
+        val nextEntries = LinkedHashMap(record.preUpscaleCacheEntries)
+        var changed = false
+        for (key in keysToClear) {
+            val removed = nextEntries.remove(key) ?: continue
+            artifactCache.deleteBlob(removed.blobKey)
+            changed = true
+        }
+        if (changed) {
+            val updated = record.copy(
+                preUpscaleCacheEntries = nextEntries,
+                updatedAtEpochMs = clock.nowEpochMillis(),
+            )
+            jobRepository.upsert(updated)
+            publishState(updated, lastError = null)
+        }
     }
 
     override suspend fun testSingleTile(
@@ -511,12 +572,21 @@ class DefaultJobOrchestrator(
         val recordMutex = Mutex()
         val semaphore = Semaphore(settings.maxConcurrentTiles.coerceAtLeast(1))
         var lastError: FrankenTileError? = null
+        var activePhase = JobPhase.PASS_2_UPSCALE
+        var pass1CacheHit = false
+        var pass1Done = 0
+        var pass1Total = 0
 
         val tilesToRun = currentRecord.plan.tiles.filter { rect ->
             val cp = currentRecord.tiles[rect.id.value]
             val matchesTarget = targetTileIds == null || rect.id in targetTileIds
             matchesTarget && cp != null && cp.status !in DONE_STATUSES
         }
+
+        val remotePre = (currentRecord.mode as? UpscaleModeConfig.Img2Img)
+            ?.preUpscale as? PreUpscaleConfig.RemoteAlchemist
+        val useFullSourcePass1 = remotePre != null && canRunFullSourceAlchemist(preparedSource)
+        var fullSourcePreUpscaled: RawPixelImage? = null
 
         var registeredJob: Job? = null
         try {
@@ -532,6 +602,77 @@ class DefaultJobOrchestrator(
                     }
                 }
                 if (alreadyInterrupted) return@coroutineScope
+
+                if (remotePre != null && useFullSourcePass1) {
+                    activePhase = JobPhase.PASS_1_PRE_UPSCALE
+                    pass1Total = 1
+                    publishState(
+                        currentRecord,
+                        lastError = null,
+                        activePhase = activePhase,
+                        pass1CacheHit = false,
+                        pass1CompletedUnits = 0,
+                        pass1TotalUnits = 1,
+                    )
+                    val pass1Outcome = resolvePass1Alchemist(
+                        jobId = jobId,
+                        scope = FULL_SOURCE_CACHE_SCOPE,
+                        imageToUpscale = preparedSource,
+                        preConfig = remotePre,
+                        recordSnapshot = { recordMutex.withLock { currentRecord } },
+                        uploadFormat = currentRecord.plan.config.uploadFormat,
+                        uploadQuality = currentRecord.plan.config.uploadQuality,
+                        apiKey = apiKey,
+                        settings = settings,
+                        onUpdateCacheEntry = { key, entry ->
+                            recordMutex.withLock {
+                                val nextEntries = LinkedHashMap(currentRecord.preUpscaleCacheEntries)
+                                nextEntries[key] = entry
+                                currentRecord = currentRecord.copy(
+                                    preUpscaleCacheEntries = nextEntries,
+                                    updatedAtEpochMs = clock.nowEpochMillis(),
+                                )
+                                jobRepository.upsert(currentRecord)
+                            }
+                        },
+                    )
+                    when (pass1Outcome) {
+                        is Pass1Outcome.Interrupted -> return@coroutineScope
+                        is Pass1Outcome.Failure -> {
+                            currentRecord = currentRecord.copy(
+                                status = JobStatus.FAILED,
+                                updatedAtEpochMs = clock.nowEpochMillis(),
+                            )
+                            jobRepository.upsert(currentRecord)
+                            publishState(
+                                currentRecord,
+                                lastError = pass1Outcome.error,
+                                activePhase = JobPhase.PASS_1_PRE_UPSCALE,
+                                pass1CacheHit = false,
+                                pass1CompletedUnits = 0,
+                                pass1TotalUnits = 1,
+                            )
+                            return@coroutineScope
+                        }
+                        is Pass1Outcome.Success -> {
+                            fullSourcePreUpscaled = pass1Outcome.image
+                            pass1CacheHit = pass1Outcome.cacheHit
+                            pass1Done = 1
+                            activePhase = JobPhase.PASS_2_UPSCALE
+                            publishState(
+                                currentRecord,
+                                lastError = null,
+                                activePhase = activePhase,
+                                pass1CacheHit = pass1CacheHit,
+                                pass1CompletedUnits = pass1Done,
+                                pass1TotalUnits = pass1Total,
+                            )
+                        }
+                    }
+                } else if (remotePre != null) {
+                    pass1Total = tilesToRun.size
+                }
+
                 tilesToRun.map { rect ->
                     async {
                         semaphore.withPermit {
@@ -541,8 +682,20 @@ class DefaultJobOrchestrator(
                                 recordSnapshot = { recordMutex.withLock { currentRecord } },
                                 rect = rect,
                                 preparedSource = preparedSource,
+                                fullSourcePreUpscaled = fullSourcePreUpscaled,
                                 apiKey = apiKey,
                                 settings = settings,
+                                onUpdateCacheEntry = { key, entry ->
+                                    recordMutex.withLock {
+                                        val nextEntries = LinkedHashMap(currentRecord.preUpscaleCacheEntries)
+                                        nextEntries[key] = entry
+                                        currentRecord = currentRecord.copy(
+                                            preUpscaleCacheEntries = nextEntries,
+                                            updatedAtEpochMs = clock.nowEpochMillis(),
+                                        )
+                                        jobRepository.upsert(currentRecord)
+                                    }
+                                },
                                 onCheckpoint = { updatedCp, error ->
                                     recordMutex.withLock {
                                         val nextTiles = LinkedHashMap(currentRecord.tiles)
@@ -553,7 +706,14 @@ class DefaultJobOrchestrator(
                                         )
                                         if (error != null) lastError = error
                                         jobRepository.upsert(currentRecord)
-                                        publishState(currentRecord, lastError = lastError)
+                                        publishState(
+                                            currentRecord,
+                                            lastError = lastError,
+                                            activePhase = activePhase,
+                                            pass1CacheHit = pass1CacheHit,
+                                            pass1CompletedUnits = pass1Done,
+                                            pass1TotalUnits = pass1Total,
+                                        )
                                         val done = currentRecord.tiles.values.count { it.status in DONE_STATUSES }
                                         val total = currentRecord.plan.totalTiles.coerceAtLeast(1)
                                         backgroundGuard.updateProgress(
@@ -577,6 +737,15 @@ class DefaultJobOrchestrator(
                 currentRecord.tiles[rect.id.value]?.status in DONE_STATUSES
             }
             if (allDone && targetTileIds == null) {
+                activePhase = JobPhase.STITCHING
+                publishState(
+                    currentRecord,
+                    lastError = lastError,
+                    activePhase = activePhase,
+                    pass1CacheHit = pass1CacheHit,
+                    pass1CompletedUnits = pass1Done,
+                    pass1TotalUnits = pass1Total,
+                )
                 val stitched = stitcher.stitch(
                     plan = currentRecord.plan,
                     tileProvider = { tile ->
@@ -618,7 +787,14 @@ class DefaultJobOrchestrator(
                 )
             }
             jobRepository.upsert(currentRecord)
-            publishState(currentRecord, lastError = lastError)
+            publishState(
+                currentRecord,
+                lastError = lastError,
+                activePhase = activePhase,
+                pass1CacheHit = pass1CacheHit,
+                pass1CompletedUnits = pass1Done,
+                pass1TotalUnits = pass1Total,
+            )
         } catch (e: CancellationException) {
             if (!isInterrupted(jobId)) throw e
         } finally {
@@ -632,18 +808,128 @@ class DefaultJobOrchestrator(
         }
     }
 
+    private suspend fun resolvePass1Alchemist(
+        jobId: JobId,
+        scope: String,
+        imageToUpscale: RawPixelImage,
+        preConfig: PreUpscaleConfig.RemoteAlchemist,
+        recordSnapshot: suspend () -> JobRecord,
+        uploadFormat: UploadFormat,
+        uploadQuality: Int,
+        apiKey: String,
+        settings: AppSettings,
+        onUpdateCacheEntry: suspend (String, PreUpscaleCacheEntry) -> Unit,
+    ): Pass1Outcome {
+        val cacheKey = preUpscaleCacheKey(jobId, scope, preConfig.upscaler, preConfig.extraForms)
+        val blobKey = "$cacheKey.bin"
+        val existingEntry = recordSnapshot().preUpscaleCacheEntries[cacheKey]
+
+        if (existingEntry != null) {
+            val cachedBytes = artifactCache.getBlob(existingEntry.blobKey)
+            if (cachedBytes != null) {
+                val decoded = runCatching { imageCodec.decodeRgba(cachedBytes) }.getOrNull()
+                if (decoded != null) {
+                    return Pass1Outcome.Success(image = decoded, cacheHit = true)
+                }
+            }
+        }
+
+        val maxAttempts = settings.autoRetryCount + 1
+        var attempts = 0
+        var taskId = existingEntry?.hordeTaskId
+
+        while (true) {
+            if (isInterrupted(jobId)) return Pass1Outcome.Interrupted
+
+            if (taskId == null) {
+                if (attempts >= maxAttempts) {
+                    return Pass1Outcome.Failure(FrankenTileError.WorkerFaulted("Max retries reached during Pass 1."))
+                }
+                attempts++
+                val encoded = imageCodec.encode(imageToUpscale, uploadFormat, uploadQuality)
+                val rawBase64 = FrankenTileBase64.encode(encoded)
+                val submitted = hordeClient.submitAlchemist(
+                    apiKey = apiKey,
+                    rawBase64Image = rawBase64,
+                    upscaler = preConfig.upscaler,
+                    extraForms = preConfig.extraForms,
+                    trustedWorkers = settings.trustedWorkers,
+                    slowWorkers = settings.slowWorkers,
+                ).getOrElse { throwable ->
+                    val err = unwrapError(throwable)
+                    if (isRetryable(err) && attempts < maxAttempts) {
+                        delayFn(retryDelayMs(err, settings.minPollIntervalMs))
+                        continue
+                    }
+                    return Pass1Outcome.Failure(err)
+                }
+                taskId = submitted
+                onUpdateCacheEntry(cacheKey, PreUpscaleCacheEntry(blobKey = blobKey, hordeTaskId = taskId))
+            }
+
+            val pollResult = pollAlchemistInterrogation(
+                jobId = jobId,
+                taskId = taskId,
+                preferredKey = preConfig.upscaler.apiName,
+                settings = settings,
+            )
+            when (pollResult) {
+                is PollOutcome.Interrupted -> return Pass1Outcome.Interrupted
+                is PollOutcome.Failure -> {
+                    onUpdateCacheEntry(cacheKey, PreUpscaleCacheEntry(blobKey = blobKey, hordeTaskId = null))
+                    if (isRetryable(pollResult.error) && attempts < maxAttempts) {
+                        taskId = null
+                        delayFn(retryDelayMs(pollResult.error, settings.minPollIntervalMs))
+                        continue
+                    }
+                    return Pass1Outcome.Failure(pollResult.error)
+                }
+                is PollOutcome.Success -> {
+                    val bytes = fetchResultBytes(pollResult.imageUrlOrBase64).getOrElse { throwable ->
+                        val err = unwrapError(throwable)
+                        onUpdateCacheEntry(cacheKey, PreUpscaleCacheEntry(blobKey = blobKey, hordeTaskId = null))
+                        if (isRetryable(err) && attempts < maxAttempts) {
+                            taskId = null
+                            delayFn(retryDelayMs(err, settings.minPollIntervalMs))
+                            continue
+                        }
+                        return Pass1Outcome.Failure(err)
+                    }
+                    val decoded = runCatching { imageCodec.decodeRgba(bytes) }.getOrElse {
+                        return Pass1Outcome.Failure(FrankenTileError.DecodeFailed)
+                    }
+                    artifactCache.putBlob(blobKey, bytes)
+                    onUpdateCacheEntry(
+                        cacheKey,
+                        PreUpscaleCacheEntry(
+                            blobKey = blobKey,
+                            hordeTaskId = null,
+                            width = decoded.width,
+                            height = decoded.height,
+                        ),
+                    )
+                    return Pass1Outcome.Success(image = decoded, cacheHit = false)
+                }
+            }
+        }
+    }
+
     private suspend fun executeTileWithRetry(
         jobId: JobId,
         recordSnapshot: suspend () -> JobRecord,
         rect: TileRect,
         preparedSource: RawPixelImage,
+        fullSourcePreUpscaled: RawPixelImage?,
         apiKey: String,
         settings: AppSettings,
+        onUpdateCacheEntry: suspend (String, PreUpscaleCacheEntry) -> Unit,
         onCheckpoint: suspend (TileCheckpoint, FrankenTileError?) -> Unit,
     ): FrankenTileError? {
         val record = recordSnapshot()
         var cp = record.tiles[rect.id.value] ?: TileCheckpoint(tileId = rect.id)
         val maxAttempts = settings.autoRetryCount + 1
+        var lastPrep: PreUpscalePreparation? = null
+        var lastReconcileFilter: LocalResizeFilter = LocalResizeFilter.BICUBIC_CATMULL_ROM
 
         while (true) {
             if (isInterrupted(jobId)) return null
@@ -662,59 +948,89 @@ class DefaultJobOrchestrator(
                 onCheckpoint(cp, null)
 
                 yield()
-                val tileImage = edgePadder.extractAndPad(preparedSource, rect, record.plan.config.edgePaddingMode)
-                yield()
-                val encodedTile = imageCodec.encode(
-                    tileImage,
-                    record.plan.config.uploadFormat,
-                    record.plan.config.uploadQuality,
-                )
-                yield()
-                val rawBase64 = FrankenTileBase64.encode(encodedTile)
-
-                val submitResult = when (val mode = record.mode) {
-                    is UpscaleModeConfig.Alchemist -> hordeClient.submitAlchemist(
+                val uploadSpec = try {
+                    prepareTileForUpload(
+                        jobId = jobId,
+                        recordSnapshot = recordSnapshot,
+                        rect = rect,
+                        preparedSource = preparedSource,
+                        fullSourcePreUpscaled = fullSourcePreUpscaled,
                         apiKey = apiKey,
-                        rawBase64Image = rawBase64,
-                        upscaler = cp.override?.upscaler ?: mode.upscaler,
-                        extraForms = mode.extraForms,
-                        trustedWorkers = settings.trustedWorkers,
-                        slowWorkers = settings.slowWorkers,
+                        settings = settings,
+                        onUpdateCacheEntry = onUpdateCacheEntry,
                     )
-                    is UpscaleModeConfig.Img2Img -> {
-                        val effectiveMode = cp.override?.denoisingStrength?.let {
-                            mode.copy(denoisingStrength = it)
-                        } ?: mode
-                        val seed = cp.override?.seed ?: if (mode.useSharedSeed) mode.sharedSeed else ""
-                        hordeClient.submitImg2Img(
-                            apiKey = apiKey,
-                            rawBase64Image = rawBase64,
-                            width = rect.effectiveRequestWidth,
-                            height = rect.effectiveRequestHeight,
-                            mode = effectiveMode,
-                            seed = seed,
-                            trustedWorkers = settings.trustedWorkers,
-                            slowWorkers = settings.slowWorkers,
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    val err = FrankenTileError.InvalidDimensions(e.message ?: "Pre-upscale failed.")
+                    cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
+                    onCheckpoint(cp, err)
+                    return err
+                }
+                when (uploadSpec) {
+                    is UploadSpecOutcome.Interrupted -> return null
+                    is UploadSpecOutcome.Failure -> {
+                        cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = uploadSpec.error.toReadableMessage())
+                        onCheckpoint(cp, uploadSpec.error)
+                        return uploadSpec.error
+                    }
+                    is UploadSpecOutcome.Ready -> {
+                        lastPrep = uploadSpec.prep
+                        lastReconcileFilter = uploadSpec.reconcileFilter
+                        yield()
+                        val encodedTile = imageCodec.encode(
+                            uploadSpec.uploadImage,
+                            record.plan.config.uploadFormat,
+                            record.plan.config.uploadQuality,
                         )
-                    }
-                }
+                        yield()
+                        val rawBase64 = FrankenTileBase64.encode(encodedTile)
 
-                val submitted = submitResult.getOrElse { throwable ->
-                    val err = unwrapError(throwable)
-                    if (isRetryable(err) && cp.attempts < maxAttempts) {
-                        cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = err.toReadableMessage())
-                        onCheckpoint(cp, err)
-                        delayFn(retryDelayMs(err, settings.minPollIntervalMs))
-                        continue
-                    } else {
-                        cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
-                        onCheckpoint(cp, err)
-                        return err
+                        val submitResult = when (val mode = record.mode) {
+                            is UpscaleModeConfig.Alchemist -> hordeClient.submitAlchemist(
+                                apiKey = apiKey,
+                                rawBase64Image = rawBase64,
+                                upscaler = cp.override?.upscaler ?: mode.upscaler,
+                                extraForms = mode.extraForms,
+                                trustedWorkers = settings.trustedWorkers,
+                                slowWorkers = settings.slowWorkers,
+                            )
+                            is UpscaleModeConfig.Img2Img -> {
+                                val effectiveMode = cp.override?.denoisingStrength?.let {
+                                    mode.copy(denoisingStrength = it)
+                                } ?: mode
+                                val seed = cp.override?.seed ?: if (mode.useSharedSeed) mode.sharedSeed else ""
+                                hordeClient.submitImg2Img(
+                                    apiKey = apiKey,
+                                    rawBase64Image = rawBase64,
+                                    width = uploadSpec.requestWidth,
+                                    height = uploadSpec.requestHeight,
+                                    mode = effectiveMode,
+                                    seed = seed,
+                                    trustedWorkers = settings.trustedWorkers,
+                                    slowWorkers = settings.slowWorkers,
+                                )
+                            }
+                        }
+
+                        val submitted = submitResult.getOrElse { throwable ->
+                            val err = unwrapError(throwable)
+                            if (isRetryable(err) && cp.attempts < maxAttempts) {
+                                cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = err.toReadableMessage())
+                                onCheckpoint(cp, err)
+                                delayFn(retryDelayMs(err, settings.minPollIntervalMs))
+                                continue
+                            } else {
+                                cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
+                                onCheckpoint(cp, err)
+                                return err
+                            }
+                        }
+                        taskId = submitted
+                        cp = cp.copy(status = TileStatus.PENDING, hordeTaskId = taskId, lastError = null)
+                        onCheckpoint(cp, null)
                     }
                 }
-                taskId = submitted
-                cp = cp.copy(status = TileStatus.PENDING, hordeTaskId = taskId, lastError = null)
-                onCheckpoint(cp, null)
             }
 
             // Poll existing task ID until done/faulted/cancelled or interrupted.
@@ -731,7 +1047,7 @@ class DefaultJobOrchestrator(
                 is PollOutcome.Success -> {
                     cp = cp.copy(status = TileStatus.DOWNLOADING)
                     onCheckpoint(cp, null)
-                    val bytes = fetchResultBytes(pollResult.imageUrlOrBase64).getOrElse { throwable ->
+                    val rawBytes = fetchResultBytes(pollResult.imageUrlOrBase64).getOrElse { throwable ->
                         val err = unwrapError(throwable)
                         if (isRetryable(err) && cp.attempts < maxAttempts) {
                             cp = cp.copy(status = TileStatus.QUEUED, hordeTaskId = null, lastError = err.toReadableMessage())
@@ -743,8 +1059,33 @@ class DefaultJobOrchestrator(
                         onCheckpoint(cp, err)
                         return err
                     }
+                    val finalBytes = if (lastPrep != null && (lastPrep.hasPadding || lastPrep.usedStrategy != null)) {
+                        val aligned = runCatching {
+                            val decoded = imageCodec.decodeRgba(rawBytes)
+                            val cropped = PreUpscalePipeline.cropAndReconcileReturnedTile(
+                                raw = decoded,
+                                prep = lastPrep,
+                                targetWidth = rect.targetWidth,
+                                targetHeight = rect.targetHeight,
+                                reconcileFilter = lastReconcileFilter,
+                            )
+                            imageCodec.encode(
+                                cropped,
+                                record.plan.config.uploadFormat,
+                                record.plan.config.uploadQuality,
+                            )
+                        }.getOrElse {
+                            val err = FrankenTileError.DecodeFailed
+                            cp = cp.copy(status = TileStatus.FAILED, hordeTaskId = null, lastError = err.toReadableMessage())
+                            onCheckpoint(cp, err)
+                            return err
+                        }
+                        aligned
+                    } else {
+                        rawBytes
+                    }
                     val blobKey = tileResultBlobKey(jobId, rect.id)
-                    artifactCache.putBlob(blobKey, bytes)
+                    artifactCache.putBlob(blobKey, finalBytes)
                     cp = cp.copy(
                         status = TileStatus.COMPLETED,
                         resultBlobKey = blobKey,
@@ -770,11 +1111,129 @@ class DefaultJobOrchestrator(
         }
     }
 
-    private suspend fun pollUntilComplete(
+    private suspend fun prepareTileForUpload(
+        jobId: JobId,
+        recordSnapshot: suspend () -> JobRecord,
+        rect: TileRect,
+        preparedSource: RawPixelImage,
+        fullSourcePreUpscaled: RawPixelImage?,
+        apiKey: String,
+        settings: AppSettings,
+        onUpdateCacheEntry: suspend (String, PreUpscaleCacheEntry) -> Unit,
+    ): UploadSpecOutcome {
+        val record = recordSnapshot()
+        val mode = record.mode
+        val edgePaddingMode = record.plan.config.edgePaddingMode
+
+        if (mode !is UpscaleModeConfig.Img2Img || mode.preUpscale is PreUpscaleConfig.None) {
+            val tileImage = edgePadder.extractAndPad(preparedSource, rect, edgePaddingMode)
+            return UploadSpecOutcome.Ready(
+                uploadImage = tileImage,
+                requestWidth = rect.effectiveRequestWidth,
+                requestHeight = rect.effectiveRequestHeight,
+                prep = null,
+                reconcileFilter = LocalResizeFilter.BICUBIC_CATMULL_ROM,
+            )
+        }
+
+        return when (val pre = mode.preUpscale) {
+            PreUpscaleConfig.None -> error("Unreachable")
+            is PreUpscaleConfig.Local -> {
+                val tileCrop = PreUpscalePipeline.cropRegion(
+                    preparedSource,
+                    rect.srcX,
+                    rect.srcY,
+                    rect.srcWidth,
+                    rect.srcHeight,
+                )
+                val upscaled = if (pre.filter.supportedFactors.isNotEmpty()) {
+                    val factor = PreUpscalePipeline.effectivePixelArtFactor(pre.filter, pre.pixelArtScale)
+                    LocalResampler.scaleExactPixelArt(tileCrop, pre.filter, factor)
+                } else {
+                    LocalResampler.resize(
+                        source = tileCrop,
+                        targetWidth = rect.targetWidth,
+                        targetHeight = rect.targetHeight,
+                        filter = pre.filter,
+                        pixelArtScale = pre.pixelArtScale,
+                        reconcileFilter = pre.reconcileFilter,
+                    )
+                }
+                val prep = PreUpscalePipeline.prepareForI2i(
+                    preUpscaledTile = upscaled,
+                    targetWidth = rect.targetWidth,
+                    targetHeight = rect.targetHeight,
+                    edgePaddingMode = edgePaddingMode,
+                    strategy = pre.mismatchStrategy,
+                    reconcileFilter = pre.reconcileFilter,
+                    unsharpMask = mode.unsharpMask,
+                )
+                UploadSpecOutcome.Ready(
+                    uploadImage = prep.uploadTile,
+                    requestWidth = prep.requestWidth,
+                    requestHeight = prep.requestHeight,
+                    prep = prep,
+                    reconcileFilter = pre.reconcileFilter,
+                )
+            }
+            is PreUpscaleConfig.RemoteAlchemist -> {
+                val tilePre = if (fullSourcePreUpscaled != null) {
+                    val sx = fullSourcePreUpscaled.width.toDouble() / preparedSource.width.toDouble()
+                    val sy = fullSourcePreUpscaled.height.toDouble() / preparedSource.height.toDouble()
+                    val cx = (rect.srcX * sx).roundToInt().coerceIn(0, (fullSourcePreUpscaled.width - 1).coerceAtLeast(0))
+                    val cy = (rect.srcY * sy).roundToInt().coerceIn(0, (fullSourcePreUpscaled.height - 1).coerceAtLeast(0))
+                    val cw = (rect.srcWidth * sx).roundToInt().coerceIn(1, (fullSourcePreUpscaled.width - cx).coerceAtLeast(1))
+                    val ch = (rect.srcHeight * sy).roundToInt().coerceIn(1, (fullSourcePreUpscaled.height - cy).coerceAtLeast(1))
+                    PreUpscalePipeline.cropRegion(fullSourcePreUpscaled, cx, cy, cw, ch)
+                } else {
+                    val tileCrop = PreUpscalePipeline.cropRegion(
+                        preparedSource,
+                        rect.srcX,
+                        rect.srcY,
+                        rect.srcWidth,
+                        rect.srcHeight,
+                    )
+                    when (val outcome = resolvePass1Alchemist(
+                        jobId = jobId,
+                        scope = rect.id.value,
+                        imageToUpscale = tileCrop,
+                        preConfig = pre,
+                        recordSnapshot = recordSnapshot,
+                        uploadFormat = record.plan.config.uploadFormat,
+                        uploadQuality = record.plan.config.uploadQuality,
+                        apiKey = apiKey,
+                        settings = settings,
+                        onUpdateCacheEntry = onUpdateCacheEntry,
+                    )) {
+                        is Pass1Outcome.Interrupted -> return UploadSpecOutcome.Interrupted
+                        is Pass1Outcome.Failure -> return UploadSpecOutcome.Failure(outcome.error)
+                        is Pass1Outcome.Success -> outcome.image
+                    }
+                }
+                val prep = PreUpscalePipeline.prepareForI2i(
+                    preUpscaledTile = tilePre,
+                    targetWidth = rect.targetWidth,
+                    targetHeight = rect.targetHeight,
+                    edgePaddingMode = edgePaddingMode,
+                    strategy = pre.mismatchStrategy,
+                    reconcileFilter = pre.reconcileFilter,
+                    unsharpMask = mode.unsharpMask,
+                )
+                UploadSpecOutcome.Ready(
+                    uploadImage = prep.uploadTile,
+                    requestWidth = prep.requestWidth,
+                    requestHeight = prep.requestHeight,
+                    prep = prep,
+                    reconcileFilter = pre.reconcileFilter,
+                )
+            }
+        }
+    }
+
+    private suspend fun pollAlchemistInterrogation(
         jobId: JobId,
         taskId: HordeTaskId,
-        record: JobRecord,
-        override: TileOverride?,
+        preferredKey: String,
         settings: AppSettings,
     ): PollOutcome {
         var waitMs = settings.minPollIntervalMs.coerceAtLeast(100L)
@@ -784,74 +1243,95 @@ class DefaultJobOrchestrator(
 
         while (true) {
             if (isInterrupted(jobId)) return PollOutcome.Interrupted
-
-            when (val mode = record.mode) {
-                is UpscaleModeConfig.Alchemist -> {
-                    val result = hordeClient.getInterrogationStatus(taskId).getOrElse { throwable ->
-                        val err = unwrapError(throwable)
-                        if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
-                            consecutivePollErrors++
-                            delayFn(retryDelayMs(err, waitMs))
-                            waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
-                            continue
-                        }
-                        return PollOutcome.Failure(err)
-                    }
-                    consecutivePollErrors = 0
-                    when (result.state) {
-                        InterrogationState.DONE, InterrogationState.PARTIAL -> {
-                            val ref = extractAlchemistImage(result, mode, override)
-                                ?: return PollOutcome.Failure(FrankenTileError.WorkerFaulted("Alchemist returned no image."))
-                            return PollOutcome.Success(imageUrlOrBase64 = ref, workerName = null)
-                        }
-                        InterrogationState.FAULTED ->
-                            return PollOutcome.Failure(FrankenTileError.WorkerFaulted("Alchemist task faulted."))
-                        InterrogationState.CANCELLED ->
-                            return PollOutcome.Failure(FrankenTileError.Cancelled)
-                        InterrogationState.WAITING, InterrogationState.PROCESSING -> {
-                            delayFn(waitMs)
-                            waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
-                        }
-                    }
+            val result = hordeClient.getInterrogationStatus(taskId).getOrElse { throwable ->
+                val err = unwrapError(throwable)
+                if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
+                    consecutivePollErrors++
+                    delayFn(retryDelayMs(err, waitMs))
+                    waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
+                    continue
                 }
-                is UpscaleModeConfig.Img2Img -> {
-                    val check = hordeClient.checkGeneration(taskId).getOrElse { throwable ->
-                        val err = unwrapError(throwable)
-                        if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
-                            consecutivePollErrors++
-                            delayFn(retryDelayMs(err, waitMs))
-                            waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
-                            continue
-                        }
-                        return PollOutcome.Failure(err)
-                    }
-                    if (check.faulted) {
-                        return PollOutcome.Failure(FrankenTileError.WorkerFaulted("img2img task faulted."))
-                    }
-                    if (check.done) {
-                        val images = hordeClient.getGenerationStatus(taskId).getOrElse { throwable ->
-                            val err = unwrapError(throwable)
-                            if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
-                                consecutivePollErrors++
-                                delayFn(retryDelayMs(err, waitMs))
-                                waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
-                                continue
-                            }
-                            return PollOutcome.Failure(err)
-                        }
-                        consecutivePollErrors = 0
-                        val first = images.firstOrNull()
-                            ?: return PollOutcome.Failure(FrankenTileError.WorkerFaulted("img2img returned no image."))
-                        return PollOutcome.Success(
-                            imageUrlOrBase64 = first.imageUrlOrBase64,
-                            workerName = first.workerName,
-                        )
-                    }
-                    consecutivePollErrors = 0
+                return PollOutcome.Failure(err)
+            }
+            consecutivePollErrors = 0
+            when (result.state) {
+                InterrogationState.DONE, InterrogationState.PARTIAL -> {
+                    val ref = result.resultImageUrlsOrBase64[preferredKey]
+                        ?: result.resultImageUrlsOrBase64.values.firstOrNull()
+                        ?: return PollOutcome.Failure(FrankenTileError.WorkerFaulted("Alchemist returned no image."))
+                    return PollOutcome.Success(imageUrlOrBase64 = ref, workerName = null)
+                }
+                InterrogationState.FAULTED ->
+                    return PollOutcome.Failure(FrankenTileError.WorkerFaulted("Alchemist task faulted."))
+                InterrogationState.CANCELLED ->
+                    return PollOutcome.Failure(FrankenTileError.Cancelled)
+                InterrogationState.WAITING, InterrogationState.PROCESSING -> {
                     delayFn(waitMs)
                     waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
                 }
             }
+        }
+    }
+
+    private suspend fun pollUntilComplete(
+        jobId: JobId,
+        taskId: HordeTaskId,
+        record: JobRecord,
+        override: TileOverride?,
+        settings: AppSettings,
+    ): PollOutcome {
+        val mode = record.mode
+        if (mode is UpscaleModeConfig.Alchemist) {
+            return pollAlchemistInterrogation(
+                jobId = jobId,
+                taskId = taskId,
+                preferredKey = (override?.upscaler ?: mode.upscaler).apiName,
+                settings = settings,
+            )
+        }
+
+        var waitMs = settings.minPollIntervalMs.coerceAtLeast(100L)
+        val maxWaitMs = settings.maxPollIntervalMs.coerceAtLeast(waitMs)
+        val maxConsecutivePollErrors = max(MIN_CONSECUTIVE_POLL_ERRORS, settings.autoRetryCount + 1)
+        var consecutivePollErrors = 0
+
+        while (true) {
+            if (isInterrupted(jobId)) return PollOutcome.Interrupted
+            val check = hordeClient.checkGeneration(taskId).getOrElse { throwable ->
+                val err = unwrapError(throwable)
+                if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
+                    consecutivePollErrors++
+                    delayFn(retryDelayMs(err, waitMs))
+                    waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
+                    continue
+                }
+                return PollOutcome.Failure(err)
+            }
+            if (check.faulted) {
+                return PollOutcome.Failure(FrankenTileError.WorkerFaulted("img2img task faulted."))
+            }
+            if (check.done) {
+                val images = hordeClient.getGenerationStatus(taskId).getOrElse { throwable ->
+                    val err = unwrapError(throwable)
+                    if (isTransientPollError(err) && consecutivePollErrors < maxConsecutivePollErrors) {
+                        consecutivePollErrors++
+                        delayFn(retryDelayMs(err, waitMs))
+                        waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
+                        continue
+                    }
+                    return PollOutcome.Failure(err)
+                }
+                consecutivePollErrors = 0
+                val first = images.firstOrNull()
+                    ?: return PollOutcome.Failure(FrankenTileError.WorkerFaulted("img2img returned no image."))
+                return PollOutcome.Success(
+                    imageUrlOrBase64 = first.imageUrlOrBase64,
+                    workerName = first.workerName,
+                )
+            }
+            consecutivePollErrors = 0
+            delayFn(waitMs)
+            waitMs = min(maxWaitMs, (waitMs * 3L) / 2L)
         }
     }
 
@@ -918,7 +1398,14 @@ class DefaultJobOrchestrator(
         (throwable as? HordeCallException)?.error
             ?: FrankenTileError.Network(throwable.message ?: "Unexpected error")
 
-    private fun publishState(record: JobRecord, lastError: FrankenTileError?) {
+    private fun publishState(
+        record: JobRecord,
+        lastError: FrankenTileError?,
+        activePhase: JobPhase = JobPhase.PASS_2_UPSCALE,
+        pass1CacheHit: Boolean = false,
+        pass1CompletedUnits: Int = 0,
+        pass1TotalUnits: Int = 0,
+    ) {
         val statuses = record.tiles.values.associate { it.tileId to it.status }
         val completed = statuses.values.count { it in DONE_STATUSES }
         val failed = statuses.values.count { it == TileStatus.FAILED }
@@ -931,6 +1418,10 @@ class DefaultJobOrchestrator(
             tileStatuses = statuses,
             rateLimitState = hordeClient.rateLimitState.value,
             lastError = lastError,
+            activePhase = activePhase,
+            pass1CacheHit = pass1CacheHit,
+            pass1CompletedUnits = pass1CompletedUnits,
+            pass1TotalUnits = pass1TotalUnits,
         )
     }
 
@@ -940,9 +1431,28 @@ class DefaultJobOrchestrator(
         data object Interrupted : PollOutcome
     }
 
+    private sealed interface Pass1Outcome {
+        data class Success(val image: RawPixelImage, val cacheHit: Boolean) : Pass1Outcome
+        data class Failure(val error: FrankenTileError) : Pass1Outcome
+        data object Interrupted : Pass1Outcome
+    }
+
+    private sealed interface UploadSpecOutcome {
+        data class Ready(
+            val uploadImage: RawPixelImage,
+            val requestWidth: Int,
+            val requestHeight: Int,
+            val prep: PreUpscalePreparation?,
+            val reconcileFilter: LocalResizeFilter,
+        ) : UploadSpecOutcome
+        data class Failure(val error: FrankenTileError) : UploadSpecOutcome
+        data object Interrupted : UploadSpecOutcome
+    }
+
     companion object {
         private const val CANCEL_JOIN_TIMEOUT_MS = 5_000L
         private const val MIN_CONSECUTIVE_POLL_ERRORS = 3
+        private const val FULL_SOURCE_CACHE_SCOPE = "full"
         private val DONE_STATUSES = setOf(TileStatus.COMPLETED, TileStatus.BLENDED)
         private val ACTIVE_REMOTE_STATUSES = setOf(TileStatus.PENDING, TileStatus.DOWNLOADING)
 
@@ -951,5 +1461,19 @@ class DefaultJobOrchestrator(
 
         fun jobOutputBlobKey(jobId: JobId): String =
             "job/${jobId.value}/output.bin"
+
+        fun canRunFullSourceAlchemist(source: RawPixelImage): Boolean {
+            val pixels = source.width.toLong() * source.height.toLong()
+            if (pixels > AppSettings.MAX_ALCHEMIST_PIXELS) return false
+            val cols = (source.width + 511) / 512
+            val rows = (source.height + 511) / 512
+            return cols * rows <= AppSettings.MAX_ALCHEMIST_SERVER_TILES
+        }
+
+        fun activePass1CacheKey(record: JobRecord): String? {
+            val mode = record.mode as? UpscaleModeConfig.Img2Img ?: return null
+            val pre = mode.preUpscale as? PreUpscaleConfig.RemoteAlchemist ?: return null
+            return preUpscaleCacheKey(record.id, FULL_SOURCE_CACHE_SCOPE, pre.upscaler, pre.extraForms)
+        }
     }
 }

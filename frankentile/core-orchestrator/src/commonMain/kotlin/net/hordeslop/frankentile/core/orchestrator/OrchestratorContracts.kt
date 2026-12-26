@@ -12,6 +12,12 @@ import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TileOverride
 import net.hordeslop.frankentile.core.model.TileStatus
 
+enum class JobPhase {
+    PASS_1_PRE_UPSCALE,
+    PASS_2_UPSCALE,
+    STITCHING,
+}
+
 data class ActiveJobState(
     val jobId: JobId? = null,
     val status: JobStatus = JobStatus.IDLE,
@@ -21,6 +27,10 @@ data class ActiveJobState(
     val tileStatuses: Map<TileId, TileStatus> = emptyMap(),
     val rateLimitState: RateLimitState = RateLimitState(),
     val lastError: FrankenTileError? = null,
+    val activePhase: JobPhase = JobPhase.PASS_2_UPSCALE,
+    val pass1CacheHit: Boolean = false,
+    val pass1CompletedUnits: Int = 0,
+    val pass1TotalUnits: Int = 0,
 )
 
 /**
@@ -51,4 +61,6 @@ interface JobOrchestrator {
     )
     suspend fun reStitchOffline(jobId: JobId, updatedConfig: TileConfig)
     suspend fun reconcileActiveGenerations(jobId: JobId)
+    /** Clears only the cached Pass-1 pre-upscale entry for [cacheKey] (or the active remote key if null). */
+    suspend fun clearPreUpscaleCache(jobId: JobId, cacheKey: String? = null)
 }

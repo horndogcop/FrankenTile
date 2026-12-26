@@ -27,14 +27,19 @@ import net.hordeslop.frankentile.core.model.ImageMetadata
 import net.hordeslop.frankentile.core.model.InterrogationState
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
+import net.hordeslop.frankentile.core.model.LocalResizeFilter
+import net.hordeslop.frankentile.core.model.PreUpscaleConfig
 import net.hordeslop.frankentile.core.model.RateLimitState
+import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TileOverride
 import net.hordeslop.frankentile.core.model.TileStatus
+import net.hordeslop.frankentile.core.model.UnsharpMaskConfig
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.model.preUpscaleCacheKey
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.core.persistence.LocalArtifactCache
 import net.hordeslop.frankentile.core.persistence.LocalJobRepository
@@ -110,7 +115,9 @@ class JobOrchestratorFunctionalTest {
         var pollErrors = mutableMapOf<String, MutableList<FrankenTileError>>()
         var persistentPollErrors = mutableMapOf<String, FrankenTileError>()
         var submittedUpscalers = mutableListOf<AlchemistUpscaler>()
+        var submittedExtraForms = mutableListOf<List<AlchemistExtraForm>>()
         var submittedI2iSizes = mutableListOf<Pair<Int, Int>>()
+        var submittedI2iUploads = mutableListOf<Pair<Int, Int>>()
         var activeGenerations = ActiveGenerations()
         var downloadBytesCount = 0
         private val imageMap = mutableMapOf<String, ByteArray>()
@@ -142,6 +149,7 @@ class JobOrchestratorFunctionalTest {
         ): Result<HordeTaskId> {
             submitCount++
             submittedUpscalers += upscaler
+            submittedExtraForms += extraForms
             val forced = nextSubmitError
             if (forced != null) {
                 nextSubmitError = null
@@ -211,6 +219,13 @@ class JobOrchestratorFunctionalTest {
         ): Result<HordeTaskId> {
             submitCount++
             submittedI2iSizes += width to height
+            val uploadedDecoded = runCatching {
+                val cleaned = net.hordeslop.frankentile.core.platform.FrankenTileBase64.stripDataUrlPrefix(rawBase64Image)
+                codec.decodeRgba(net.hordeslop.frankentile.core.platform.FrankenTileBase64.decode(cleaned))
+            }.getOrNull()
+            if (uploadedDecoded != null) {
+                submittedI2iUploads += uploadedDecoded.width to uploadedDecoded.height
+            }
             if (failNextSubmits > 0) {
                 failNextSubmits--
                 return Result.failure(HordeCallException(FrankenTileError.Network("transient 502")))
@@ -673,5 +688,148 @@ class JobOrchestratorFunctionalTest {
         assertEquals(JobStatus.COMPLETED, completed.status)
         assertEquals(768, completed.plan.outputWidth)
         assertEquals(768, completed.plan.outputHeight)
+    }
+
+    @Test
+    fun remoteAlchemistPass1CachesAcrossI2iEditsAndIsolatesUpscalerAndExtraForms() = runTest {
+        val h = setupHarness(sourceW = 64, sourceH = 64, tileSize = 64, overlap = 0)
+        val initial = h.repo.getById(h.jobId)!!
+        val basePre = PreUpscaleConfig.RemoteAlchemist(
+            upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            extraForms = listOf(AlchemistExtraForm.GFPGAN),
+        )
+        val mode1 = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "crisp",
+            inlineUpscaleFactor = 2.5,
+            preUpscale = basePre,
+        )
+        val plan1 = DefaultTilePlanner().plan(64, 64, TileConfig(tileSize = 64, overlap = 0, scaleFactor = 2.5), mode1)
+        h.repo.upsert(initial.copy(mode = mode1, plan = plan1))
+        h.horde.registerImage("https://r2.example.com/task-1.png", SyntheticPixelFixtures.solidRgba(256, 256, 100, 120, 140))
+
+        // First run: Pass-1 cache miss -> calls submitAlchemist once.
+        h.orch.startJob(h.jobId)
+        assertEquals(1, h.horde.submittedUpscalers.size)
+        assertFalse(h.orch.activeJobState.value.pass1CacheHit)
+        assertEquals(JobStatus.COMPLETED, h.repo.getById(h.jobId)?.status)
+
+        // Mutate prompt, seed, denoising, model, target scale, mismatch strategy, sharpening -> MUST hit cache.
+        val afterRun1 = h.repo.getById(h.jobId)!!
+        val mode2 = mode1.copy(
+            model = "AlbedoBase XL",
+            prompt = "sharper detail",
+            sharedSeed = "999",
+            denoisingStrength = 0.55f,
+            inlineUpscaleFactor = 2.0,
+            preUpscale = basePre.copy(
+                mismatchStrategy = ScaleMismatchStrategy.SERVER_LATENT_RESIZE,
+                reconcileFilter = LocalResizeFilter.LOHALO,
+            ),
+            unsharpMask = UnsharpMaskConfig(enabled = true, amount = 0.8f),
+        )
+        val plan2 = DefaultTilePlanner().plan(64, 64, TileConfig(tileSize = 64, overlap = 0, scaleFactor = 2.0), mode2)
+        h.repo.upsert(afterRun1.copy(mode = mode2, plan = plan2, tiles = emptyMap(), status = JobStatus.IDLE))
+
+        h.orch.startJob(h.jobId)
+        assertEquals(1, h.horde.submittedUpscalers.size, "Pass-1 cache must be reused across i2i parameter edits")
+        assertTrue(h.orch.activeJobState.value.pass1CacheHit)
+
+        // Changing extraForms isolates a distinct cache entry -> calls submitAlchemist a 2nd time.
+        val afterRun2 = h.repo.getById(h.jobId)!!
+        val mode3 = mode2.copy(
+            preUpscale = basePre.copy(extraForms = listOf(AlchemistExtraForm.GFPGAN, AlchemistExtraForm.CODE_FORMERS)),
+        )
+        h.horde.registerImage("https://r2.example.com/task-4.png", SyntheticPixelFixtures.solidRgba(256, 256, 90, 110, 130))
+        h.repo.upsert(afterRun2.copy(mode = mode3, tiles = emptyMap(), status = JobStatus.IDLE))
+        h.orch.startJob(h.jobId)
+        assertEquals(2, h.horde.submittedUpscalers.size)
+
+        // Explicit cache clear invalidates ONLY the active key and forces a re-run.
+        val key1 = preUpscaleCacheKey(h.jobId, "full", basePre.upscaler, basePre.extraForms)
+        val key3 = preUpscaleCacheKey(h.jobId, "full", basePre.upscaler, listOf(AlchemistExtraForm.GFPGAN, AlchemistExtraForm.CODE_FORMERS))
+        h.orch.clearPreUpscaleCache(h.jobId)
+        val afterClear = h.repo.getById(h.jobId)!!
+        assertTrue(key1 in afterClear.preUpscaleCacheEntries, "Clearing active key must preserve other cached variants")
+        assertFalse(key3 in afterClear.preUpscaleCacheEntries)
+    }
+
+    @Test
+    fun remoteAlchemistMismatchStrategiesSubmitExpectedWireDimensions() = runTest {
+        val h = setupHarness(sourceW = 64, sourceH = 64, tileSize = 64, overlap = 0)
+        val initial = h.repo.getById(h.jobId)!!
+        h.horde.registerImage("https://r2.example.com/task-1.png", SyntheticPixelFixtures.solidRgba(256, 256, 120, 120, 120))
+
+        suspend fun runStrategy(strategy: ScaleMismatchStrategy) {
+            h.horde.submittedI2iSizes.clear()
+            h.horde.submittedI2iUploads.clear()
+            val cur = h.repo.getById(h.jobId)!!
+            val mode = UpscaleModeConfig.Img2Img(
+                model = "DreamShaper XL",
+                prompt = "sharp",
+                inlineUpscaleFactor = 2.5,
+                preUpscale = PreUpscaleConfig.RemoteAlchemist(
+                    upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+                    mismatchStrategy = strategy,
+                ),
+            )
+            val plan = DefaultTilePlanner().plan(64, 64, TileConfig(tileSize = 64, overlap = 0, scaleFactor = 2.5), mode)
+            h.repo.upsert(cur.copy(mode = mode, plan = plan, tiles = emptyMap(), status = JobStatus.IDLE))
+            h.orch.startJob(h.jobId)
+        }
+
+        // 1. RESIZE_BEFORE_I2I: uploads 192x192, requests 192x192
+        runStrategy(ScaleMismatchStrategy.RESIZE_BEFORE_I2I)
+        assertEquals(listOf(192 to 192), h.horde.submittedI2iUploads)
+        assertEquals(listOf(192 to 192), h.horde.submittedI2iSizes)
+
+        // 2. I2I_AT_NATIVE_THEN_RESIZE: uploads 256x256, requests 256x256 (hits Pass-1 cache)
+        runStrategy(ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE)
+        assertEquals(listOf(256 to 256), h.horde.submittedI2iUploads)
+        assertEquals(listOf(256 to 256), h.horde.submittedI2iSizes)
+
+        // 3. SERVER_LATENT_RESIZE: uploads 256x256, requests 192x192 (hits Pass-1 cache)
+        runStrategy(ScaleMismatchStrategy.SERVER_LATENT_RESIZE)
+        assertEquals(listOf(256 to 256), h.horde.submittedI2iUploads)
+        assertEquals(listOf(192 to 192), h.horde.submittedI2iSizes)
+
+        assertEquals(1, h.horde.submittedUpscalers.size, "All 3 strategies must reuse the single cached Pass-1 Alchemist result")
+        assertEquals(initial.id, h.repo.getById(h.jobId)?.id)
+    }
+
+    @Test
+    fun pass1PauseKeepsTaskAliveAndCancelDeletesIt() = runTest {
+        val h = setupHarness(sourceW = 64, sourceH = 64, tileSize = 64, overlap = 0)
+        val initial = h.repo.getById(h.jobId)!!
+        val pre = PreUpscaleConfig.RemoteAlchemist(upscaler = AlchemistUpscaler.REAL_ESRGAN_X2_PLUS)
+        val mode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "detail",
+            inlineUpscaleFactor = 2.0,
+            preUpscale = pre,
+        )
+        val plan = DefaultTilePlanner().plan(64, 64, TileConfig(tileSize = 64, overlap = 0, scaleFactor = 2.0), mode)
+        h.repo.upsert(initial.copy(mode = mode, plan = plan))
+
+        // Hold Pass-1 task in PROCESSING so we can pause and cancel mid-flight.
+        h.horde.pollResults["task-1"] = listOf(
+            InterrogationResult(HordeTaskId("task-1"), InterrogationState.PROCESSING),
+        )
+
+        val run1 = async { h.orch.startJob(h.jobId) }
+        delay(5L)
+        h.orch.pauseJob(h.jobId)
+        run1.await()
+
+        val key = preUpscaleCacheKey(h.jobId, "full", pre.upscaler, pre.extraForms)
+        val pausedEntry = h.repo.getById(h.jobId)?.preUpscaleCacheEntries?.get(key)
+        assertEquals(HordeTaskId("task-1"), pausedEntry?.hordeTaskId, "Pause must keep Pass-1 task ID persisted")
+        assertTrue(h.horde.cancelCalls.isEmpty(), "Pause must NOT cancel Pass-1 Alchemist task")
+
+        // Cancel must send DELETE to the in-flight Pass-1 task and clear its active task ID.
+        h.orch.cancelJob(h.jobId)
+        assertEquals(listOf(HordeTaskId("task-1")), h.horde.cancelCalls)
+        val cancelledEntry = h.repo.getById(h.jobId)?.preUpscaleCacheEntries?.get(key)
+        assertEquals(null, cancelledEntry?.hordeTaskId)
     }
 }
