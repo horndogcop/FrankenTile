@@ -27,9 +27,9 @@ import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
-import net.hordeslop.frankentile.ui.design.formatDecimal
 import net.hordeslop.frankentile.ui.design.formatScaleFactor
 
 data class HistoryUiState(
@@ -113,19 +113,7 @@ private fun AccountActiveRequestsCard(
         }
 
         if (quota != null) {
-            FtKeyValueRow("User Name", quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0")
-            FtKeyValueRow("Kudos", formatDecimal(quota.kudos, 1))
-            FtKeyValueRow("Concurrency", quota.concurrency.toString())
-            FtKeyValueRow("Active Image Tasks", quota.activeGenerations.image.size.toString())
-            FtKeyValueRow("Active Alchemy Tasks", quota.activeGenerations.alchemy.size.toString())
-            val allIds = quota.activeGenerations.image + quota.activeGenerations.alchemy
-            if (allIds.isNotEmpty()) {
-                Text(
-                    text = "IDs: ${allIds.joinToString(", ")}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            FtQuotaSummaryCard(quota = quota, includeActiveGenerations = true)
         } else {
             Text(
                 text = "Tap Refresh to check your AI Horde kudos, concurrency limit, and active tasks.",

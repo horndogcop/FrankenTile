@@ -750,7 +750,7 @@ class KtorHordeClient(
         }
 
     companion object {
-        const val DEFAULT_CLIENT_AGENT = "FrankenTile:0.1.0:https://github.com/horndogcop/frankentile"
+        const val DEFAULT_CLIENT_AGENT = AppSettings.DEFAULT_CLIENT_AGENT
         private const val DEFAULT_RATE_LIMIT_RETRY_MS = 5_000L
 
         val DEFAULT_HORDE_JSON: Json = Json {

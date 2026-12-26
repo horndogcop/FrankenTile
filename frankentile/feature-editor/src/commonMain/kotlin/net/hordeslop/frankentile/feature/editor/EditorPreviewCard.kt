@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0 OR Unlicense
+
+package net.hordeslop.frankentile.feature.editor
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import net.hordeslop.frankentile.core.model.TileId
+import net.hordeslop.frankentile.core.model.TilePlan
+import net.hordeslop.frankentile.core.model.TileStatus
+import net.hordeslop.frankentile.core.orchestrator.ActiveJobState
+import net.hordeslop.frankentile.core.persistence.JobRecord
+import net.hordeslop.frankentile.ui.design.FrankenTileColors
+import net.hordeslop.frankentile.ui.design.FtOptionRow
+import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtSurfaceCard
+import net.hordeslop.frankentile.ui.design.FtSwitchRow
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+@Composable
+internal fun EditorPreviewCard(
+    job: JobRecord,
+    activeState: ActiveJobState,
+    sourceBitmap: ImageBitmap?,
+    outputBitmap: ImageBitmap?,
+    heatmapBitmap: ImageBitmap?,
+    previewLayer: EditorPreviewLayer,
+    showGrid: Boolean,
+    selectedTileId: TileId?,
+    onSelectLayer: (EditorPreviewLayer) -> Unit,
+    onToggleGrid: (Boolean) -> Unit,
+    onSelectTile: (TileId) -> Unit,
+    onPickImage: () -> Unit,
+    onLoadSyntheticSample: () -> Unit,
+) {
+    FtSurfaceCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(text = job.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = "${job.plan.sourceWidth}×${job.plan.sourceHeight} → ${job.plan.outputWidth}×${job.plan.outputHeight} px · ${job.plan.totalTiles} tile(s)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FtOutlinedButton(label = "Pick", onClick = onPickImage)
+                FtOutlinedButton(label = "Sample", onClick = onLoadSyntheticSample)
+            }
+        }
+
+        FtOptionRow(
+            label = "Preview Layer",
+            options = EditorPreviewLayer.entries,
+            selected = previewLayer,
+            optionLabel = { it.label },
+            onSelect = onSelectLayer,
+        )
+
+        val aspect = (job.plan.sourceWidth.toFloat() / job.plan.sourceHeight.coerceAtLeast(1).toFloat())
+            .coerceIn(0.45f, 2.4f)
+        val bitmapToShow = when (previewLayer) {
+            EditorPreviewLayer.SOURCE -> sourceBitmap
+            EditorPreviewLayer.OUTPUT -> outputBitmap
+            EditorPreviewLayer.HEATMAP -> heatmapBitmap
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 200.dp, max = 460.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(MaterialTheme.colorScheme.background)
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                .semantics { contentDescription = "Tile preview canvas showing ${previewLayer.label}" },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bitmapToShow != null) {
+                Box(modifier = Modifier.aspectRatio(aspect, matchHeightConstraintsFirst = false)) {
+                    Image(
+                        bitmap = bitmapToShow,
+                        contentDescription = previewLayer.label,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    if (showGrid) {
+                        val accentColor = MaterialTheme.colorScheme.primary
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val isOutput = previewLayer == EditorPreviewLayer.OUTPUT
+                            val refW = (if (isOutput) job.plan.outputWidth else job.plan.sourceWidth).coerceAtLeast(1).toFloat()
+                            val refH = (if (isOutput) job.plan.outputHeight else job.plan.sourceHeight).coerceAtLeast(1).toFloat()
+                            val sx = size.width / refW
+                            val sy = size.height / refH
+                            for (rect in job.plan.tiles) {
+                                val st = activeState.tileStatuses[rect.id] ?: TileStatus.QUEUED
+                                val isSelected = rect.id == selectedTileId
+                                val color = if (isSelected) accentColor else tileStatusColor(st)
+                                val x = (if (isOutput) rect.targetX else rect.srcX).toFloat() * sx
+                                val y = (if (isOutput) rect.targetY else rect.srcY).toFloat() * sy
+                                val w = (if (isOutput) rect.targetWidth else rect.srcWidth).toFloat() * sx
+                                val h = (if (isOutput) rect.targetHeight else rect.srcHeight).toFloat() * sy
+                                drawRect(
+                                    color = color,
+                                    topLeft = Offset(x, y),
+                                    size = Size(w, h),
+                                    style = Stroke(width = if (isSelected) 3.5f else 1.75f),
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = when (previewLayer) {
+                        EditorPreviewLayer.OUTPUT -> "No stitched output yet. Complete tiles and run Re-Stitch Offline."
+                        else -> "Preview image unavailable."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        }
+
+        if (previewLayer == EditorPreviewLayer.HEATMAP) {
+            Text(
+                text = "Heatmap legend: green = 1 tile · amber = 2-tile seam · red = 3+/4-tile corner overlap.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        FtSwitchRow(
+            label = "Show Tile Grid Overlay",
+            description = "Colors borders by status: slate queued, blue active, green ready, red failed.",
+            checked = showGrid,
+            onCheckedChange = onToggleGrid,
+        )
+
+        if (job.plan.tiles.isNotEmpty()) {
+            FtOptionRow(
+                label = "Select Tile",
+                options = job.plan.tiles,
+                selected = job.plan.tiles.firstOrNull { it.id == selectedTileId } ?: job.plan.tiles.first(),
+                optionLabel = { tile ->
+                    val st = activeState.tileStatuses[tile.id] ?: TileStatus.QUEUED
+                    "${tile.id.value} (${st.name.lowercase()})"
+                },
+                onSelect = { onSelectTile(it.id) },
+            )
+        }
+    }
+}
+
+internal fun downscalePlanForPreview(plan: TilePlan, maxSide: Int): TilePlan {
+    val longest = max(plan.outputWidth, plan.outputHeight)
+    if (longest <= maxSide) return plan
+    val factor = maxSide.toDouble() / longest.toDouble()
+    val outW = (plan.outputWidth * factor).roundToInt().coerceAtLeast(1)
+    val outH = (plan.outputHeight * factor).roundToInt().coerceAtLeast(1)
+    val sx = outW.toDouble() / plan.sourceWidth.coerceAtLeast(1).toDouble()
+    val sy = outH.toDouble() / plan.sourceHeight.coerceAtLeast(1).toDouble()
+    val scaledTiles = plan.tiles.map { rect ->
+        val x0 = (rect.srcX * sx).toInt().coerceIn(0, outW - 1)
+        val y0 = (rect.srcY * sy).toInt().coerceIn(0, outH - 1)
+        val x1 = ((rect.srcX + rect.srcWidth) * sx).roundToInt().coerceIn(x0 + 1, outW)
+        val y1 = ((rect.srcY + rect.srcHeight) * sy).roundToInt().coerceIn(y0 + 1, outH)
+        rect.copy(
+            targetX = x0,
+            targetY = y0,
+            targetWidth = x1 - x0,
+            targetHeight = y1 - y0,
+        )
+    }
+    return plan.copy(
+        outputWidth = outW,
+        outputHeight = outH,
+        tiles = scaledTiles,
+    )
+}
+
+internal fun tileStatusColor(status: TileStatus): Color = when (status) {
+    TileStatus.QUEUED -> FrankenTileColors.Queued
+    TileStatus.SUBMITTING, TileStatus.PENDING, TileStatus.DOWNLOADING -> FrankenTileColors.InFlight
+    TileStatus.COMPLETED, TileStatus.BLENDED -> FrankenTileColors.Ready
+    TileStatus.FAILED -> FrankenTileColors.Failed
+    TileStatus.CANCELLED -> FrankenTileColors.Warning
+}

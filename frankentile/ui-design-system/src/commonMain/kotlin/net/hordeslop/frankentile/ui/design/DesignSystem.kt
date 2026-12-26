@@ -3,6 +3,7 @@
 package net.hordeslop.frankentile.ui.design
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -295,4 +299,17 @@ fun FtLabeledField(
         },
         modifier = modifier.fillMaxWidth(),
     )
+}
+
+/** Clears text field focus and hides the software keyboard when tapping outside inputs. */
+@Composable
+fun Modifier.dismissKeyboardOnTap(): Modifier {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    return this.pointerInput(focusManager, keyboardController) {
+        detectTapGestures(onTap = {
+            focusManager.clearFocus()
+            keyboardController?.hide()
+        })
+    }
 }

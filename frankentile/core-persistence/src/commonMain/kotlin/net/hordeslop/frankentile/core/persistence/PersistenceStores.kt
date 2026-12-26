@@ -9,8 +9,8 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.JobId
@@ -24,51 +24,61 @@ val DEFAULT_PERSISTENCE_JSON: Json = Json {
 }
 
 /**
- * Atomic JSON-backed [SettingsStore]. Corrupt or missing files safely fall back to
- * default [AppSettings] without crashing startup.
+ * Shared mutex-guarded, lazily loaded atomic JSON document store with corrupt-file fallback.
  */
-class LocalSettingsStore(
+internal class AtomicJsonStore<T>(
     private val textStore: AtomicTextStore,
-    private val json: Json = DEFAULT_PERSISTENCE_JSON,
-    private val fileName: String = "settings.json",
+    private val serializer: KSerializer<T>,
+    private val json: Json,
+    private val fileName: String,
+    private val defaultValue: () -> T,
+    private val normalize: (T) -> T = { it },
     private val onCorruptData: (Throwable) -> Unit = {},
-) : SettingsStore {
-
+) {
     private val mutex = Mutex()
-    private val state = MutableStateFlow(AppSettings())
+    private val state = MutableStateFlow(defaultValue())
     private var loaded = false
 
-    override val settings: Flow<AppSettings> = flow {
-        ensureLoaded()
+    val flow: Flow<T> = flow {
+        get()
         emitAll(state)
     }.distinctUntilChanged()
 
-    override suspend fun get(): AppSettings = ensureLoaded()
+    suspend fun get(): T = mutex.withLock {
+        ensureLoadedLocked()
+    }
 
-    override suspend fun update(transform: (AppSettings) -> AppSettings) {
+    suspend fun update(transform: (T) -> T) {
         mutex.withLock {
             val current = ensureLoadedLocked()
-            val updated = transform(current)
-            textStore.write(fileName, json.encodeToString(updated))
+            val updated = normalize(transform(current))
+            textStore.write(fileName, json.encodeToString(serializer, updated))
             state.value = updated
         }
     }
 
-    private suspend fun ensureLoaded(): AppSettings = mutex.withLock {
-        ensureLoadedLocked()
+    suspend fun updateIfChanged(transform: (T) -> T) {
+        mutex.withLock {
+            val current = ensureLoadedLocked()
+            val updated = normalize(transform(current))
+            if (updated != current) {
+                textStore.write(fileName, json.encodeToString(serializer, updated))
+                state.value = updated
+            }
+        }
     }
 
-    private suspend fun ensureLoadedLocked(): AppSettings {
+    private suspend fun ensureLoadedLocked(): T {
         if (loaded) return state.value
         val raw = textStore.read(fileName)
         val decoded = if (raw.isNullOrBlank()) {
-            AppSettings()
+            defaultValue()
         } else {
             try {
-                json.decodeFromString<AppSettings>(raw)
+                normalize(json.decodeFromString(serializer, raw))
             } catch (e: Throwable) {
                 onCorruptData(e)
-                AppSettings()
+                defaultValue()
             }
         }
         state.value = decoded
@@ -78,68 +88,66 @@ class LocalSettingsStore(
 }
 
 /**
+ * Atomic JSON-backed [SettingsStore]. Corrupt or missing files safely fall back to
+ * default [AppSettings] without crashing startup.
+ */
+class LocalSettingsStore(
+    textStore: AtomicTextStore,
+    json: Json = DEFAULT_PERSISTENCE_JSON,
+    fileName: String = "settings.json",
+    onCorruptData: (Throwable) -> Unit = {},
+) : SettingsStore {
+
+    private val store = AtomicJsonStore(
+        textStore = textStore,
+        serializer = AppSettings.serializer(),
+        json = json,
+        fileName = fileName,
+        defaultValue = { AppSettings() },
+        onCorruptData = onCorruptData,
+    )
+
+    override val settings: Flow<AppSettings> = store.flow
+
+    override suspend fun get(): AppSettings = store.get()
+
+    override suspend fun update(transform: (AppSettings) -> AppSettings) {
+        store.update(transform)
+    }
+}
+
+/**
  * Atomic JSON-backed [JobRepository] storing job index records sorted by most recently updated.
  * Platform [AtomicTextStore] implementations handle temp-file + atomic rename semantics.
  */
 class LocalJobRepository(
-    private val textStore: AtomicTextStore,
-    private val json: Json = DEFAULT_PERSISTENCE_JSON,
-    private val fileName: String = "jobs.json",
-    private val onCorruptData: (Throwable) -> Unit = {},
+    textStore: AtomicTextStore,
+    json: Json = DEFAULT_PERSISTENCE_JSON,
+    fileName: String = "jobs.json",
+    onCorruptData: (Throwable) -> Unit = {},
 ) : JobRepository {
 
-    private val mutex = Mutex()
-    private val state = MutableStateFlow<List<JobRecord>>(emptyList())
-    private var loaded = false
+    private val store = AtomicJsonStore(
+        textStore = textStore,
+        serializer = ListSerializer(JobRecord.serializer()),
+        json = json,
+        fileName = fileName,
+        defaultValue = { emptyList() },
+        normalize = ::sortJobs,
+        onCorruptData = onCorruptData,
+    )
 
-    override val jobs: Flow<List<JobRecord>> = flow {
-        ensureLoaded()
-        emitAll(state)
-    }.distinctUntilChanged()
+    override val jobs: Flow<List<JobRecord>> = store.flow
 
     override suspend fun getById(id: JobId): JobRecord? =
-        ensureLoaded().firstOrNull { it.id == id }
+        store.get().firstOrNull { it.id == id }
 
     override suspend fun upsert(record: JobRecord) {
-        mutex.withLock {
-            val current = ensureLoadedLocked()
-            val updated = sortJobs(current.filterNot { it.id == record.id } + record)
-            textStore.write(fileName, json.encodeToString(updated))
-            state.value = updated
-        }
+        store.update { current -> current.filterNot { it.id == record.id } + record }
     }
 
     override suspend fun delete(id: JobId) {
-        mutex.withLock {
-            val current = ensureLoadedLocked()
-            val updated = current.filterNot { it.id == id }
-            if (updated.size != current.size) {
-                textStore.write(fileName, json.encodeToString(updated))
-                state.value = updated
-            }
-        }
-    }
-
-    private suspend fun ensureLoaded(): List<JobRecord> = mutex.withLock {
-        ensureLoadedLocked()
-    }
-
-    private suspend fun ensureLoadedLocked(): List<JobRecord> {
-        if (loaded) return state.value
-        val raw = textStore.read(fileName)
-        val decoded = if (raw.isNullOrBlank()) {
-            emptyList()
-        } else {
-            try {
-                sortJobs(json.decodeFromString<List<JobRecord>>(raw))
-            } catch (e: Throwable) {
-                onCorruptData(e)
-                emptyList()
-            }
-        }
-        state.value = decoded
-        loaded = true
-        return decoded
+        store.updateIfChanged { current -> current.filterNot { it.id == id } }
     }
 
     private fun sortJobs(records: List<JobRecord>): List<JobRecord> =

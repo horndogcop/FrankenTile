@@ -1,0 +1,446 @@
+// SPDX-License-Identifier: Apache-2.0 OR Unlicense
+
+package net.hordeslop.frankentile.feature.editor
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
+import net.hordeslop.frankentile.core.model.AlchemistExtraForm
+import net.hordeslop.frankentile.core.model.AlchemistUpscaler
+import net.hordeslop.frankentile.core.model.AppSettings
+import net.hordeslop.frankentile.core.model.ColorMatchMode
+import net.hordeslop.frankentile.core.model.DryRunEstimate
+import net.hordeslop.frankentile.core.model.EdgePaddingMode
+import net.hordeslop.frankentile.core.model.FeatherCurve
+import net.hordeslop.frankentile.core.model.HordeModelInfo
+import net.hordeslop.frankentile.core.model.TileConfig
+import net.hordeslop.frankentile.core.model.UploadFormat
+import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.persistence.JobRecord
+import net.hordeslop.frankentile.ui.design.FtBanner
+import net.hordeslop.frankentile.ui.design.FtLabeledField
+import net.hordeslop.frankentile.ui.design.FtOptionRow
+import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtSectionHeader
+import net.hordeslop.frankentile.ui.design.FtSurfaceCard
+import net.hordeslop.frankentile.ui.design.FtSwitchRow
+import net.hordeslop.frankentile.ui.design.displayLabel
+import net.hordeslop.frankentile.ui.design.formatDecimal
+import net.hordeslop.frankentile.ui.design.formatScaleFactor
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+@Composable
+internal fun ModeConfigCard(
+    job: JobRecord,
+    availableModels: List<HordeModelInfo>,
+    isLoadingModels: Boolean,
+    dryRunEstimate: DryRunEstimate?,
+    onUpdateMode: (UpscaleModeConfig) -> Unit,
+    onEstimateCost: (UpscaleModeConfig.Img2Img) -> Unit,
+    onFetchModels: () -> Unit,
+) {
+    val isAlchemist = job.mode is UpscaleModeConfig.Alchemist
+
+    FtSurfaceCard {
+        FtSectionHeader(
+            title = "Upscale Mode",
+            subtitle = if (isAlchemist) {
+                "Alchemist (/interrogate/async) — direct upscaler models, up to 3072×3072 px."
+            } else {
+                "Img2Img (/generate/async) — prompt-guided detail, up to 2048×2048 input per tile."
+            },
+        )
+
+        FtOptionRow(
+            label = "Pipeline",
+            options = listOf("Alchemist", "Img2Img"),
+            selected = if (isAlchemist) "Alchemist" else "Img2Img",
+            optionLabel = { it },
+            onSelect = { choice ->
+                if (choice == "Alchemist" && !isAlchemist) {
+                    onUpdateMode(UpscaleModeConfig.Alchemist())
+                } else if (choice == "Img2Img" && isAlchemist) {
+                    onUpdateMode(UpscaleModeConfig.Img2Img())
+                }
+            },
+        )
+
+        when (val mode = job.mode) {
+            is UpscaleModeConfig.Alchemist -> {
+                var targetScaleDraft by remember(job.id) {
+                    mutableStateOf(
+                        mode.targetScaleFactor?.let { formatScaleFactor(it).removeSuffix("×") }.orEmpty(),
+                    )
+                }
+                val alchemistScaleOptions = remember {
+                    listOf<Double?>(null, 0.5, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0)
+                }
+
+                FtOptionRow(
+                    label = "Alchemist Upscaler",
+                    options = AlchemistUpscaler.entries,
+                    selected = mode.upscaler,
+                    optionLabel = { "${it.apiName} (${it.scaleFactor}×)" },
+                    onSelect = { onUpdateMode(mode.copy(upscaler = it)) },
+                )
+
+                val currentTarget = mode.targetScaleFactor
+                FtOptionRow(
+                    label = "Target Output Scale (optional)",
+                    options = alchemistScaleOptions,
+                    selected = alchemistScaleOptions.firstOrNull { opt ->
+                        if (opt == null) currentTarget == null
+                        else currentTarget != null && abs(opt - currentTarget) < 1e-4
+                    },
+                    optionLabel = { it?.let(::formatScaleFactor) ?: "Native (${mode.upscaler.scaleFactor}×)" },
+                    onSelect = { chosen ->
+                        targetScaleDraft = chosen?.let { formatScaleFactor(it).removeSuffix("×") }.orEmpty()
+                        onUpdateMode(mode.copy(targetScaleFactor = chosen))
+                    },
+                )
+
+                val alchScaleInvalid = targetScaleDraft.isNotBlank() &&
+                    (targetScaleDraft.toDoubleOrNull()?.let { !it.isFinite() || it !in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR } != false)
+                FtLabeledField(
+                    label = "Custom output scale (blank = native ${mode.upscaler.scaleFactor}×)",
+                    value = targetScaleDraft,
+                    onValueChange = { raw ->
+                        targetScaleDraft = raw
+                        val trimmed = raw.trim()
+                        if (trimmed.isEmpty()) {
+                            onUpdateMode(mode.copy(targetScaleFactor = null))
+                        } else {
+                            val parsed = trimmed.toDoubleOrNull()
+                            if (parsed != null && parsed.isFinite() && parsed in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR) {
+                                onUpdateMode(mode.copy(targetScaleFactor = parsed))
+                            }
+                        }
+                    },
+                    placeholder = "e.g. 1.5, 2.5, 3.0",
+                )
+                if (alchScaleInvalid) {
+                    Text(
+                        text = "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}, or leave blank for native scale.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                Text(
+                    text = "Optional Post-Processing Forms",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                for (form in AlchemistExtraForm.entries) {
+                    val enabled = form in mode.extraForms
+                    FtSwitchRow(
+                        label = form.apiName,
+                        checked = enabled,
+                        onCheckedChange = { checked ->
+                            val next = if (checked) {
+                                (mode.extraForms + form).distinct()
+                            } else {
+                                mode.extraForms - form
+                            }
+                            onUpdateMode(mode.copy(extraForms = next))
+                        },
+                    )
+                }
+            }
+
+            is UpscaleModeConfig.Img2Img -> {
+                var prompt by remember(job.id, mode.prompt) { mutableStateOf(mode.prompt) }
+                var negPrompt by remember(job.id, mode.negativePrompt) { mutableStateOf(mode.negativePrompt) }
+                var sharedSeed by remember(job.id, mode.sharedSeed) { mutableStateOf(mode.sharedSeed) }
+                var stepsText by remember(job.id, mode.steps) { mutableStateOf(mode.steps.toString()) }
+                var cfgText by remember(job.id, mode.cfgScale) { mutableStateOf(formatDecimal(mode.cfgScale.toDouble(), 1)) }
+
+                val selectedModelInfo = remember(availableModels, mode.model) {
+                    availableModels.firstOrNull { it.name == mode.model }
+                }
+
+                SearchableI2iModelDropdown(
+                    selectedModelName = mode.model,
+                    allModels = availableModels,
+                    isLoadingModels = isLoadingModels,
+                    onSelectModel = { picked ->
+                        val cleaned = picked.trim().ifEmpty { "stable_diffusion" }
+                        onUpdateMode(mode.copy(model = cleaned))
+                    },
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FtOutlinedButton(
+                        label = if (isLoadingModels) "Loading Models…" else "Refresh Models",
+                        onClick = onFetchModels,
+                        enabled = !isLoadingModels,
+                    )
+                    FtOutlinedButton(label = "Estimate Kudos", onClick = { onEstimateCost(mode) })
+                }
+
+                if (selectedModelInfo != null && (!selectedModelInfo.supportsImg2Img || selectedModelInfo.inpaintingOnly)) {
+                    FtBanner(
+                        message = "'${selectedModelInfo.name}' does not support maskless img2img on AI Horde. Select an i2i-compatible model.",
+                        isError = true,
+                    )
+                } else if (selectedModelInfo != null) {
+                    val reqSummary = HordeModelCompatibility.formatRequirementsSummary(selectedModelInfo.requirements)
+                    if (reqSummary != null) {
+                        Text(
+                            text = "Model restrictions: $reqSummary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    val issues = HordeModelCompatibility.checkCompatibilityIssues(mode, selectedModelInfo)
+                    if (issues.isNotEmpty()) {
+                        FtBanner(message = issues.joinToString(" "))
+                        FtOutlinedButton(
+                            label = "Apply Model Limits",
+                            onClick = {
+                                onUpdateMode(HordeModelCompatibility.clampToModelRequirements(mode, selectedModelInfo))
+                            },
+                        )
+                    }
+                }
+
+                FtLabeledField(
+                    label = "Prompt",
+                    value = prompt,
+                    onValueChange = {
+                        prompt = it
+                        onUpdateMode(mode.copy(prompt = it))
+                    },
+                    placeholder = "high detail, sharp focus, faithful texture",
+                    singleLine = false,
+                )
+                if (prompt.isBlank()) {
+                    Text(
+                        text = "Leaving prompt blank submits '###' so AI Horde workers preserve image details without prompt guidance.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FtLabeledField(
+                    label = "Negative prompt",
+                    value = negPrompt,
+                    onValueChange = {
+                        negPrompt = it
+                        onUpdateMode(mode.copy(negativePrompt = it))
+                    },
+                    placeholder = "blur, haze, low quality (appended after '###')",
+                    singleLine = false,
+                )
+
+                Text(
+                    text = "Denoising strength: ${formatDecimal(mode.denoisingStrength.toDouble(), 2)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = mode.denoisingStrength,
+                    onValueChange = { raw ->
+                        val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.05f, 0.95f)
+                        onUpdateMode(mode.copy(denoisingStrength = snapped))
+                    },
+                    valueRange = 0.05f..0.95f,
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FtLabeledField(
+                        label = "Steps",
+                        value = stepsText,
+                        onValueChange = {
+                            stepsText = it
+                            val parsed = it.toIntOrNull()
+                            if (parsed != null && parsed in 1..150) {
+                                onUpdateMode(mode.copy(steps = parsed))
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    FtLabeledField(
+                        label = "CFG Scale",
+                        value = cfgText,
+                        onValueChange = {
+                            cfgText = it
+                            val parsed = it.toFloatOrNull()
+                            if (parsed != null && parsed in 1f..30f) {
+                                onUpdateMode(mode.copy(cfgScale = parsed))
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                var scaleDraft by remember(job.id) {
+                    mutableStateOf(formatScaleFactor(mode.inlineUpscaleFactor).removeSuffix("×"))
+                }
+                val scaleOptions = remember { listOf(0.5, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0) }
+                val scaleInvalid = scaleDraft.trim().toDoubleOrNull()
+                    ?.let { !it.isFinite() || it !in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR } != false
+
+                FtOptionRow(
+                    label = "Output Scale Factor",
+                    options = scaleOptions,
+                    selected = scaleOptions.firstOrNull { abs(it - mode.inlineUpscaleFactor) < 1e-4 } ?: -1.0,
+                    optionLabel = ::formatScaleFactor,
+                    onSelect = { chosen ->
+                        scaleDraft = formatScaleFactor(chosen).removeSuffix("×")
+                        onUpdateMode(mode.copy(inlineUpscaleFactor = chosen))
+                    },
+                )
+                FtLabeledField(
+                    label = "Custom scale (${AppSettings.MIN_SCALE_FACTOR}–${AppSettings.MAX_SCALE_FACTOR})",
+                    value = scaleDraft,
+                    onValueChange = { raw ->
+                        scaleDraft = raw
+                        val parsed = raw.trim().toDoubleOrNull()
+                        if (parsed != null && parsed.isFinite() && parsed in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR) {
+                            onUpdateMode(mode.copy(inlineUpscaleFactor = parsed))
+                        }
+                    },
+                    placeholder = "e.g. 1.5, 2.25, 3.0",
+                )
+                Text(
+                    text = if (scaleInvalid) {
+                        "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}."
+                    } else {
+                        "Output ${job.plan.outputWidth}×${job.plan.outputHeight} px · sent directly to AI Horde i2i (rounded to multiples of 64, cropped locally without resizing)."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (scaleInvalid) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                FtSwitchRow(
+                    label = "Use shared seed across tiles",
+                    checked = mode.useSharedSeed,
+                    onCheckedChange = { onUpdateMode(mode.copy(useSharedSeed = it)) },
+                )
+                if (mode.useSharedSeed) {
+                    FtLabeledField(
+                        label = "Shared seed (blank = random)",
+                        value = sharedSeed,
+                        onValueChange = {
+                            sharedSeed = it
+                            onUpdateMode(mode.copy(sharedSeed = it.trim()))
+                        },
+                    )
+                }
+
+                if (dryRunEstimate != null) {
+                    FtBanner(
+                        message = "Dry-run estimate: ${formatDecimal(dryRunEstimate.kudos, 2)} kudos per tile" +
+                            (dryRunEstimate.resolvedModel?.let { " · model $it" } ?: "") +
+                            if (dryRunEstimate.resolvedWidth != null && dryRunEstimate.resolvedHeight != null) {
+                                " · ${dryRunEstimate.resolvedWidth}×${dryRunEstimate.resolvedHeight} px"
+                            } else "",
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun TilingConfigCard(
+    job: JobRecord,
+    onUpdateTileConfig: (TileConfig) -> Unit,
+) {
+    val cfg = job.plan.config
+    val sampleTile = job.plan.tiles.firstOrNull()
+    val actualTileLabel = if (sampleTile != null) {
+        " · ${sampleTile.srcWidth}×${sampleTile.srcHeight} px"
+    } else {
+        ""
+    }
+
+    FtSurfaceCard {
+        FtSectionHeader(
+            title = "Tiling & Stitching",
+            subtitle = "${job.plan.cols} × ${job.plan.rows} = ${job.plan.totalTiles} tile(s)$actualTileLabel · overlap ${cfg.overlap} px",
+        )
+
+        FtOptionRow(
+            label = "Max Tile Size (px)",
+            options = listOf(256, 512, 768, 1024),
+            selected = cfg.tileSize,
+            optionLabel = { "$it" },
+            onSelect = { size ->
+                val safeOverlap = min(cfg.overlap, (size / 2) - 1).coerceAtLeast(0)
+                onUpdateTileConfig(cfg.copy(tileSize = size, overlap = safeOverlap, featherWidthPx = safeOverlap))
+            },
+        )
+
+        val overlapOptions = listOf(0, 32, 64, 96, 128).filter { it < cfg.tileSize / 2 }
+        FtOptionRow(
+            label = "Overlap (px)",
+            options = overlapOptions,
+            selected = overlapOptions.firstOrNull { it == cfg.overlap } ?: overlapOptions.last(),
+            optionLabel = { "$it" },
+            onSelect = { overlap ->
+                onUpdateTileConfig(cfg.copy(overlap = overlap, featherWidthPx = overlap))
+            },
+        )
+
+        FtOptionRow(
+            label = "Edge Padding",
+            options = EdgePaddingMode.entries,
+            selected = cfg.edgePaddingMode,
+            optionLabel = EdgePaddingMode::displayLabel,
+            onSelect = { onUpdateTileConfig(cfg.copy(edgePaddingMode = it)) },
+        )
+
+        FtOptionRow(
+            label = "Feather Curve",
+            options = FeatherCurve.entries,
+            selected = cfg.featherCurve,
+            optionLabel = FeatherCurve::displayLabel,
+            onSelect = { onUpdateTileConfig(cfg.copy(featherCurve = it)) },
+        )
+
+        FtOptionRow(
+            label = "Color Matching (source-anchored)",
+            options = ColorMatchMode.entries,
+            selected = cfg.colorMatchMode,
+            optionLabel = ColorMatchMode::displayLabel,
+            onSelect = { onUpdateTileConfig(cfg.copy(colorMatchMode = it)) },
+        )
+
+        FtOptionRow(
+            label = "Upload Format",
+            options = UploadFormat.entries,
+            selected = cfg.uploadFormat,
+            optionLabel = { it.name },
+            onSelect = { onUpdateTileConfig(cfg.copy(uploadFormat = it)) },
+        )
+
+        FtSwitchRow(
+            label = "Strip RGB where alpha == 0",
+            description = "Prevents lossy WebP color bleed around transparent edges on upload.",
+            checked = cfg.stripTransparentRgb,
+            onCheckedChange = { onUpdateTileConfig(cfg.copy(stripTransparentRgb = it)) },
+        )
+    }
+}

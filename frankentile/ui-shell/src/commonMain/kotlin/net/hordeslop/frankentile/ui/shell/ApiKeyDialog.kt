@@ -3,14 +3,10 @@
 package net.hordeslop.frankentile.ui.shell
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -19,7 +15,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,11 +27,11 @@ import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.UserQuota
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
-import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
-import net.hordeslop.frankentile.ui.design.formatDecimal
+import net.hordeslop.frankentile.ui.design.dismissKeyboardOnTap
 
 @Composable
 fun ApiKeyDialog(
@@ -52,9 +47,6 @@ fun ApiKeyDialog(
 ) {
     var keyDraft by remember(initialKey) { mutableStateOf(initialKey) }
 
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-
     Dialog(onDismissRequest = onDismiss) {
         Surface(
             modifier = Modifier.fillMaxWidth().widthIn(max = 520.dp),
@@ -65,12 +57,7 @@ fun ApiKeyDialog(
             Column(
                 modifier = Modifier
                     .padding(18.dp)
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = {
-                            focusManager.clearFocus()
-                            keyboardController?.hide()
-                        })
-                    },
+                    .dismissKeyboardOnTap(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 FtSectionHeader(
@@ -98,30 +85,7 @@ fun ApiKeyDialog(
                 }
 
                 verifiedQuota?.let { quota ->
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            FtKeyValueRow(
-                                label = "User Name",
-                                value = quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0",
-                            )
-                            FtKeyValueRow(
-                                label = "Kudos Balance",
-                                value = formatDecimal(quota.kudos, 1),
-                            )
-                            FtKeyValueRow(
-                                label = "Concurrency",
-                                value = quota.concurrency.toString(),
-                            )
-                        }
-                    }
+                    FtQuotaSummaryCard(quota = quota)
                 }
 
                 Row(

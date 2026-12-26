@@ -12,6 +12,7 @@ import kotlinx.serialization.json.intOrNull
 import net.hordeslop.frankentile.core.model.HordeModelInfo
 import net.hordeslop.frankentile.core.model.HordeModelRequirements
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.formatCleanDecimal
 import kotlin.math.roundToInt
 
 /**
@@ -215,8 +216,5 @@ object HordeModelCompatibility {
         return arr.mapNotNull { (it as? JsonPrimitive)?.contentOrNull?.takeIf { s -> s.isNotBlank() } }
     }
 
-    private fun formatCleanFloat(value: Float): String {
-        val rounded = (value * 10f).roundToInt() / 10f
-        return if (rounded % 1f == 0f) rounded.toInt().toString() else rounded.toString()
-    }
+    private fun formatCleanFloat(value: Float): String = formatCleanDecimal(value.toDouble(), maxDecimals = 1)
 }

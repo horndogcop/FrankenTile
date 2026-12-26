@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import net.hordeslop.frankentile.core.model.FrankenTileError
 import net.hordeslop.frankentile.core.model.RateLimitState
+import net.hordeslop.frankentile.core.model.stripDataUrlPrefix
 import kotlin.math.max
 
 /** Exception wrapper carrying a typed [FrankenTileError] inside standard Kotlin [Result]. */
@@ -23,16 +24,7 @@ class HordeCallException(
  * Strips any accidental `data:image/...;base64,` prefix and whitespace so uploads strictly
  * conform to AI Horde's raw-base64 contract verified in Haidra-Org/ai-horde.
  */
-internal fun normalizeRawBase64(input: String): String {
-    val trimmed = input.trim()
-    val marker = ";base64,"
-    return if (trimmed.startsWith("data:", ignoreCase = true) && trimmed.contains(marker, ignoreCase = true)) {
-        val idx = trimmed.indexOf(marker, ignoreCase = true)
-        trimmed.substring(idx + marker.length).trim()
-    } else {
-        trimmed
-    }
-}
+internal fun normalizeRawBase64(input: String): String = stripDataUrlPrefix(input)
 
 internal data class ParsedUrlHost(
     val scheme: String,

@@ -2,21 +2,30 @@
 
 package net.hordeslop.frankentile.ui.design
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import net.hordeslop.frankentile.core.model.ColorMatchMode
+import net.hordeslop.frankentile.core.model.EdgePaddingMode
+import net.hordeslop.frankentile.core.model.ExportFormat
+import net.hordeslop.frankentile.core.model.FeatherCurve
 import net.hordeslop.frankentile.core.model.FrankenTileError
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
+import net.hordeslop.frankentile.core.model.ThemeMode
+import net.hordeslop.frankentile.core.model.UserQuota
 import net.hordeslop.frankentile.core.model.toReadableMessage
-import kotlin.math.abs
-import kotlin.math.roundToLong
+import net.hordeslop.frankentile.core.model.formatDecimal as coreFormatDecimal
 
 @Composable
 fun FtSwitchRow(
@@ -74,6 +83,42 @@ fun FtKeyValueRow(
     }
 }
 
+/** Shared summary block displaying validated AI Horde username, kudos balance, and concurrency. */
+@Composable
+fun FtQuotaSummaryCard(
+    quota: UserQuota,
+    modifier: Modifier = Modifier,
+    includeActiveGenerations: Boolean = false,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FtKeyValueRow("User Name", quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0")
+            FtKeyValueRow("Kudos Balance", formatDecimal(quota.kudos, 1))
+            FtKeyValueRow("Concurrency", quota.concurrency.toString())
+            if (includeActiveGenerations) {
+                FtKeyValueRow("Active Image Tasks", quota.activeGenerations.image.size.toString())
+                FtKeyValueRow("Active Alchemy Tasks", quota.activeGenerations.alchemy.size.toString())
+                val allIds = quota.activeGenerations.image + quota.activeGenerations.alchemy
+                if (allIds.isNotEmpty()) {
+                    Text(
+                        text = "IDs: ${allIds.joinToString(", ")}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
 fun formatBytes(bytes: Long): String {
     val safe = bytes.coerceAtLeast(0L)
     return when {
@@ -84,18 +129,7 @@ fun formatBytes(bytes: Long): String {
     }
 }
 
-fun formatDecimal(value: Double, decimals: Int = 2): String {
-    val clampedDecimals = decimals.coerceIn(0, 4)
-    if (clampedDecimals == 0) return value.roundToLong().toString()
-    var factor = 1L
-    repeat(clampedDecimals) { factor *= 10L }
-    val scaled = (value * factor).roundToLong()
-    val sign = if (scaled < 0L) "-" else ""
-    val absScaled = abs(scaled)
-    val whole = absScaled / factor
-    val frac = (absScaled % factor).toString().padStart(clampedDecimals, '0')
-    return "$sign$whole.$frac"
-}
+fun formatDecimal(value: Double, decimals: Int = 2): String = coreFormatDecimal(value, decimals)
 
 fun formatFrankenTileError(error: FrankenTileError): String = error.toReadableMessage()
 
@@ -109,4 +143,35 @@ fun NavigationLayoutMode.displayLabel(): String = when (this) {
     NavigationLayoutMode.TOP_TABS -> "Top Tabs"
     NavigationLayoutMode.BOTTOM_BAR -> "Bottom Bar"
     NavigationLayoutMode.MENU_DRIVEN -> "Menu-Driven"
+}
+
+fun ThemeMode.displayLabel(): String = when (this) {
+    ThemeMode.SYSTEM -> "System"
+    ThemeMode.DARK -> "Dark"
+    ThemeMode.LIGHT -> "Light"
+}
+
+fun ExportFormat.displayLabel(): String = when (this) {
+    ExportFormat.MATCH_SOURCE -> "Match Source"
+    ExportFormat.WEBP -> "WebP"
+    ExportFormat.PNG -> "PNG"
+    ExportFormat.JPEG -> "JPEG"
+}
+
+fun EdgePaddingMode.displayLabel(): String = when (this) {
+    EdgePaddingMode.MIRROR_REFLECT -> "Mirror Reflect"
+    EdgePaddingMode.CLAMP_EDGE -> "Clamp Edge"
+    EdgePaddingMode.ZERO_TRANSPARENT -> "Zero Transparent"
+}
+
+fun FeatherCurve.displayLabel(): String = when (this) {
+    FeatherCurve.COSINE -> "Cosine"
+    FeatherCurve.SMOOTHSTEP -> "Smoothstep"
+    FeatherCurve.LINEAR -> "Linear"
+}
+
+fun ColorMatchMode.displayLabel(): String = when (this) {
+    ColorMatchMode.NONE -> "None"
+    ColorMatchMode.LINEAR_GAIN_OFFSET -> "Linear Gain/Offset"
+    ColorMatchMode.OVERLAP_MEAN_SHIFT -> "Overlap Mean Shift"
 }

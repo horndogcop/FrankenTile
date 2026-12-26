@@ -372,6 +372,7 @@ data class AppSettings(
     companion object {
         const val DEFAULT_HORDE_BASE_URL = "https://aihorde.net/api/v2"
         const val DEFAULT_MODEL_REFERENCE_URL = "https://models.aihorde.net"
+        const val DEFAULT_CLIENT_AGENT = "FrankenTile:0.1.0:https://github.com/horndogcop/frankentile"
         const val ANONYMOUS_API_KEY = "0000000000"
         const val MAX_I2I_INPUT_DIMENSION = 2048
         const val MAX_I2I_OUTPUT_DIMENSION = 4096

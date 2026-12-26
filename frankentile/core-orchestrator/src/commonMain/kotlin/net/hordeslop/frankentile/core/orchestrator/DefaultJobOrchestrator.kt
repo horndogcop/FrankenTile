@@ -872,11 +872,7 @@ class DefaultJobOrchestrator(
         ) {
             hordeClient.downloadBytes(trimmed)
         } else {
-            val cleaned = if (trimmed.startsWith("data:", ignoreCase = true) && trimmed.contains(";base64,", ignoreCase = true)) {
-                trimmed.substringAfter(";base64,")
-            } else {
-                trimmed
-            }
+            val cleaned = FrankenTileBase64.stripDataUrlPrefix(trimmed)
             runCatching { FrankenTileBase64.decode(cleaned) }
         }
     }

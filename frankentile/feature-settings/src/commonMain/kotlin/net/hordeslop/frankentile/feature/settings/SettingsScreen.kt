@@ -2,7 +2,6 @@
 
 package net.hordeslop.frankentile.feature.settings
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,11 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,12 +33,12 @@ import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatBytes
-import net.hordeslop.frankentile.ui.design.formatDecimal
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
@@ -140,21 +137,7 @@ fun SettingsScreen(
                 )
             }
             state.verifiedQuota?.let { quota ->
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        FtKeyValueRow("User Name", quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0")
-                        FtKeyValueRow("Kudos Balance", formatDecimal(quota.kudos, 1))
-                        FtKeyValueRow("Concurrency", quota.concurrency.toString())
-                    }
-                }
+                FtQuotaSummaryCard(quota = quota)
             }
         }
 
@@ -260,7 +243,7 @@ fun SettingsScreen(
                 label = "Theme",
                 options = ThemeMode.entries,
                 selected = s.themeMode,
-                optionLabel = { it.name.lowercase().replaceFirstChar(Char::uppercase) },
+                optionLabel = ThemeMode::displayLabel,
                 onSelect = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
             )
             FtSwitchRow(
@@ -281,7 +264,7 @@ fun SettingsScreen(
                 label = "Default Export Format",
                 options = ExportFormat.entries,
                 selected = s.defaultExportConfig.format,
-                optionLabel = { it.name.replace('_', ' ').lowercase() },
+                optionLabel = ExportFormat::displayLabel,
                 onSelect = { fmt ->
                     onUpdateSettings { it.copy(defaultExportConfig = it.defaultExportConfig.copy(format = fmt)) }
                 },
@@ -319,7 +302,7 @@ fun SettingsScreen(
                 subtitle = "100% client-side tiled image upscaler for AI Horde.",
             )
             FtKeyValueRow("License", "Apache-2.0 OR Unlicense")
-            FtKeyValueRow("Client-Agent", "FrankenTile:0.1.0:https://github.com/horndogcop/frankentile")
+            FtKeyValueRow("Client-Agent", AppSettings.DEFAULT_CLIENT_AGENT)
             FtKeyValueRow("Source", "github.com/horndogcop/frankentile")
             Text(
                 text = "No telemetry, no analytics, no accounts, and no backend proxy servers.",

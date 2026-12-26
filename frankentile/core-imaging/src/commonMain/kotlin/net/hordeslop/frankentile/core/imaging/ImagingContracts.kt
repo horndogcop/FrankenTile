@@ -12,7 +12,7 @@ import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 
 /**
- * Pure-Kotlin imaging contracts scheduled for full implementation in Stage 2.
+ * Pure-Kotlin imaging contracts implemented in :core-imaging across all targets.
  * EXIF orientation normalization is intentionally handled solely in :core-platform.
  */
 interface TilePlanner {

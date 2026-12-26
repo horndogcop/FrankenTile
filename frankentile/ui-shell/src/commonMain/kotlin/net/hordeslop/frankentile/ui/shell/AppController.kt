@@ -1,0 +1,557 @@
+// SPDX-License-Identifier: Apache-2.0 OR Unlicense
+
+package net.hordeslop.frankentile.ui.shell
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import net.hordeslop.frankentile.core.horde.HordeCallException
+import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
+import net.hordeslop.frankentile.core.model.AppSettings
+import net.hordeslop.frankentile.core.model.DryRunEstimate
+import net.hordeslop.frankentile.core.model.HordeModelInfo
+import net.hordeslop.frankentile.core.model.JobId
+import net.hordeslop.frankentile.core.model.JobStatus
+import net.hordeslop.frankentile.core.model.TileConfig
+import net.hordeslop.frankentile.core.model.TileId
+import net.hordeslop.frankentile.core.model.TileOverride
+import net.hordeslop.frankentile.core.model.TileStatus
+import net.hordeslop.frankentile.core.model.UploadFormat
+import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.orchestrator.DefaultJobOrchestrator
+import net.hordeslop.frankentile.core.persistence.JobRecord
+import net.hordeslop.frankentile.core.persistence.TileCheckpoint
+import net.hordeslop.frankentile.core.platform.RawPixelImage
+import net.hordeslop.frankentile.ui.design.formatBytes
+import net.hordeslop.frankentile.ui.design.formatDecimal
+import net.hordeslop.frankentile.ui.design.formatFrankenTileError
+
+/**
+ * State holder coordinating Editor, History, and Settings actions outside the composable body.
+ */
+internal class AppController(
+    private val container: AppContainer,
+    private val scope: CoroutineScope,
+) {
+    var destination by mutableStateOf(FrankenTileDestination.EDITOR)
+    var activeJobId by mutableStateOf<JobId?>(null)
+    var outputReloadTick by mutableIntStateOf(0)
+    var loadedSourceJobId by mutableStateOf<JobId?>(null)
+
+    var sourcePreview by mutableStateOf<RawPixelImage?>(null)
+    var outputPreview by mutableStateOf<RawPixelImage?>(null)
+    var availableModels by mutableStateOf<List<HordeModelInfo>>(emptyList())
+    var isLoadingModels by mutableStateOf(false)
+    var dryRunEstimate by mutableStateOf<DryRunEstimate?>(null)
+
+    var editorBusy by mutableStateOf(false)
+    var editorStatus by mutableStateOf<String?>(null)
+    var editorError by mutableStateOf<String?>(null)
+
+    var historyQuota by mutableStateOf<UserQuota?>(null)
+    var historyRefreshing by mutableStateOf(false)
+    var historyStatus by mutableStateOf<String?>(null)
+    var historyError by mutableStateOf<String?>(null)
+
+    var storedApiKey by mutableStateOf("")
+    var hasStoredApiKey by mutableStateOf(false)
+    var settingsQuota by mutableStateOf<UserQuota?>(null)
+    var cacheBytes by mutableLongStateOf(0L)
+    var settingsVerifying by mutableStateOf(false)
+    var apiKeyStatus by mutableStateOf<String?>(null)
+    var apiKeyError by mutableStateOf<String?>(null)
+    var showApiKeyDialog by mutableStateOf(false)
+    var settingsStatus by mutableStateOf<String?>(null)
+    var settingsError by mutableStateOf<String?>(null)
+
+    private var nextSeq = 1L
+
+    private fun readableError(t: Throwable): String {
+        val hordeErr = (t as? HordeCallException)?.error
+        return if (hordeErr != null) formatFrankenTileError(hordeErr) else (t.message ?: "Unexpected error.")
+    }
+
+    private fun launchJobAction(
+        statusLabel: String,
+        action: suspend () -> Unit,
+    ) {
+        scope.launch {
+            editorError = null
+            editorStatus = statusLabel
+            try {
+                action()
+                outputReloadTick++
+            } catch (t: Throwable) {
+                editorError = readableError(t)
+            } finally {
+                editorStatus = null
+                refreshCacheBytes()
+            }
+        }
+    }
+
+    suspend fun initialize() {
+        val loadedKey = container.secureKeyStore.readApiKey().orEmpty()
+        storedApiKey = loadedKey
+        hasStoredApiKey = loadedKey.isNotBlank()
+        cacheBytes = container.artifactCache.totalBytes()
+        if (loadedKey.isNotBlank()) {
+            validateAndSaveApiKey(loadedKey, saveIfValid = false)
+        }
+    }
+
+    suspend fun refreshCacheBytes() {
+        cacheBytes = try {
+            container.artifactCache.totalBytes()
+        } catch (_: Throwable) {
+            0L
+        }
+    }
+
+    private suspend fun effectiveApiKey(overrideDraft: String? = null): String {
+        val candidate = overrideDraft?.trim()?.takeIf { it.isNotEmpty() }
+            ?: container.secureKeyStore.readApiKey()?.trim()?.takeIf { it.isNotEmpty() }
+        return candidate ?: AppSettings.ANONYMOUS_API_KEY
+    }
+
+    suspend fun validateAndSaveApiKey(rawKey: String, saveIfValid: Boolean = true) {
+        if (settingsVerifying) return
+        settingsVerifying = true
+        settingsError = null
+        settingsStatus = null
+        apiKeyError = null
+        apiKeyStatus = null
+        val trimmed = rawKey.trim()
+        val lookupKey = trimmed.ifEmpty { AppSettings.ANONYMOUS_API_KEY }
+        container.hordeClient.findUser(apiKey = lookupKey)
+            .onSuccess { quota ->
+                settingsQuota = quota
+                historyQuota = quota
+                if (saveIfValid) {
+                    if (trimmed.isEmpty()) {
+                        container.secureKeyStore.clearApiKey()
+                        storedApiKey = ""
+                        hasStoredApiKey = false
+                    } else {
+                        container.secureKeyStore.writeApiKey(trimmed)
+                        storedApiKey = trimmed
+                        hasStoredApiKey = true
+                    }
+                }
+                val name = quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0"
+                val summary = "Validated $name (${formatDecimal(quota.kudos, 1)} kudos)."
+                apiKeyStatus = summary
+                settingsStatus = summary
+            }
+            .onFailure { err ->
+                settingsQuota = null
+                val msg = readableError(err)
+                apiKeyError = msg
+                settingsError = msg
+            }
+        settingsVerifying = false
+    }
+
+    suspend fun loadImageModels(forceRefresh: Boolean) {
+        if (isLoadingModels) return
+        isLoadingModels = true
+        editorError = null
+        editorStatus = "Fetching i2i models from AI Horde & models.aihorde.net…"
+        try {
+            container.hordeClient.fetchImageModels(forceRefresh = forceRefresh)
+                .onSuccess { models ->
+                    availableModels = models
+                    val i2iCount = HordeModelCompatibility.filterImg2ImgSupported(models).size
+                    val hiddenCount = models.size - i2iCount
+                    editorStatus = if (hiddenCount > 0) {
+                        "Loaded $i2iCount i2i-compatible model(s) ($hiddenCount non-i2i hidden)."
+                    } else {
+                        "Loaded $i2iCount i2i-compatible model(s)."
+                    }
+                }
+                .onFailure { err ->
+                    editorError = readableError(err)
+                    editorStatus = null
+                }
+        } finally {
+            isLoadingModels = false
+        }
+    }
+
+    suspend fun createJobFromImageBytes(
+        bytes: ByteArray,
+        title: String,
+        settings: AppSettings,
+        predecoded: RawPixelImage? = null,
+    ) {
+        editorBusy = true
+        editorError = null
+        editorStatus = "Decoding image…"
+        dryRunEstimate = null
+        try {
+            val decoded = predecoded ?: container.imageCodec.decodeRgba(bytes)
+            val now = container.clock.nowEpochMillis()
+            val id = JobId("job-$now-${nextSeq++}")
+            val sourceKey = "job/${id.value}/source.bin"
+            container.artifactCache.putBlob(sourceKey, bytes)
+
+            val mode = UpscaleModeConfig.Alchemist()
+            val tileConfig = settings.defaultTileConfig.copy(scaleFactor = mode.scaleFactor)
+            val plan = container.tilePlanner.plan(
+                sourceWidth = decoded.width,
+                sourceHeight = decoded.height,
+                config = tileConfig,
+                mode = mode,
+            )
+            val checkpoints = plan.tiles.associate { rect ->
+                rect.id.value to TileCheckpoint(tileId = rect.id)
+            }
+            val record = JobRecord(
+                id = id,
+                title = title,
+                status = JobStatus.IDLE,
+                mode = mode,
+                plan = plan,
+                sourceBlobKey = sourceKey,
+                createdAtEpochMs = now,
+                updatedAtEpochMs = now,
+                tiles = checkpoints,
+            )
+            container.jobRepository.upsert(record)
+            sourcePreview = decoded
+            outputPreview = null
+            loadedSourceJobId = id
+            activeJobId = id
+            destination = FrankenTileDestination.EDITOR
+            editorStatus = "Loaded $title (${decoded.width}×${decoded.height}, ${plan.totalTiles} tile(s))."
+            refreshCacheBytes()
+        } catch (t: Throwable) {
+            editorError = "Failed to open image: ${t.message ?: "Unknown error"}"
+            editorStatus = null
+        } finally {
+            editorBusy = false
+        }
+    }
+
+    fun loadSyntheticSample(settings: AppSettings) {
+        scope.launch {
+            editorBusy = true
+            editorError = null
+            editorStatus = "Generating 640×480 synthetic test sample…"
+            try {
+                val sample = container.syntheticSampleGenerator.generate(width = 640, height = 480)
+                val pngBytes = container.imageCodec.encode(sample, UploadFormat.PNG, 100)
+                createJobFromImageBytes(
+                    bytes = pngBytes,
+                    title = "synthetic-sample-640x480.png",
+                    settings = settings,
+                    predecoded = sample,
+                )
+            } catch (t: Throwable) {
+                editorError = "Failed to generate synthetic sample: ${t.message}"
+                editorStatus = null
+                editorBusy = false
+            }
+        }
+    }
+
+    fun updateJobConfig(current: JobRecord, mode: UpscaleModeConfig, tileConfig: TileConfig) {
+        scope.launch {
+            editorError = null
+            try {
+                val latest = container.jobRepository.getById(current.id) ?: current
+                if (latest.status == JobStatus.RUNNING) {
+                    editorError = "Pause or cancel the active job before changing upscale or tile settings."
+                    return@launch
+                }
+                val safeConfig = tileConfig.copy(scaleFactor = mode.scaleFactor)
+                val plan = container.tilePlanner.plan(
+                    sourceWidth = latest.plan.sourceWidth,
+                    sourceHeight = latest.plan.sourceHeight,
+                    config = safeConfig,
+                    mode = mode,
+                )
+                val invalidated = mode != latest.mode ||
+                    safeConfig.tileSize != latest.plan.config.tileSize ||
+                    safeConfig.overlap != latest.plan.config.overlap ||
+                    safeConfig.scaleFactor != latest.plan.config.scaleFactor ||
+                    safeConfig.edgePaddingMode != latest.plan.config.edgePaddingMode ||
+                    safeConfig.stripTransparentRgb != latest.plan.config.stripTransparentRgb
+                val nextTiles = if (invalidated) {
+                    latest.tiles.values.forEach { cp ->
+                        cp.resultBlobKey?.let { key -> container.artifactCache.deleteBlob(key) }
+                    }
+                    container.artifactCache.deleteBlob(DefaultJobOrchestrator.jobOutputBlobKey(latest.id))
+                    outputPreview = null
+                    plan.tiles.associate { rect ->
+                        rect.id.value to TileCheckpoint(tileId = rect.id)
+                    }
+                } else {
+                    plan.tiles.associate { rect ->
+                        rect.id.value to (latest.tiles[rect.id.value] ?: TileCheckpoint(tileId = rect.id))
+                    }
+                }
+                val updated = latest.copy(
+                    status = if (invalidated) JobStatus.IDLE else latest.status,
+                    mode = mode,
+                    plan = plan,
+                    tiles = nextTiles,
+                    updatedAtEpochMs = container.clock.nowEpochMillis(),
+                )
+                container.jobRepository.upsert(updated)
+                dryRunEstimate = null
+                if (invalidated) {
+                    refreshCacheBytes()
+                }
+            } catch (t: Throwable) {
+                editorError = "Invalid tile configuration: ${t.message}"
+            }
+        }
+    }
+
+    fun startUpscale(jobId: JobId) =
+        launchJobAction("Starting upscale…") { container.jobOrchestrator.startJob(jobId) }
+
+    fun resumeUpscale(jobId: JobId) =
+        launchJobAction("Resuming job…") { container.jobOrchestrator.resumeJob(jobId) }
+
+    fun testTile(jobId: JobId, tileId: TileId, override: TileOverride?) =
+        launchJobAction("Testing tile ${tileId.value}…") {
+            container.jobOrchestrator.testSingleTile(jobId, tileId, override)
+        }
+
+    fun retryTile(jobId: JobId, tileId: TileId, override: TileOverride?) =
+        launchJobAction("Retrying tile ${tileId.value}…") {
+            container.jobOrchestrator.retryTile(jobId, tileId, override)
+        }
+
+    fun pauseJob(jobId: JobId) {
+        scope.launch {
+            container.jobOrchestrator.pauseJob(jobId)
+            editorStatus = "Job paused. In-flight AI Horde tasks were kept alive."
+        }
+    }
+
+    fun cancelJob(jobId: JobId) {
+        scope.launch {
+            container.jobOrchestrator.cancelJob(jobId)
+            editorStatus = "Job cancelled. Any partial results returned by AI Horde were saved."
+            refreshCacheBytes()
+        }
+    }
+
+    fun reStitchOffline(current: JobRecord) {
+        scope.launch {
+            editorBusy = true
+            editorError = null
+            editorStatus = "Re-stitching cached tiles offline…"
+            try {
+                container.jobOrchestrator.reStitchOffline(current.id, current.plan.config)
+                outputReloadTick++
+                editorStatus = "Offline re-stitch complete."
+                refreshCacheBytes()
+            } catch (t: Throwable) {
+                editorError = "Re-stitch failed: ${t.message}"
+                editorStatus = null
+            } finally {
+                editorBusy = false
+            }
+        }
+    }
+
+    fun estimateCost(activeJob: JobRecord?, i2iMode: UpscaleModeConfig.Img2Img, tileConfig: TileConfig) {
+        scope.launch {
+            editorError = null
+            editorStatus = "Estimating kudos via dry_run…"
+            val sampleTile = activeJob?.plan?.tiles?.firstOrNull()
+            val result = container.hordeClient.estimateI2iCost(
+                apiKey = effectiveApiKey(),
+                width = sampleTile?.effectiveRequestWidth ?: tileConfig.tileSize,
+                height = sampleTile?.effectiveRequestHeight ?: tileConfig.tileSize,
+                mode = i2iMode,
+            )
+            result.onSuccess {
+                dryRunEstimate = it
+                editorStatus = null
+            }.onFailure { err ->
+                editorError = readableError(err)
+                editorStatus = null
+            }
+        }
+    }
+
+    fun exportOutput(current: JobRecord, preview: RawPixelImage, settings: AppSettings) {
+        scope.launch {
+            editorBusy = true
+            editorError = null
+            try {
+                val exportCfg = settings.defaultExportConfig
+                val sourceFmt = current.plan.config.uploadFormat
+                val encoded = container.imageCodec.encodeExport(preview, exportCfg, sourceFmt)
+                val base = current.title.substringBeforeLast('.').ifBlank { "frankentile" }
+                container.fileBridge.saveImage(
+                    encoded.bytes,
+                    "$base-upscaled.${encoded.extension}",
+                    encoded.mimeType,
+                )
+                    .onSuccess { savedAt ->
+                        editorStatus = "Exported to $savedAt"
+                    }
+                    .onFailure { err ->
+                        editorError = "Export failed: ${err.message}"
+                    }
+            } catch (t: Throwable) {
+                editorError = "Export failed: ${t.message}"
+            } finally {
+                editorBusy = false
+            }
+        }
+    }
+
+    fun refreshAccount() {
+        scope.launch {
+            historyRefreshing = true
+            historyError = null
+            historyStatus = null
+            container.hordeClient.findUser(
+                apiKey = effectiveApiKey(),
+                fieldsOnly = "username,kudos,concurrency,active_generations",
+            ).onSuccess { quota ->
+                historyQuota = quota
+                settingsQuota = quota
+                historyStatus = "Account status refreshed."
+            }.onFailure { err ->
+                historyError = readableError(err)
+            }
+            historyRefreshing = false
+        }
+    }
+
+    fun reconcileJob(jobId: JobId) {
+        scope.launch {
+            historyError = null
+            container.jobOrchestrator.reconcileActiveGenerations(jobId)
+            historyStatus = "Reconciled job ${jobId.value} against account active_generations."
+        }
+    }
+
+    fun deleteJob(jobId: JobId, jobs: List<JobRecord>) {
+        scope.launch {
+            val job = container.jobRepository.getById(jobId) ?: jobs.firstOrNull { it.id == jobId }
+            if (job != null && (job.status == JobStatus.RUNNING ||
+                    job.tiles.values.any { it.status == TileStatus.PENDING || it.status == TileStatus.DOWNLOADING })
+            ) {
+                container.jobOrchestrator.cancelJob(jobId)
+            }
+            container.jobRepository.delete(jobId)
+            if (job != null) {
+                job.referencedBlobKeys(DefaultJobOrchestrator.jobOutputBlobKey(jobId)).forEach { key ->
+                    container.artifactCache.deleteBlob(key)
+                }
+            }
+            if (activeJobId == jobId) {
+                activeJobId = null
+                sourcePreview = null
+                outputPreview = null
+            }
+            refreshCacheBytes()
+            historyStatus = "Deleted job ${jobId.value}."
+        }
+    }
+
+    fun saveApiKeyWithoutCheck(rawKey: String) {
+        scope.launch {
+            settingsError = null
+            apiKeyError = null
+            val trimmed = rawKey.trim()
+            if (trimmed.isEmpty()) {
+                container.secureKeyStore.clearApiKey()
+                storedApiKey = ""
+                hasStoredApiKey = false
+                settingsQuota = null
+                val msg = "Cleared API key. Using anonymous access (0000000000)."
+                apiKeyStatus = msg
+                settingsStatus = msg
+            } else {
+                container.secureKeyStore.writeApiKey(trimmed)
+                storedApiKey = trimmed
+                hasStoredApiKey = true
+                settingsQuota = null
+                val msg = "Saved API key locally (not yet validated)."
+                apiKeyStatus = msg
+                settingsStatus = msg
+            }
+        }
+    }
+
+    fun useAnonymousKey() {
+        scope.launch {
+            container.secureKeyStore.clearApiKey()
+            storedApiKey = ""
+            hasStoredApiKey = false
+            validateAndSaveApiKey("", saveIfValid = false)
+        }
+    }
+
+    fun saveBaseUrl(rawUrl: String) {
+        scope.launch {
+            settingsError = null
+            container.endpointValidator.validate(rawUrl)
+                .onSuccess { validated ->
+                    container.settingsStore.update { it.copy(hordeBaseUrl = validated) }
+                    settingsStatus = "Endpoint saved: $validated"
+                }
+                .onFailure { err ->
+                    settingsError = readableError(err)
+                }
+        }
+    }
+
+    fun purgeUnusedCache(jobs: List<JobRecord>) {
+        scope.launch {
+            val referenced = buildSet {
+                jobs.forEach { job ->
+                    addAll(job.referencedBlobKeys(DefaultJobOrchestrator.jobOutputBlobKey(job.id)))
+                }
+            }
+            val freed = container.artifactCache.purgeUnused(referenced)
+            refreshCacheBytes()
+            settingsStatus = "Purged ${formatBytes(freed)} of unused cached blobs."
+        }
+    }
+
+    fun clearAllCache(jobs: List<JobRecord>) {
+        scope.launch {
+            jobs.forEach { job ->
+                if (job.status == JobStatus.RUNNING) {
+                    container.jobOrchestrator.cancelJob(job.id)
+                }
+            }
+            container.artifactCache.clearAll()
+            val now = container.clock.nowEpochMillis()
+            jobs.forEach { job ->
+                val resetTiles = job.plan.tiles.associate { rect ->
+                    rect.id.value to TileCheckpoint(tileId = rect.id)
+                }
+                container.jobRepository.upsert(
+                    job.copy(
+                        status = JobStatus.IDLE,
+                        thumbnailBlobKey = null,
+                        tiles = resetTiles,
+                        updatedAtEpochMs = now,
+                    ),
+                )
+            }
+            sourcePreview = null
+            outputPreview = null
+            loadedSourceJobId = null
+            refreshCacheBytes()
+            settingsStatus = "Cleared all cached blobs and reset job checkpoints."
+        }
+    }
+}

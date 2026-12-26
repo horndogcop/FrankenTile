@@ -44,65 +44,25 @@ class DefaultTilePlanner : TilePlanner {
         val tiles = ArrayList<TileRect>(cols * rows)
         for (row in 0 until rows) {
             val ySpan = ySpans[row]
-            val targetY = (ySpan.start * scale).roundToInt().coerceIn(0, (outputHeight - 1).coerceAtLeast(0))
-            val targetBottom = if (row == rows - 1) {
-                outputHeight
-            } else {
-                ((ySpan.start + ySpan.size) * scale).roundToInt().coerceIn(targetY + 1, outputHeight)
-            }
-            val targetHeight = (targetBottom - targetY).coerceAtLeast(1)
-
-            val reqOutH: Int
-            val paddedH: Int
-            when (mode) {
-                is UpscaleModeConfig.Img2Img -> {
-                    reqOutH = PixelOps.ceilToMultiple(targetHeight, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-                    paddedH = max(ySpan.size, (reqOutH / scale).roundToInt())
-                    require(paddedH <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
-                        "Padded i2i tile input height ($paddedH) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION}). Reduce tile size slightly."
-                    }
-                    require(reqOutH <= AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
-                        "Requested i2i output height ($reqOutH) exceeds AI Horde limit (${AppSettings.MAX_I2I_OUTPUT_DIMENSION})."
-                    }
-                }
-
-                is UpscaleModeConfig.Alchemist -> {
-                    paddedH = ySpan.size
-                    reqOutH = paddedH * mode.upscaler.scaleFactor
-                }
-            }
-            val padBottom = (paddedH - ySpan.size).coerceAtLeast(0)
+            val yAxis = planAxisTile(
+                axisLabel = "height",
+                span = ySpan,
+                isLast = row == rows - 1,
+                outputDim = outputHeight,
+                scale = scale,
+                mode = mode,
+            )
 
             for (col in 0 until cols) {
                 val xSpan = xSpans[col]
-                val targetX = (xSpan.start * scale).roundToInt().coerceIn(0, (outputWidth - 1).coerceAtLeast(0))
-                val targetRight = if (col == cols - 1) {
-                    outputWidth
-                } else {
-                    ((xSpan.start + xSpan.size) * scale).roundToInt().coerceIn(targetX + 1, outputWidth)
-                }
-                val targetWidth = (targetRight - targetX).coerceAtLeast(1)
-
-                val reqOutW: Int
-                val paddedW: Int
-                when (mode) {
-                    is UpscaleModeConfig.Img2Img -> {
-                        reqOutW = PixelOps.ceilToMultiple(targetWidth, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
-                        paddedW = max(xSpan.size, (reqOutW / scale).roundToInt())
-                        require(paddedW <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
-                            "Padded i2i tile input width ($paddedW) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION}). Reduce tile size slightly."
-                        }
-                        require(reqOutW <= AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
-                            "Requested i2i output width ($reqOutW) exceeds AI Horde limit (${AppSettings.MAX_I2I_OUTPUT_DIMENSION})."
-                        }
-                    }
-
-                    is UpscaleModeConfig.Alchemist -> {
-                        paddedW = xSpan.size
-                        reqOutW = paddedW * mode.upscaler.scaleFactor
-                    }
-                }
-                val padRight = (paddedW - xSpan.size).coerceAtLeast(0)
+                val xAxis = planAxisTile(
+                    axisLabel = "width",
+                    span = xSpan,
+                    isLast = col == cols - 1,
+                    outputDim = outputWidth,
+                    scale = scale,
+                    mode = mode,
+                )
 
                 tiles.add(
                     TileRect(
@@ -115,14 +75,14 @@ class DefaultTilePlanner : TilePlanner {
                         srcHeight = ySpan.size,
                         padLeft = 0,
                         padTop = 0,
-                        padRight = padRight,
-                        padBottom = padBottom,
-                        targetX = targetX,
-                        targetY = targetY,
-                        targetWidth = targetWidth,
-                        targetHeight = targetHeight,
-                        requestWidth = reqOutW,
-                        requestHeight = reqOutH,
+                        padRight = xAxis.padEnd,
+                        padBottom = yAxis.padEnd,
+                        targetX = xAxis.targetStart,
+                        targetY = yAxis.targetStart,
+                        targetWidth = xAxis.targetSize,
+                        targetHeight = yAxis.targetSize,
+                        requestWidth = xAxis.requestSize,
+                        requestHeight = yAxis.requestSize,
                     ),
                 )
             }
@@ -137,6 +97,56 @@ class DefaultTilePlanner : TilePlanner {
             rows = rows,
             config = config.copy(scaleFactor = scale),
             tiles = tiles,
+        )
+    }
+
+    private data class AxisTileLayout(
+        val targetStart: Int,
+        val targetSize: Int,
+        val requestSize: Int,
+        val padEnd: Int,
+    )
+
+    private fun planAxisTile(
+        axisLabel: String,
+        span: AxisSpan,
+        isLast: Boolean,
+        outputDim: Int,
+        scale: Double,
+        mode: UpscaleModeConfig,
+    ): AxisTileLayout {
+        val targetStart = (span.start * scale).roundToInt().coerceIn(0, (outputDim - 1).coerceAtLeast(0))
+        val targetEnd = if (isLast) {
+            outputDim
+        } else {
+            ((span.start + span.size) * scale).roundToInt().coerceIn(targetStart + 1, outputDim)
+        }
+        val targetSize = (targetEnd - targetStart).coerceAtLeast(1)
+
+        val requestSize: Int
+        val paddedSize: Int
+        when (mode) {
+            is UpscaleModeConfig.Img2Img -> {
+                requestSize = PixelOps.ceilToMultiple(targetSize, MULTIPLE_OF_64).coerceAtLeast(MULTIPLE_OF_64)
+                paddedSize = max(span.size, (requestSize / scale).roundToInt())
+                require(paddedSize <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
+                    "Padded i2i tile input $axisLabel ($paddedSize) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION}). Reduce tile size slightly."
+                }
+                require(requestSize <= AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
+                    "Requested i2i output $axisLabel ($requestSize) exceeds AI Horde limit (${AppSettings.MAX_I2I_OUTPUT_DIMENSION})."
+                }
+            }
+
+            is UpscaleModeConfig.Alchemist -> {
+                paddedSize = span.size
+                requestSize = paddedSize * mode.upscaler.scaleFactor
+            }
+        }
+        return AxisTileLayout(
+            targetStart = targetStart,
+            targetSize = targetSize,
+            requestSize = requestSize,
+            padEnd = (paddedSize - span.size).coerceAtLeast(0),
         )
     }
 

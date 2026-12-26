@@ -5,13 +5,14 @@ package net.hordeslop.frankentile.core.platform
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ExportFormat
 import net.hordeslop.frankentile.core.model.UploadFormat
+import net.hordeslop.frankentile.core.model.stripDataUrlPrefix as coreStripDataUrlPrefix
 
 /**
- * Shared pure-Kotlin helpers reused across all :core-platform actuals so format detection,
- * export resolution, filename/key sanitization, base64 conversion, and EXIF orientation
- * normalization have one canonical implementation.
+ * Shared pure-Kotlin helpers reused across all :core-platform actuals and upper modules so
+ * format detection, export resolution, filename/key sanitization, base64 conversion, and EXIF
+ * orientation normalization have one canonical implementation.
  */
-internal object PlatformCodecHelpers {
+object PlatformCodecHelpers {
 
     fun detectUploadFormat(bytes: ByteArray): UploadFormat {
         if (bytes.size >= 8 &&
@@ -145,6 +146,8 @@ internal object PlatformCodecHelpers {
 /** Shared pure-Kotlin standard Base64 encoder/decoder reused across :core-platform and :core-orchestrator. */
 object FrankenTileBase64 {
     private const val B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    fun stripDataUrlPrefix(input: String): String = coreStripDataUrlPrefix(input)
 
     fun encode(bytes: ByteArray): String {
         if (bytes.isEmpty()) return ""
