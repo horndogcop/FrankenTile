@@ -5,6 +5,8 @@ package net.hordeslop.frankentile.core.imaging
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.EdgePaddingMode
 import net.hordeslop.frankentile.core.model.LocalResizeFilter
+import net.hordeslop.frankentile.core.model.PreUpscaleConfig
+import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TilePlan
@@ -162,6 +164,16 @@ class DefaultTilePlanner : TilePlanner {
                 val effectiveInputDim = max(tileSize, (outDim / scale).roundToInt())
                 require(effectiveInputDim <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
                     "Padded i2i tile input size ($effectiveInputDim) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION}). Reduce tile size slightly."
+                }
+                val pre = mode.preUpscale
+                if (pre is PreUpscaleConfig.RemoteAlchemist &&
+                    pre.mismatchStrategy != ScaleMismatchStrategy.RESIZE_BEFORE_I2I &&
+                    PreUpscalePipeline.hasScaleMismatch(pre, scale)
+                ) {
+                    val nativePadded = PixelOps.ceilToMultiple(tileSize * pre.upscaler.scaleFactor, MULTIPLE_OF_64)
+                    require(nativePadded <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
+                        "Native pre-upscaled tile ($nativePadded px) exceeds AI Horde i2i input limit (${AppSettings.MAX_I2I_INPUT_DIMENSION} px) for ${pre.mismatchStrategy}. Use RESIZE_BEFORE_I2I or reduce tile size."
+                    }
                 }
             }
 

@@ -349,22 +349,8 @@ class DefaultStreamingStitcher(
         }
     }
 
-    private fun cropRegion(source: RawPixelImage, x: Int, y: Int, width: Int, height: Int): RawPixelImage {
-        require(width > 0 && height > 0 && source.width > 0 && source.height > 0) {
-            "Crop source (${source.width}x${source.height}) and region (${width}x${height}) must be positive."
-        }
-        val out = ByteArray(width * height * 4)
-        for (row in 0 until height) {
-            val srcY = (y + row).coerceIn(0, source.height - 1)
-            val srcOffset = PixelOps.offset(x.coerceIn(0, source.width - 1), srcY, source.width)
-            val dstOffset = row * width * 4
-            val copyBytes = min(width, source.width - x.coerceIn(0, source.width - 1)) * 4
-            if (copyBytes > 0) {
-                source.rgba.copyInto(out, dstOffset, srcOffset, srcOffset + copyBytes)
-            }
-        }
-        return RawPixelImage(width = width, height = height, rgba = out, hasAlpha = source.hasAlpha)
-    }
+    private fun cropRegion(source: RawPixelImage, x: Int, y: Int, width: Int, height: Int): RawPixelImage =
+        PreUpscalePipeline.cropRegion(source, x, y, width, height)
 
     private class PreparedTile(val rect: TileRect, val image: RawPixelImage)
 
