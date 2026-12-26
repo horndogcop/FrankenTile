@@ -39,7 +39,17 @@ data class JobRecord(
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
     val tiles: Map<String, TileCheckpoint> = emptyMap(),
-)
+) {
+    /** Returns all blob keys referenced by this job, optionally including a derived output key. */
+    fun referencedBlobKeys(outputBlobKey: String? = null): Set<String> = buildSet {
+        add(sourceBlobKey)
+        thumbnailBlobKey?.let(::add)
+        outputBlobKey?.let(::add)
+        tiles.values.forEach { cp ->
+            cp.resultBlobKey?.let(::add)
+        }
+    }
+}
 
 interface SettingsStore {
     val settings: Flow<AppSettings>

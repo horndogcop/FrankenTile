@@ -167,14 +167,14 @@ class LocalArtifactCache(
 
     override suspend fun totalBytes(): Long {
         if (keyPrefix.isEmpty()) return blobStorage.totalBytes()
-        return blobStorage.keys(keyPrefix).sumOf { blobStorage.get(it)?.size?.toLong() ?: 0L }
+        return blobStorage.keys(keyPrefix).sumOf { blobStorage.sizeOf(it) ?: 0L }
     }
 
     override suspend fun purgeUnused(referencedKeys: Set<String>): Long {
         var freedBytes = 0L
         for (key in blobStorage.keys(keyPrefix)) {
             if (key !in referencedKeys) {
-                freedBytes += blobStorage.get(key)?.size?.toLong() ?: 0L
+                freedBytes += blobStorage.sizeOf(key) ?: 0L
                 blobStorage.delete(key)
             }
         }

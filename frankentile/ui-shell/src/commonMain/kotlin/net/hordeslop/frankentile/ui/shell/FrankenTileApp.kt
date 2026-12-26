@@ -40,6 +40,7 @@ import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TileOverride
+import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.model.UserQuota
@@ -414,17 +415,40 @@ fun FrankenTileApp(
                             scope.launch {
                                 editorError = null
                                 try {
+                                    val latest = container.jobRepository.getById(current.id) ?: current
+                                    if (latest.status == JobStatus.RUNNING) {
+                                        editorError = "Pause or cancel the active job before changing upscale or tile settings."
+                                        return@launch
+                                    }
                                     val safeConfig = tileConfig.copy(scaleFactor = mode.scaleFactor)
                                     val plan = container.tilePlanner.plan(
-                                        sourceWidth = current.plan.sourceWidth,
-                                        sourceHeight = current.plan.sourceHeight,
+                                        sourceWidth = latest.plan.sourceWidth,
+                                        sourceHeight = latest.plan.sourceHeight,
                                         config = safeConfig,
                                         mode = mode,
                                     )
-                                    val nextTiles = plan.tiles.associate { rect ->
-                                        rect.id.value to (current.tiles[rect.id.value] ?: TileCheckpoint(tileId = rect.id))
+                                    val invalidated = mode != latest.mode ||
+                                        safeConfig.tileSize != latest.plan.config.tileSize ||
+                                        safeConfig.overlap != latest.plan.config.overlap ||
+                                        safeConfig.scaleFactor != latest.plan.config.scaleFactor ||
+                                        safeConfig.edgePaddingMode != latest.plan.config.edgePaddingMode ||
+                                        safeConfig.stripTransparentRgb != latest.plan.config.stripTransparentRgb
+                                    val nextTiles = if (invalidated) {
+                                        latest.tiles.values.forEach { cp ->
+                                            cp.resultBlobKey?.let { key -> container.artifactCache.deleteBlob(key) }
+                                        }
+                                        container.artifactCache.deleteBlob(DefaultJobOrchestrator.jobOutputBlobKey(latest.id))
+                                        outputPreview = null
+                                        plan.tiles.associate { rect ->
+                                            rect.id.value to TileCheckpoint(tileId = rect.id)
+                                        }
+                                    } else {
+                                        plan.tiles.associate { rect ->
+                                            rect.id.value to (latest.tiles[rect.id.value] ?: TileCheckpoint(tileId = rect.id))
+                                        }
                                     }
-                                    val updated = current.copy(
+                                    val updated = latest.copy(
+                                        status = if (invalidated) JobStatus.IDLE else latest.status,
                                         mode = mode,
                                         plan = plan,
                                         tiles = nextTiles,
@@ -432,6 +456,9 @@ fun FrankenTileApp(
                                     )
                                     container.jobRepository.upsert(updated)
                                     dryRunEstimate = null
+                                    if (invalidated) {
+                                        refreshCacheBytes()
+                                    }
                                 } catch (t: Throwable) {
                                     editorError = "Invalid tile configuration: ${t.message}"
                                 }
@@ -650,14 +677,22 @@ fun FrankenTileApp(
                         },
                         onDeleteJob = { jobId ->
                             scope.launch {
-                                val job = jobs.firstOrNull { it.id == jobId }
+                                val job = container.jobRepository.getById(jobId) ?: jobs.firstOrNull { it.id == jobId }
+                                if (job != null && (job.status == JobStatus.RUNNING ||
+                                        job.tiles.values.any { it.status == TileStatus.PENDING || it.status == TileStatus.DOWNLOADING })
+                                ) {
+                                    container.jobOrchestrator.cancelJob(jobId)
+                                }
                                 container.jobRepository.delete(jobId)
                                 if (job != null) {
-                                    container.artifactCache.deleteBlob(job.sourceBlobKey)
-                                    container.artifactCache.deleteBlob(DefaultJobOrchestrator.jobOutputBlobKey(jobId))
-                                    job.tiles.values.forEach { cp ->
-                                        cp.resultBlobKey?.let { key -> container.artifactCache.deleteBlob(key) }
+                                    job.referencedBlobKeys(DefaultJobOrchestrator.jobOutputBlobKey(jobId)).forEach { key ->
+                                        container.artifactCache.deleteBlob(key)
                                     }
+                                }
+                                if (activeJobId == jobId) {
+                                    activeJobId = null
+                                    sourcePreview = null
+                                    outputPreview = null
                                 }
                                 refreshCacheBytes()
                                 historyStatus = "Deleted job ${jobId.value}."
@@ -744,10 +779,7 @@ fun FrankenTileApp(
                             scope.launch {
                                 val referenced = buildSet {
                                     jobs.forEach { job ->
-                                        add(job.sourceBlobKey)
-                                        add(DefaultJobOrchestrator.jobOutputBlobKey(job.id))
-                                        job.thumbnailBlobKey?.let(::add)
-                                        job.tiles.values.forEach { cp -> cp.resultBlobKey?.let(::add) }
+                                        addAll(job.referencedBlobKeys(DefaultJobOrchestrator.jobOutputBlobKey(job.id)))
                                     }
                                 }
                                 val freed = container.artifactCache.purgeUnused(referenced)
@@ -757,9 +789,31 @@ fun FrankenTileApp(
                         },
                         onClearAllCache = {
                             scope.launch {
+                                jobs.forEach { job ->
+                                    if (job.status == JobStatus.RUNNING) {
+                                        container.jobOrchestrator.cancelJob(job.id)
+                                    }
+                                }
                                 container.artifactCache.clearAll()
+                                val now = container.clock.nowEpochMillis()
+                                jobs.forEach { job ->
+                                    val resetTiles = job.plan.tiles.associate { rect ->
+                                        rect.id.value to TileCheckpoint(tileId = rect.id)
+                                    }
+                                    container.jobRepository.upsert(
+                                        job.copy(
+                                            status = JobStatus.IDLE,
+                                            thumbnailBlobKey = null,
+                                            tiles = resetTiles,
+                                            updatedAtEpochMs = now,
+                                        ),
+                                    )
+                                }
+                                sourcePreview = null
+                                outputPreview = null
+                                loadedSourceJobId = null
                                 refreshCacheBytes()
-                                settingsStatus = "Cleared all cached blobs."
+                                settingsStatus = "Cleared all cached blobs and reset job checkpoints."
                             }
                         },
                     )

@@ -36,6 +36,8 @@ import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileSize
+import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
@@ -313,6 +315,9 @@ private class IosBlobStorage : BlobStorage {
         return NSData.dataWithContentsOfFile(path)?.toByteArray()
     }
 
+    override suspend fun sizeOf(key: String): Long? =
+        fileSizeAtPath("$dir/${PlatformCodecHelpers.encodeStorageKey(key)}")
+
     override suspend fun delete(key: String) {
         val path = "$dir/${PlatformCodecHelpers.encodeStorageKey(key)}"
         NSFileManager.defaultManager.removeItemAtPath(path, error = null)
@@ -333,8 +338,13 @@ private class IosBlobStorage : BlobStorage {
             ?.mapNotNull { it as? String }
             .orEmpty()
         return entries.sumOf { name ->
-            NSData.dataWithContentsOfFile("$dir/$name")?.length?.toLong() ?: 0L
+            fileSizeAtPath("$dir/$name") ?: 0L
         }
+    }
+
+    private fun fileSizeAtPath(path: String): Long? {
+        val attrs = NSFileManager.defaultManager.attributesOfItemAtPath(path, error = null) ?: return null
+        return (attrs[NSFileSize] as? NSNumber)?.longLongValue
     }
 }
 

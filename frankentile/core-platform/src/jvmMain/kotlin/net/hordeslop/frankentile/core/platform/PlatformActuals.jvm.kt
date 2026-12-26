@@ -317,6 +317,11 @@ internal class JvmBlobStorage(
         Files.readAllBytes(target)
     }
 
+    override suspend fun sizeOf(key: String): Long? = withContext(Dispatchers.IO) {
+        val target = rootDir.resolve(PlatformCodecHelpers.encodeStorageKey(key))
+        if (!Files.isRegularFile(target)) null else Files.size(target)
+    }
+
     override suspend fun delete(key: String) = withContext(Dispatchers.IO) {
         val target = rootDir.resolve(PlatformCodecHelpers.encodeStorageKey(key))
         Files.deleteIfExists(target)

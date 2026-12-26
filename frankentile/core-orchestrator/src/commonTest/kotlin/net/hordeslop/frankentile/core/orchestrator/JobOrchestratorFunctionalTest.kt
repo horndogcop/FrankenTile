@@ -440,6 +440,22 @@ class JobOrchestratorFunctionalTest {
     }
 
     @Test
+    fun reStitchOfflineRejectsPartialJobWithoutOverwritingPlan() = runTest {
+        val h = setupHarness(sourceW = 200, sourceH = 100, tileSize = 128, overlap = 32)
+        val initial = h.repo.getById(h.jobId)!!
+        val originalOverlap = initial.plan.config.overlap
+
+        h.orch.reStitchOffline(
+            h.jobId,
+            initial.plan.config.copy(overlap = 16, featherCurve = FeatherCurve.LINEAR),
+        )
+
+        val err = h.orch.activeJobState.value.lastError
+        assertTrue(err is FrankenTileError.BadRequest, "Expected readable BadRequest error for partial job re-stitch")
+        assertEquals(originalOverlap, h.repo.getById(h.jobId)?.plan?.config?.overlap, "Stored plan must remain unchanged on rejected re-stitch")
+    }
+
+    @Test
     fun reconcileActiveGenerationsMarksExpiredMissingTaskAsFailed() = runTest {
         val h = setupHarness(sourceW = 100, sourceH = 100, tileSize = 128, overlap = 0)
         val record = h.repo.getById(h.jobId)!!

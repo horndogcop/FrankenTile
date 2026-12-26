@@ -311,7 +311,7 @@ class KtorHordeClient(
             val response = httpClient.get("$baseUrl/interrogate/status/${id.value}") {
                 applyHordeHeaders(apiKey = null)
             }
-            val dto: InterrogationStatusDto = decodeSuccessOrThrow(response, contextModel = null)
+            val dto: InterrogationStatusDto = decodeSuccessOrThrow(response, contextModel = null, isTaskEndpoint = true)
             dto.toDomain(id)
         }
 
@@ -328,6 +328,7 @@ class KtorHordeClient(
                 response = response,
                 contextModel = null,
                 headersAlreadyRecorded = true,
+                isTaskEndpoint = true,
             )
             dto.toDomain(id)
         }
@@ -370,7 +371,7 @@ class KtorHordeClient(
             val response = httpClient.get("$baseUrl/generate/check/${id.value}") {
                 applyHordeHeaders(apiKey = null)
             }
-            val dto: GenerationCheckDto = decodeSuccessOrThrow(response, contextModel = null)
+            val dto: GenerationCheckDto = decodeSuccessOrThrow(response, contextModel = null, isTaskEndpoint = true)
             GenerationCheckResult(
                 done = dto.done,
                 faulted = dto.faulted,
@@ -386,7 +387,7 @@ class KtorHordeClient(
             val response = httpClient.get("$baseUrl/generate/status/${id.value}") {
                 applyHordeHeaders(apiKey = null)
             }
-            val dto: GenerationStatusDto = decodeSuccessOrThrow(response, contextModel = null)
+            val dto: GenerationStatusDto = decodeSuccessOrThrow(response, contextModel = null, isTaskEndpoint = true)
             dto.generations.map {
                 GenerationImageResult(
                     imageUrlOrBase64 = it.img,
@@ -410,6 +411,7 @@ class KtorHordeClient(
                 response = response,
                 contextModel = null,
                 headersAlreadyRecorded = true,
+                isTaskEndpoint = true,
             )
             dto.generations.map {
                 GenerationImageResult(
@@ -546,6 +548,7 @@ class KtorHordeClient(
         response: HttpResponse,
         contextModel: String?,
         headersAlreadyRecorded: Boolean = false,
+        isTaskEndpoint: Boolean = false,
     ): T {
         if (!headersAlreadyRecorded) {
             recordRateLimitHeaders(response)
@@ -553,7 +556,7 @@ class KtorHordeClient(
         val bodyText = response.bodyAsText()
         log("HTTP ${response.status.value} ${response.call.request.method.value} ${response.call.request.url.encodedPath}")
         if (!response.status.isSuccess()) {
-            throw HordeCallException(mapHttpError(response, bodyText, contextModel))
+            throw HordeCallException(mapHttpError(response, bodyText, contextModel, isTaskEndpoint))
         }
         return try {
             json.decodeFromString<T>(bodyText)
@@ -585,6 +588,7 @@ class KtorHordeClient(
         response: HttpResponse,
         bodyText: String,
         contextModel: String?,
+        isTaskEndpoint: Boolean,
     ): FrankenTileError {
         val errorBody = try {
             if (bodyText.isNotBlank()) json.decodeFromString<HordeErrorBodyDto>(bodyText) else null
@@ -615,7 +619,11 @@ class KtorHordeClient(
             400, 422 -> FrankenTileError.BadRequest(message = message, fieldErrors = fieldErrors)
             401, 403 -> FrankenTileError.InvalidApiKey
             402 -> FrankenTileError.InsufficientKudos
-            404 -> FrankenTileError.TaskExpired
+            404 -> if (isTaskEndpoint) {
+                FrankenTileError.TaskExpired
+            } else {
+                FrankenTileError.Network("HTTP 404: $message")
+            }
             429 -> FrankenTileError.RateLimited(computeRetryAfterMs(response))
             else -> FrankenTileError.Network("HTTP ${response.status.value}: $message")
         }

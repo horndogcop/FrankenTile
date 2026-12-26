@@ -40,6 +40,8 @@ class FakeBlobStorage : BlobStorage {
 
     override suspend fun get(key: String): ByteArray? = map[key]?.copyOf()
 
+    override suspend fun sizeOf(key: String): Long? = map[key]?.size?.toLong()
+
     override suspend fun delete(key: String) {
         map.remove(key)
     }

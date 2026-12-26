@@ -220,24 +220,48 @@ class DefaultJobOrchestrator(
             config = updatedConfig,
             mode = record.mode,
         )
+
+        val missingTiles = newPlan.tiles.filter { rect ->
+            val blobKey = record.tiles[rect.id.value]?.resultBlobKey
+            blobKey == null
+        }
+        if (missingTiles.isNotEmpty()) {
+            publishState(
+                record,
+                lastError = FrankenTileError.BadRequest(
+                    "Cannot re-stitch offline: ${missingTiles.size} tile(s) have no cached output yet. Run or resume the job first.",
+                ),
+            )
+            return
+        }
+
+        val cachedBlobs = LinkedHashMap<String, ByteArray>(newPlan.tiles.size)
+        for (tile in newPlan.tiles) {
+            val blobKey = record.tiles[tile.id.value]?.resultBlobKey ?: continue
+            val bytes = artifactCache.getBlob(blobKey)
+            if (bytes == null) {
+                publishState(
+                    record,
+                    lastError = FrankenTileError.BadRequest(
+                        "Cannot re-stitch offline: cached blob missing for tile ${tile.id.value}. Retry that tile first.",
+                    ),
+                )
+                return
+            }
+            cachedBlobs[tile.id.value] = bytes
+        }
+
         val updated = record.copy(plan = newPlan, updatedAtEpochMs = clock.nowEpochMillis())
         jobRepository.upsert(updated)
 
         val sourceBytes = artifactCache.getBlob(record.sourceBlobKey)
         val sourceImage = sourceBytes?.let { imageCodec.decodeRgba(it) }
-        val completedMap = updated.tiles.filterValues { it.resultBlobKey != null }
-        if (completedMap.isEmpty()) {
-            publishState(updated, lastError = null)
-            return
-        }
 
         val stitched = stitcher.stitch(
             plan = newPlan,
             tileProvider = { tile ->
-                val blobKey = updated.tiles[tile.id.value]?.resultBlobKey
-                    ?: error("Missing cached tile blob for ${tile.id.value}")
-                val bytes = artifactCache.getBlob(blobKey)
-                    ?: error("Blob not found for ${tile.id.value}")
+                val bytes = cachedBlobs[tile.id.value]
+                    ?: error("Cached blob missing for ${tile.id.value}")
                 imageCodec.decodeRgba(bytes)
             },
             sourceReference = sourceImage,

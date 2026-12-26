@@ -376,7 +376,7 @@ class HordeClientFunctionalTest {
         val cases = listOf(
             ErrorMappingCase(HttpStatusCode.Unauthorized, """{"message":"bad"}""", FrankenTileError.InvalidApiKey),
             ErrorMappingCase(HttpStatusCode.PaymentRequired, """{"message":"no kudos"}""", FrankenTileError.InsufficientKudos),
-            ErrorMappingCase(HttpStatusCode.NotFound, """{"message":"gone"}""", FrankenTileError.TaskExpired),
+            ErrorMappingCase(HttpStatusCode.NotFound, """{"message":"gone"}""", FrankenTileError.Network("HTTP 404: gone")),
             ErrorMappingCase(
                 status = HttpStatusCode.TooManyRequests,
                 body = """{"message":"slow down"}""",
@@ -426,6 +426,23 @@ class HordeClientFunctionalTest {
             createClient(badKeyEngine).findUser("bad-key").exceptionOrNull(),
         ).error
         assertEquals(FrankenTileError.InvalidApiKey, badKeyErr)
+
+        val expiredEngine = MockEngine {
+            respond(
+                content = """{"message":"Task not found"}""",
+                status = HttpStatusCode.NotFound,
+                headers = jsonHeaders(),
+            )
+        }
+        val expiredClient = createClient(expiredEngine)
+        assertEquals(
+            FrankenTileError.TaskExpired,
+            assertIs<HordeCallException>(expiredClient.getInterrogationStatus(HordeTaskId("missing")).exceptionOrNull()).error,
+        )
+        assertEquals(
+            FrankenTileError.TaskExpired,
+            assertIs<HordeCallException>(expiredClient.checkGeneration(HordeTaskId("missing")).exceptionOrNull()).error,
+        )
 
         val badReq = FrankenTileError.BadRequest(
             message = "Input payload validation failed",

@@ -214,6 +214,38 @@ private fun jsIdbGet(
     })()""",
 )
 
+private fun jsIdbSizeOf(
+    encodedKey: String,
+    onOk: (Boolean, Double) -> Unit,
+    onErr: (String) -> Unit,
+): Unit = js(
+    """(() => {
+        try {
+            if (typeof indexedDB === 'undefined') { onErr('IDB_UNAVAILABLE'); return; }
+            const req = indexedDB.open('frankentile_blobs', 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+            };
+            req.onerror = () => onErr('IDB_UNAVAILABLE');
+            req.onsuccess = () => {
+                try {
+                    const db = req.result;
+                    const tx = db.transaction('blobs', 'readonly');
+                    const getReq = tx.objectStore('blobs').get(encodedKey);
+                    getReq.onsuccess = () => {
+                        const val = getReq.result;
+                        db.close();
+                        if (val == null || typeof val.byteLength !== 'number') { onOk(false, 0); return; }
+                        onOk(true, val.byteLength);
+                    };
+                    getReq.onerror = () => { const msg = getReq.error ? String(getReq.error.message || getReq.error.name) : 'size failed'; db.close(); onErr(msg); };
+                } catch (e) { onErr(String(e && e.message ? e.message : e)); }
+            };
+        } catch (_) { onErr('IDB_UNAVAILABLE'); }
+    })()""",
+)
+
 private fun jsIdbDelete(
     encodedKey: String,
     onOk: () -> Unit,
@@ -463,6 +495,20 @@ private class WasmBlobStorage : BlobStorage {
                 jsIdbGet(
                     encodedKey = encodedKey,
                     onOk = { found, b64 -> onFinish(if (found) PlatformCodecHelpers.base64Decode(b64) else null) },
+                    onErr = onErr,
+                )
+            },
+        )
+    }
+
+    override suspend fun sizeOf(key: String): Long? {
+        val encodedKey = PlatformCodecHelpers.encodeStorageKey(key)
+        return withIdbFallback(
+            fallback = { memoryFallback[key]?.size?.toLong() },
+            idbOp = { onErr, onFinish ->
+                jsIdbSizeOf(
+                    encodedKey = encodedKey,
+                    onOk = { found, bytes -> onFinish(if (found) bytes.toLong() else null) },
                     onErr = onErr,
                 )
             },

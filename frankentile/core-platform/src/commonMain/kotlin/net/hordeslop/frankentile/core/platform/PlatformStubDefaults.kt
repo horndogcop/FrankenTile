@@ -49,6 +49,7 @@ internal class StubSecureKeyStore(private val platform: String) : SecureKeyStore
 internal class StubBlobStorage(private val platform: String) : BlobStorage {
     override suspend fun put(key: String, bytes: ByteArray) = stage1Stub(platform, "BlobStorage.put")
     override suspend fun get(key: String): ByteArray? = null
+    override suspend fun sizeOf(key: String): Long? = null
     override suspend fun delete(key: String) = stage1Stub(platform, "BlobStorage.delete")
     override suspend fun keys(prefix: String): List<String> = emptyList()
     override suspend fun totalBytes(): Long = 0L

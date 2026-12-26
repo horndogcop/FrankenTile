@@ -345,6 +345,11 @@ private class AndroidBlobStorage : BlobStorage {
         file.readBytes()
     }
 
+    override suspend fun sizeOf(key: String): Long? = withContext(Dispatchers.IO) {
+        val file = File(dir(), PlatformCodecHelpers.encodeStorageKey(key))
+        if (!file.isFile) null else file.length()
+    }
+
     override suspend fun delete(key: String) = withContext(Dispatchers.IO) {
         File(dir(), PlatformCodecHelpers.encodeStorageKey(key)).delete()
         Unit

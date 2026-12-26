@@ -57,6 +57,7 @@ interface SecureKeyStore {
 interface BlobStorage {
     suspend fun put(key: String, bytes: ByteArray)
     suspend fun get(key: String): ByteArray?
+    suspend fun sizeOf(key: String): Long?
     suspend fun delete(key: String)
     suspend fun keys(prefix: String = ""): List<String>
     suspend fun totalBytes(): Long

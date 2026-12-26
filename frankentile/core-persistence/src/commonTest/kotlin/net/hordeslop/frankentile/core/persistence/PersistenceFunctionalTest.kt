@@ -162,6 +162,40 @@ class PersistenceFunctionalTest {
     }
 
     @Test
+    fun artifactCacheAccountingAndPurgeUseSizeOfWithoutLoadingBlobs() = runTest {
+        var getCalls = 0
+        val delegate = FakeBlobStorage()
+        val tracking = object : net.hordeslop.frankentile.core.platform.BlobStorage by delegate {
+            override suspend fun get(key: String): ByteArray? {
+                getCalls++
+                return delegate.get(key)
+            }
+        }
+        val cache = LocalArtifactCache(tracking, keyPrefix = "job/")
+        cache.putBlob("job/a/source.bin", ByteArray(10))
+        cache.putBlob("job/orphan/tile.bin", ByteArray(25))
+
+        assertEquals(35L, cache.totalBytes())
+        assertEquals(25L, cache.purgeUnused(setOf("job/a/source.bin")))
+        assertEquals(0, getCalls, "totalBytes and purgeUnused must use sizeOf() instead of reading full blobs")
+    }
+
+    @Test
+    fun jobRecordReferencedBlobKeysIncludesSourceThumbnailOutputAndTiles() {
+        val job = sampleJob(id = "j1", updatedAt = 1_000L)
+        val keys = job.referencedBlobKeys(outputBlobKey = "job/j1/output.bin")
+        assertEquals(
+            setOf(
+                "job/j1/source.bin",
+                "job/j1/thumb.bin",
+                "job/j1/output.bin",
+                "job/j1/tile-r0c0.bin",
+            ),
+            keys,
+        )
+    }
+
+    @Test
     fun jobRepositoryDeserializesLegacyIntegerScaleFactorsAndMissingRequestDimensions() = runTest {
         val legacyJson = """
             [
