@@ -104,6 +104,30 @@ private fun jsDecodeImageToRgba(
     })()""",
 )
 
+private fun jsProbeImageMetadata(
+    base64: String,
+    mimeType: String,
+    onOk: (Int, Int) -> Unit,
+    onErr: (String) -> Unit,
+): Unit = js(
+    """(() => {
+        try {
+            const bin = atob(base64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const blob = new Blob([bytes], { type: mimeType });
+            createImageBitmap(blob, { imageOrientation: 'from-image' }).then(bmp => {
+                const w = bmp.width;
+                const h = bmp.height;
+                if (bmp.close) bmp.close();
+                onOk(w, h);
+            }).catch(err => onErr(String(err && err.message ? err.message : err)));
+        } catch (err) {
+            onErr(String(err && err.message ? err.message : err));
+        }
+    })()""",
+)
+
 private fun jsEncodeRgba(
     width: Int,
     height: Int,
@@ -343,11 +367,24 @@ private fun jsIdbTotalBytes(
 private class WasmImageCodec : ImageCodec {
     override suspend fun decodeMetadata(bytes: ByteArray, fileName: String?): ImageMetadata {
         val format = PlatformCodecHelpers.detectUploadFormat(bytes)
-        val raw = decodeRgba(bytes)
+        val mime = PlatformCodecHelpers.mimeTypeFor(format)
+        val b64 = PlatformCodecHelpers.base64Encode(bytes)
+        val (width, height) = suspendCancellableCoroutine<Pair<Int, Int>> { cont ->
+            jsProbeImageMetadata(
+                base64 = b64,
+                mimeType = mime,
+                onOk = { w, h ->
+                    if (cont.isActive) cont.resume(w to h)
+                },
+                onErr = { msg ->
+                    if (cont.isActive) cont.resumeWithException(IllegalStateException("Wasm metadata probe failed: $msg"))
+                },
+            )
+        }
         return ImageMetadata(
-            width = raw.width,
-            height = raw.height,
-            hasAlpha = raw.hasAlpha,
+            width = width,
+            height = height,
+            hasAlpha = format != UploadFormat.JPEG,
             sourceFormat = format,
             fileName = fileName,
         )
@@ -400,10 +437,11 @@ private class WasmImageCodec : ImageCodec {
         image: RawPixelImage,
         config: ExportConfig,
         sourceFormat: UploadFormat,
-    ): ByteArray {
+    ): EncodedImage {
         val target = PlatformCodecHelpers.resolveExportFormat(config, sourceFormat)
-        // Fresh Canvas toDataURL strips EXIF/IPTC metadata automatically.
-        return encode(image, target, config.quality)
+        // Fresh Canvas toBlob strips EXIF/IPTC metadata automatically.
+        val bytes = encode(image, target, config.quality)
+        return PlatformCodecHelpers.encodedImageFor(bytes, target)
     }
 }
 

@@ -68,6 +68,16 @@ internal object PlatformCodecHelpers {
         UploadFormat.WEBP -> "webp"
     }
 
+    fun encodedImageFor(bytes: ByteArray, fallbackFormat: UploadFormat): EncodedImage {
+        val detected = if (bytes.size >= 3) detectUploadFormat(bytes) else fallbackFormat
+        return EncodedImage(
+            bytes = bytes,
+            format = detected,
+            mimeType = mimeTypeFor(detected),
+            extension = extensionFor(detected),
+        )
+    }
+
     /** Strips directory components, traversal tokens, and control characters from save names. */
     fun sanitizeFileName(rawName: String, fallback: String = "frankentile-output.png"): String {
         val base = rawName

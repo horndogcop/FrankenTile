@@ -23,7 +23,7 @@ internal class StubImageCodec(private val platform: String) : ImageCodec {
     override suspend fun encode(image: RawPixelImage, format: UploadFormat, quality: Int): ByteArray =
         stage1Stub(platform, "ImageCodec.encode")
 
-    override suspend fun encodeExport(image: RawPixelImage, config: ExportConfig, sourceFormat: UploadFormat): ByteArray =
+    override suspend fun encodeExport(image: RawPixelImage, config: ExportConfig, sourceFormat: UploadFormat): EncodedImage =
         stage1Stub(platform, "ImageCodec.encodeExport")
 }
 

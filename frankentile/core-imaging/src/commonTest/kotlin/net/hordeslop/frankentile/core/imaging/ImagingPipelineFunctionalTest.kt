@@ -500,4 +500,31 @@ class ImagingPipelineFunctionalTest {
         assertEquals(352 * 4, right.targetWidth)
         assertEquals(64 * 4, (left.targetX + left.targetWidth) - right.targetX, "Output overlap must equal 256px")
     }
+
+    @Test
+    fun validateModeLimits_downscaleChecksPaddedInputAndWelfordHandlesUniformBrightImages() {
+        val downMode = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 0.25)
+        assertFailsWith<IllegalArgumentException> {
+            planner.plan(
+                sourceWidth = 2048,
+                sourceHeight = 2048,
+                config = TileConfig(tileSize = 2000, overlap = 0, scaleFactor = 0.25),
+                mode = downMode,
+            )
+        }
+
+        val uniformBright = RawPixelImage(
+            width = 16,
+            height = 16,
+            rgba = ByteArray(16 * 16 * 4) { idx -> if (idx % 4 == 3) 255.toByte() else 250.toByte() },
+            hasAlpha = false,
+        )
+        val matched = DefaultColorMatcher().matchToSource(
+            tile = uniformBright,
+            sourceReference = uniformBright,
+            mode = ColorMatchMode.LINEAR_GAIN_OFFSET,
+            clampStrength = 0.5f,
+        )
+        assertEquals(0.0, PixelAssertions.meanAbsoluteDelta(uniformBright, matched))
+    }
 }

@@ -27,6 +27,30 @@ data class RawPixelImage(
     }
 }
 
+data class EncodedImage(
+    val bytes: ByteArray,
+    val format: UploadFormat,
+    val mimeType: String,
+    val extension: String,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is EncodedImage) return false
+        return format == other.format &&
+            mimeType == other.mimeType &&
+            extension == other.extension &&
+            bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = bytes.contentHashCode()
+        result = 31 * result + format.hashCode()
+        result = 31 * result + mimeType.hashCode()
+        result = 31 * result + extension.hashCode()
+        return result
+    }
+}
+
 /**
  * Native codec bridge. EXIF orientation normalization executes solely inside platform actuals
  * before returning pixel buffers to :core-imaging.
@@ -35,7 +59,7 @@ interface ImageCodec {
     suspend fun decodeMetadata(bytes: ByteArray, fileName: String? = null): ImageMetadata
     suspend fun decodeRgba(bytes: ByteArray): RawPixelImage
     suspend fun encode(image: RawPixelImage, format: UploadFormat, quality: Int): ByteArray
-    suspend fun encodeExport(image: RawPixelImage, config: ExportConfig, sourceFormat: UploadFormat): ByteArray
+    suspend fun encodeExport(image: RawPixelImage, config: ExportConfig, sourceFormat: UploadFormat): EncodedImage
 }
 
 interface FileBridge {

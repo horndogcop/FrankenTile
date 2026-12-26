@@ -135,28 +135,29 @@ class DefaultColorMatcher(
     private class ChannelStats(val count: Int, val mean: FloatArray, val std: FloatArray)
 
     private fun computeLinearStats(image: RawPixelImage): ChannelStats {
-        val sum = DoubleArray(3)
-        val sumSq = DoubleArray(3)
+        val mean = DoubleArray(3)
+        val m2 = DoubleArray(3)
         var count = 0
         var i = 0
         while (i < image.rgba.size) {
             if (PixelOps.byteToInt(image.rgba[i + 3]) > 0) {
+                count++
                 for (c in 0 until 3) {
                     val v = PixelOps.srgbToLinear(image.rgba[i + c]).toDouble()
-                    sum[c] += v
-                    sumSq[c] += v * v
+                    val delta = v - mean[c]
+                    mean[c] += delta / count
+                    val delta2 = v - mean[c]
+                    m2[c] += delta * delta2
                 }
-                count++
             }
             i += 4
         }
         if (count == 0) return ChannelStats(0, FloatArray(3), FloatArray(3))
-        val mean = FloatArray(3) { c -> (sum[c] / count).toFloat() }
-        val std = FloatArray(3) { c ->
-            val variance = (sumSq[c] / count) - (mean[c].toDouble() * mean[c].toDouble())
-            sqrt(max(0.0, variance)).toFloat()
+        val meanF = FloatArray(3) { c -> mean[c].toFloat() }
+        val stdF = FloatArray(3) { c ->
+            sqrt(max(0.0, m2[c] / count)).toFloat()
         }
-        return ChannelStats(count, mean, std)
+        return ChannelStats(count, meanF, stdF)
     }
 
     private companion object {

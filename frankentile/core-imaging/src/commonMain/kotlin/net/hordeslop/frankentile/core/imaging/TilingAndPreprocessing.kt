@@ -150,6 +150,10 @@ class DefaultTilePlanner : TilePlanner {
                 require(outDim <= AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
                     "i2i output tile size ($outDim) exceeds AI Horde limit (${AppSettings.MAX_I2I_OUTPUT_DIMENSION})."
                 }
+                val effectiveInputDim = max(tileSize, (outDim / scale).roundToInt())
+                require(effectiveInputDim <= AppSettings.MAX_I2I_INPUT_DIMENSION) {
+                    "Padded i2i tile input size ($effectiveInputDim) exceeds AI Horde limit (${AppSettings.MAX_I2I_INPUT_DIMENSION}). Reduce tile size slightly."
+                }
             }
 
             is UpscaleModeConfig.Alchemist -> {

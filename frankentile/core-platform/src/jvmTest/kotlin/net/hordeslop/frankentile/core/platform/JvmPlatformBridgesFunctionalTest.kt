@@ -45,12 +45,21 @@ class JvmPlatformBridgesFunctionalTest {
         assertEquals(128, decodedPng.rgba[7].toInt() and 0xFF)
         assertEquals(0, decodedPng.rgba[15].toInt() and 0xFF)
 
-        val jpgBytes = codec.encodeExport(img, ExportConfig(ExportFormat.JPEG, quality = 90), UploadFormat.PNG)
-        assertEquals(UploadFormat.JPEG, PlatformCodecHelpers.detectUploadFormat(jpgBytes))
-        val decodedJpg = codec.decodeRgba(jpgBytes)
+        val jpgExport = codec.encodeExport(img, ExportConfig(ExportFormat.JPEG, quality = 90), UploadFormat.PNG)
+        assertEquals(UploadFormat.JPEG, jpgExport.format)
+        assertEquals("jpg", jpgExport.extension)
+        assertEquals("image/jpeg", jpgExport.mimeType)
+        assertEquals(UploadFormat.JPEG, PlatformCodecHelpers.detectUploadFormat(jpgExport.bytes))
+        val decodedJpg = codec.decodeRgba(jpgExport.bytes)
         assertEquals(2, decodedJpg.width)
         assertEquals(2, decodedJpg.height)
         assertEquals(255, decodedJpg.rgba[15].toInt() and 0xFF)
+
+        val webpExport = codec.encodeExport(img, ExportConfig(ExportFormat.WEBP, quality = 90), UploadFormat.PNG)
+        val detectedWebp = PlatformCodecHelpers.detectUploadFormat(webpExport.bytes)
+        assertEquals(detectedWebp, webpExport.format)
+        assertEquals(PlatformCodecHelpers.extensionFor(detectedWebp), webpExport.extension)
+        assertEquals(PlatformCodecHelpers.mimeTypeFor(detectedWebp), webpExport.mimeType)
     }
 
     @Test

@@ -142,10 +142,11 @@ internal class JvmImageCodec : ImageCodec {
         image: RawPixelImage,
         config: ExportConfig,
         sourceFormat: UploadFormat,
-    ): ByteArray {
+    ): EncodedImage {
         val target = PlatformCodecHelpers.resolveExportFormat(config, sourceFormat)
         // Fresh BufferedImage encoding omits EXIF/IPTC metadata automatically.
-        return encode(image, target, config.quality)
+        val bytes = encode(image, target, config.quality)
+        return PlatformCodecHelpers.encodedImageFor(bytes, target)
     }
 
     private fun readBufferedImage(bytes: ByteArray): BufferedImage =

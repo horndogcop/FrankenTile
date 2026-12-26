@@ -32,7 +32,6 @@ import net.hordeslop.frankentile.core.horde.HordeCallException
 import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.DryRunEstimate
-import net.hordeslop.frankentile.core.model.ExportFormat
 import net.hordeslop.frankentile.core.model.HordeModelInfo
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
@@ -597,24 +596,12 @@ fun FrankenTileApp(
                                     val exportCfg = settings.defaultExportConfig
                                     val sourceFmt = current.plan.config.uploadFormat
                                     val encoded = container.imageCodec.encodeExport(preview, exportCfg, sourceFmt)
-                                    val resolvedFmt = when (exportCfg.format) {
-                                        ExportFormat.MATCH_SOURCE -> sourceFmt
-                                        ExportFormat.WEBP -> UploadFormat.WEBP
-                                        ExportFormat.PNG -> UploadFormat.PNG
-                                        ExportFormat.JPEG -> UploadFormat.JPEG
-                                    }
-                                    val ext = when (resolvedFmt) {
-                                        UploadFormat.PNG -> "png"
-                                        UploadFormat.JPEG -> "jpg"
-                                        UploadFormat.WEBP -> "webp"
-                                    }
-                                    val mime = when (resolvedFmt) {
-                                        UploadFormat.PNG -> "image/png"
-                                        UploadFormat.JPEG -> "image/jpeg"
-                                        UploadFormat.WEBP -> "image/webp"
-                                    }
                                     val base = current.title.substringBeforeLast('.').ifBlank { "frankentile" }
-                                    container.fileBridge.saveImage(encoded, "$base-upscaled.$ext", mime)
+                                    container.fileBridge.saveImage(
+                                        encoded.bytes,
+                                        "$base-upscaled.${encoded.extension}",
+                                        encoded.mimeType,
+                                    )
                                         .onSuccess { savedAt ->
                                             editorStatus = "Exported to $savedAt"
                                         }

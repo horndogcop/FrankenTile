@@ -148,10 +148,11 @@ private class AndroidImageCodec : ImageCodec {
         image: RawPixelImage,
         config: ExportConfig,
         sourceFormat: UploadFormat,
-    ): ByteArray {
+    ): EncodedImage {
         val target = PlatformCodecHelpers.resolveExportFormat(config, sourceFormat)
         // Fresh Bitmap compression drops EXIF/IPTC metadata automatically.
-        return encode(image, target, config.quality)
+        val bytes = encode(image, target, config.quality)
+        return PlatformCodecHelpers.encodedImageFor(bytes, target)
     }
 
     private fun bitmapToRgba(bitmap: Bitmap): RawPixelImage {
@@ -207,11 +208,17 @@ private class AndroidFileBridge : FileBridge {
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                     ?: error("MediaStore insert returned null.")
-                resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                    ?: error("Failed to open MediaStore output stream.")
-                values.clear()
-                values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+                try {
+                    resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                        ?: error("Failed to open MediaStore output stream.")
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    val updatedRows = resolver.update(uri, values, null, null)
+                    check(updatedRows > 0) { "Failed to finalize MediaStore pending entry." }
+                } catch (t: Throwable) {
+                    runCatching { resolver.delete(uri, null, null) }
+                    throw t
+                }
                 uri.toString()
             } else {
                 val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "FrankenTile")

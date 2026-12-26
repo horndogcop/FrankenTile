@@ -82,8 +82,19 @@ class JobOrchestratorFunctionalTest {
             return out
         }
 
-        override suspend fun encodeExport(image: RawPixelImage, config: ExportConfig, sourceFormat: UploadFormat): ByteArray =
-            encode(image, sourceFormat, config.quality)
+        override suspend fun encodeExport(
+            image: RawPixelImage,
+            config: ExportConfig,
+            sourceFormat: UploadFormat,
+        ): net.hordeslop.frankentile.core.platform.EncodedImage {
+            val bytes = encode(image, sourceFormat, config.quality)
+            return net.hordeslop.frankentile.core.platform.EncodedImage(
+                bytes = bytes,
+                format = sourceFormat,
+                mimeType = "image/${sourceFormat.name.lowercase()}",
+                extension = if (sourceFormat == UploadFormat.JPEG) "jpg" else sourceFormat.name.lowercase(),
+            )
+        }
     }
 
     private class FakeHordeClient(
