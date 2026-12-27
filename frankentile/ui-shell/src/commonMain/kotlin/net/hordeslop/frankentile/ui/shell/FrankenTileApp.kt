@@ -169,6 +169,7 @@ fun FrankenTileApp(
                                 availableModels = controller.availableModels,
                                 isLoadingModels = controller.isLoadingModels,
                                 dryRunEstimate = controller.dryRunEstimate,
+                                pinJobControlsToBottom = settings.pinJobControlsToBottom,
                                 isBusy = controller.editorBusy,
                                 statusMessage = controller.editorStatus,
                                 errorMessage = controller.editorError,

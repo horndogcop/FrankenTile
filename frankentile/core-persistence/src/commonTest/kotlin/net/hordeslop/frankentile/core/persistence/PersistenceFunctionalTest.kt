@@ -111,6 +111,7 @@ class PersistenceFunctionalTest {
                 themeMode = ThemeMode.DARK,
                 navigationLayoutMode = NavigationLayoutMode.MENU_DRIVEN,
                 hasInteractedWithApiKey = true,
+                pinJobControlsToBottom = true,
             ).rememberingEditorConfig(savedMode, savedTile)
         }
 
@@ -122,6 +123,7 @@ class PersistenceFunctionalTest {
         assertEquals(ThemeMode.DARK, loaded.themeMode)
         assertEquals(NavigationLayoutMode.MENU_DRIVEN, loaded.navigationLayoutMode)
         assertTrue(loaded.hasInteractedWithApiKey)
+        assertTrue(loaded.pinJobControlsToBottom)
         assertEquals(savedMode, loaded.lastModeConfig)
         assertEquals(savedTile, loaded.lastTileConfig)
         assertEquals("highly detailed botanical print", loaded.lastPrompt)
@@ -137,6 +139,7 @@ class PersistenceFunctionalTest {
         assertEquals(NavigationLayoutMode.ADAPTIVE, fallback.navigationLayoutMode)
         assertEquals(2, fallback.maxConcurrentTiles)
         assertEquals(false, fallback.hasInteractedWithApiKey)
+        assertEquals(false, fallback.pinJobControlsToBottom)
         assertNull(fallback.lastModeConfig)
         assertNull(fallback.lastTileConfig)
         assertEquals("", fallback.lastPrompt)

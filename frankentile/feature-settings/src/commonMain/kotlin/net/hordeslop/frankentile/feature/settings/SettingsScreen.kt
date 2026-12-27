@@ -254,6 +254,14 @@ fun SettingsScreen(
                     onUpdateSettings { it.copy(rememberLastSettings = checked) }
                 },
             )
+            FtSwitchRow(
+                label = "Pin job controls to bottom of Editor",
+                description = "Keeps the progress bar and action buttons anchored at the bottom while scrolling.",
+                checked = s.pinJobControlsToBottom,
+                onCheckedChange = { checked ->
+                    onUpdateSettings { it.copy(pinJobControlsToBottom = checked) }
+                },
+            )
             if (s.lastTileConfig != null || s.lastModeConfig != null || s.lastPrompt.isNotEmpty() || s.lastNegativePrompt.isNotEmpty()) {
                 FtOutlinedButton(
                     label = "Clear Remembered Editor Defaults",

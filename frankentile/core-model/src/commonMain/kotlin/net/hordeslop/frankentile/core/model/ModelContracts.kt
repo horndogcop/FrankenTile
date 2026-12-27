@@ -518,6 +518,7 @@ data class AppSettings(
     val lastModeConfig: UpscaleModeConfig? = null,
     val lastPrompt: String = "",
     val lastNegativePrompt: String = "",
+    val pinJobControlsToBottom: Boolean = false,
 ) {
     init {
         require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }

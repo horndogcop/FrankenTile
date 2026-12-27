@@ -54,6 +54,7 @@ data class EditorUiState(
     val availableModels: List<HordeModelInfo> = emptyList(),
     val isLoadingModels: Boolean = false,
     val dryRunEstimate: DryRunEstimate? = null,
+    val pinJobControlsToBottom: Boolean = false,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -154,20 +155,26 @@ fun EditorScreen(
                 onLoadSyntheticSample = onLoadSyntheticSample,
             )
 
-            EditorActionBar(
-                job = job,
-                activeState = effectiveJobState,
-                hasOutput = state.outputPreview != null,
-                isBusy = state.isBusy,
-                statusMessage = state.statusMessage,
-                onStartUpscale = onStartUpscale,
-                onPause = onPause,
-                onResume = onResume,
-                onCancel = onCancel,
-                onReStitchOffline = onReStitchOffline,
-                onExportOutput = onExportOutput,
-                onDuplicateJob = onDuplicateJob,
-            )
+            if (!state.pinJobControlsToBottom) {
+                EditorActionBar(
+                    job = job,
+                    activeState = effectiveJobState,
+                    hasOutput = state.outputPreview != null,
+                    isBusy = state.isBusy,
+                    statusMessage = state.statusMessage,
+                    onStartUpscale = onStartUpscale,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onCancel = onCancel,
+                    onReStitchOffline = onReStitchOffline,
+                    onExportOutput = onExportOutput,
+                    onDuplicateJob = onDuplicateJob,
+                )
+            } else {
+                state.statusMessage?.takeIf { it.isNotBlank() }?.let { msg ->
+                    FtBanner(message = msg)
+                }
+            }
         }
     }
 
@@ -211,43 +218,65 @@ fun EditorScreen(
         }
     }
 
-    Column(
-        modifier = modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        if (!visibleErrorText.isNullOrBlank()) {
-            FtBanner(message = visibleErrorText, isError = true)
-        }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isWideLayout = maxWidth >= 840.dp
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (!visibleErrorText.isNullOrBlank()) {
+                    FtBanner(message = visibleErrorText, isError = true)
+                }
 
-        BoxWithConstraints(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-        ) {
-            if (maxWidth >= 840.dp) {
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    previewContent(
-                        Modifier
-                            .weight(1.35f)
-                            .verticalScroll(rememberScrollState()),
-                    )
-                    controlsContent(
-                        Modifier
+                if (isWideLayout) {
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        previewContent(
+                            Modifier
+                                .weight(1.35f)
+                                .verticalScroll(rememberScrollState()),
+                        )
+                        controlsContent(
+                            Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
                             .weight(1f)
+                            .fillMaxWidth()
                             .verticalScroll(rememberScrollState()),
-                    )
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        previewContent(Modifier.fillMaxWidth())
+                        controlsContent(Modifier.fillMaxWidth())
+                    }
                 }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    previewContent(Modifier.fillMaxWidth())
-                    controlsContent(Modifier.fillMaxWidth())
-                }
+            }
+
+            if (state.pinJobControlsToBottom) {
+                PinnedJobControlsFooter(
+                    job = job,
+                    activeState = effectiveJobState,
+                    hasOutput = state.outputPreview != null,
+                    isBusy = state.isBusy,
+                    isWideLayout = isWideLayout,
+                    onStartUpscale = onStartUpscale,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onCancel = onCancel,
+                    onReStitchOffline = onReStitchOffline,
+                    onExportOutput = onExportOutput,
+                    onDuplicateJob = onDuplicateJob,
+                )
             }
         }
     }
