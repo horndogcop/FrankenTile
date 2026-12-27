@@ -39,15 +39,16 @@ compose.desktop {
             linux {
                 packageName = "frankentile"
                 shortcut = true
-                iconFile.set(project.file("src/main/resources/icon.svg"))
+                iconFile.set(project.file("src/main/resources/icon.png"))
             }
             windows {
                 menuGroup = "FrankenTile"
                 shortcut = true
+                iconFile.set(project.file("src/main/resources/icon.ico"))
             }
             macOS {
                 bundleID = "net.hordeslop.frankentile"
-                iconFile.set(project.file("src/main/resources/icon.svg"))
+                iconFile.set(project.file("src/main/resources/icon.icns"))
             }
         }
     }
