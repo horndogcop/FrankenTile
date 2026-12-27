@@ -155,31 +155,6 @@ fun SettingsScreen(
             }
         }
 
-        // Endpoint Card
-        FtSurfaceCard {
-            FtSectionHeader(
-                title = "AI Horde Endpoint",
-                subtitle = "Must use https:// (http:// permitted only for localhost / 127.0.0.1).",
-            )
-            FtLabeledField(
-                label = "Base URL",
-                value = baseUrlDraft,
-                onValueChange = { baseUrlDraft = it },
-                placeholder = AppSettings.DEFAULT_HORDE_BASE_URL,
-                keyboardType = KeyboardType.Uri,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FtButton(label = "Save URL", onClick = { onSaveBaseUrl(baseUrlDraft) })
-                FtOutlinedButton(
-                    label = "Reset Default",
-                    onClick = {
-                        baseUrlDraft = AppSettings.DEFAULT_HORDE_BASE_URL
-                        onSaveBaseUrl(AppSettings.DEFAULT_HORDE_BASE_URL)
-                    },
-                )
-            }
-        }
-
         // Concurrency & Polling Card
         FtSurfaceCard {
             FtSectionHeader(
@@ -302,6 +277,31 @@ fun SettingsScreen(
                     onUpdateSettings { it.copy(defaultTileConfig = it.defaultTileConfig.copy(stripTransparentRgb = checked)) }
                 },
             )
+        }
+
+        // Endpoint Card
+        FtSurfaceCard {
+            FtSectionHeader(
+                title = "AI Horde Endpoint",
+                subtitle = "Must use https:// (http:// permitted only for localhost / 127.0.0.1).",
+            )
+            FtLabeledField(
+                label = "Base URL",
+                value = baseUrlDraft,
+                onValueChange = { baseUrlDraft = it },
+                placeholder = AppSettings.DEFAULT_HORDE_BASE_URL,
+                keyboardType = KeyboardType.Uri,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FtButton(label = "Save URL", onClick = { onSaveBaseUrl(baseUrlDraft) })
+                FtOutlinedButton(
+                    label = "Reset Default",
+                    onClick = {
+                        baseUrlDraft = AppSettings.DEFAULT_HORDE_BASE_URL
+                        onSaveBaseUrl(AppSettings.DEFAULT_HORDE_BASE_URL)
+                    },
+                )
+            }
         }
 
         // Cache Management Card
