@@ -20,6 +20,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -40,6 +41,7 @@ import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtConfirmDialog
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
+import net.hordeslop.frankentile.ui.design.FtLinkRow
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
@@ -310,7 +312,15 @@ fun SettingsScreen(
             )
             FtKeyValueRow("License", "Apache-2.0 OR Unlicense")
             FtKeyValueRow("Client-Agent", AppSettings.DEFAULT_CLIENT_AGENT)
-            FtKeyValueRow("Source", "github.com/horndogcop/frankentile")
+            val uriHandler = LocalUriHandler.current
+            FtLinkRow(
+                label = "Source",
+                value = "github.com/horndogcop/frankentile",
+                contentDescription = "Open FrankenTile GitHub repository",
+                onClick = {
+                    runCatching { uriHandler.openUri("https://github.com/horndogcop/frankentile") }
+                },
+            )
             Text(
                 text = "No telemetry, no analytics, no accounts, and no backend proxy servers.",
                 style = MaterialTheme.typography.bodySmall,
