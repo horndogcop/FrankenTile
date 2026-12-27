@@ -294,4 +294,37 @@ class ModelContractsTest {
         assertEquals(false, nonNumeric.isApplicable)
         assertEquals(ConfigFeedbackSeverity.ERROR, nonNumeric.severity)
     }
+
+    @Test
+    fun validateTileSizeInputSupports1280And1536AndEnforcesModeLimits() {
+        val alchemist = UpscaleModeConfig.Alchemist()
+        val alch1280 = validateTileSizeInput("1280", alchemist)
+        assertEquals(1280, alch1280.parsedValue)
+        assertTrue(alch1280.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.WARNING, alch1280.severity)
+
+        val alch1536 = validateTileSizeInput("1536", alchemist)
+        assertEquals(1536, alch1536.parsedValue)
+        assertTrue(alch1536.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.WARNING, alch1536.severity)
+
+        val i2i2x = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 2.0)
+        assertEquals(2048, maxPlannableTileSize(i2i2x))
+        assertTrue(validateTileSizeInput("1536", i2i2x).isApplicable)
+
+        // At 4x scale, 1280*4 = 5120 > 4096 max output so it must report an error without crashing.
+        val i2i4x = UpscaleModeConfig.Img2Img(inlineUpscaleFactor = 4.0)
+        assertEquals(1024, maxPlannableTileSize(i2i4x))
+        val i2i4x1280 = validateTileSizeInput("1280", i2i4x)
+        assertEquals(false, i2i4x1280.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.ERROR, i2i4x1280.severity)
+
+        val nonMultiple = validateTileSizeInput("500", alchemist)
+        assertEquals(false, nonMultiple.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.ERROR, nonMultiple.severity)
+
+        val belowMin = validateTileSizeInput("32", alchemist)
+        assertEquals(false, belowMin.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.ERROR, belowMin.severity)
+    }
 }

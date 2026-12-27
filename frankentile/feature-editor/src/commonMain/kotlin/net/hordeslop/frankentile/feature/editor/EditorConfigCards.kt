@@ -34,7 +34,9 @@ import net.hordeslop.frankentile.core.model.HordeModelInfo
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.maxPlannableTileSize
 import net.hordeslop.frankentile.core.model.validateOverlapInput
+import net.hordeslop.frankentile.core.model.validateTileSizeInput
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtLabeledField
@@ -506,6 +508,19 @@ internal fun TilingConfigCard(
             subtitle = "${job.plan.cols} × ${job.plan.rows} = ${job.plan.totalTiles} tile(s)$actualTileLabel · overlap ${cfg.overlap} px",
         )
 
+        var tileSizeDraft by remember(job.id) { mutableStateOf(cfg.tileSize.toString()) }
+        LaunchedEffect(cfg.tileSize) {
+            if (tileSizeDraft.trim().toIntOrNull() != cfg.tileSize) {
+                tileSizeDraft = cfg.tileSize.toString()
+            }
+        }
+        val tileSliderMin = 256.coerceAtMost(maxPlannableTileSize(job.mode))
+        val tileSliderMax = maxPlannableTileSize(job.mode).coerceAtLeast(tileSliderMin)
+        val tilePresets = remember(tileSliderMax) {
+            listOf(256, 512, 768, 1024, 1280, 1536).filter { it <= tileSliderMax }
+        }
+        val tileSizeFeedback = validateTileSizeInput(tileSizeDraft, job.mode)
+
         var overlapDraft by remember(job.id) { mutableStateOf(cfg.overlap.toString()) }
         LaunchedEffect(cfg.overlap) {
             if (overlapDraft.trim().toIntOrNull() != cfg.overlap) {
@@ -518,15 +533,36 @@ internal fun TilingConfigCard(
         }
         val overlapFeedback = validateOverlapInput(overlapDraft, cfg.tileSize)
 
-        FtOptionRow(
+        val applyTileSize = { size: Int ->
+            val safeOverlap = min(cfg.overlap, (size / 2) - 1).coerceAtLeast(0)
+            overlapDraft = safeOverlap.toString()
+            onUpdateTileConfig(cfg.copy(tileSize = size, overlap = safeOverlap, featherWidthPx = safeOverlap))
+        }
+
+        FtSliderNumericField(
             label = "Max Tile Size (px)",
-            options = listOf(256, 512, 768, 1024),
-            selected = cfg.tileSize,
-            optionLabel = { "$it" },
-            onSelect = { size ->
-                val safeOverlap = min(cfg.overlap, (size / 2) - 1).coerceAtLeast(0)
-                overlapDraft = safeOverlap.toString()
-                onUpdateTileConfig(cfg.copy(tileSize = size, overlap = safeOverlap, featherWidthPx = safeOverlap))
+            valueText = tileSizeDraft,
+            onValueTextChange = { raw ->
+                tileSizeDraft = raw
+                val check = validateTileSizeInput(raw, job.mode)
+                if (check.isApplicable && check.parsedValue != null) {
+                    applyTileSize(check.parsedValue)
+                }
+            },
+            sliderValue = cfg.tileSize.toFloat(),
+            sliderRange = tileSliderMin.toFloat()..tileSliderMax.toFloat(),
+            onSliderValueChange = { raw ->
+                val snapped = (((raw / 64f).roundToInt()) * 64).coerceIn(tileSliderMin, tileSliderMax)
+                tileSizeDraft = snapped.toString()
+                applyTileSize(snapped)
+            },
+            feedbackSeverity = tileSizeFeedback.severity,
+            feedbackMessage = tileSizeFeedback.message,
+            quickPresets = tilePresets,
+            selectedPreset = cfg.tileSize,
+            onSelectPreset = { size ->
+                tileSizeDraft = size.toString()
+                applyTileSize(size)
             },
         )
 
