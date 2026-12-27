@@ -210,6 +210,9 @@ fun FrankenTileApp(
                             onDuplicateJob = {
                                 activeJob?.let { controller.duplicateJob(it) }
                             },
+                            onLoadTileOutput = { blobKey ->
+                                container.artifactCache.getBlob(blobKey)?.let { container.imageCodec.decodeRgba(it) }
+                            },
                         )
 
                         FrankenTileDestination.HISTORY -> HistoryScreen(

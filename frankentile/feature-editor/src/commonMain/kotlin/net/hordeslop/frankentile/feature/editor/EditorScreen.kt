@@ -98,6 +98,7 @@ fun EditorScreen(
     onExportOutput: () -> Unit,
     onClearPreUpscaleCache: () -> Unit = {},
     onDuplicateJob: () -> Unit = {},
+    onLoadTileOutput: suspend (blobKey: String) -> RawPixelImage? = { null },
     modifier: Modifier = Modifier,
 ) {
     val job = state.activeJob
@@ -139,6 +140,7 @@ fun EditorScreen(
     }
 
     val heatmapRenderer = remember { DefaultSeamHeatmapRenderer() }
+    val tileOutputBitmapCache = remember(job.id) { TileOutputBitmapCache(maxEntries = 12) }
     val sourceBitmap = remember(state.sourcePreview) {
         state.sourcePreview?.let { rawRgbaToImageBitmap(it.width, it.height, it.rgba) }
     }
@@ -233,6 +235,9 @@ fun EditorScreen(
                 tile = selectedRect,
                 tileStatus = effectiveJobState.tileStatuses[selectedRect.id] ?: TileStatus.QUEUED,
                 isRunning = effectiveJobState.status == JobStatus.RUNNING,
+                sourceImage = state.sourcePreview,
+                outputBitmapCache = tileOutputBitmapCache,
+                onLoadTileOutput = onLoadTileOutput,
                 onTestTile = { override -> onTestTile(selectedRect.id, override) },
                 onRetryTile = { override -> onRetryTile(selectedRect.id, override) },
             )
