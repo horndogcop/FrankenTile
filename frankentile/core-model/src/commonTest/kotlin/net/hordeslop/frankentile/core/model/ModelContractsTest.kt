@@ -192,4 +192,31 @@ class ModelContractsTest {
             UpscaleModeConfig.Img2Img(nsfw = true, censorNsfw = true)
         }
     }
+
+    @Test
+    fun img2ImgHiresFixAndInlineUpscalerValidateAndDeduplicatePostProcessing() {
+        val defaultMode = UpscaleModeConfig.Img2Img()
+        assertEquals(false, defaultMode.hiresFix)
+        assertNull(defaultMode.hiresFixDenoisingStrength)
+        assertNull(defaultMode.inlineUpscaler)
+        assertEquals(emptyList(), defaultMode.effectivePostProcessing())
+
+        val combined = defaultMode.copy(
+            hiresFix = true,
+            hiresFixDenoisingStrength = 0.45f,
+            inlineUpscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            inlinePostProcessing = listOf("GFPGAN", "RealESRGAN_x4plus", "  "),
+        )
+        assertEquals(listOf("RealESRGAN_x4plus", "GFPGAN"), combined.effectivePostProcessing())
+
+        assertFailsWith<IllegalArgumentException> {
+            UpscaleModeConfig.Img2Img(hiresFix = true, hiresFixDenoisingStrength = 0.0f)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            UpscaleModeConfig.Img2Img(hiresFix = true, hiresFixDenoisingStrength = 1.1f)
+        }
+        assertFailsWith<IllegalArgumentException> {
+            UpscaleModeConfig.Img2Img(hiresFix = true, hiresFixDenoisingStrength = Float.NaN)
+        }
+    }
 }

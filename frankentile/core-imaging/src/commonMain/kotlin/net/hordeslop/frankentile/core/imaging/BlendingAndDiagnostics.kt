@@ -316,8 +316,11 @@ class DefaultStreamingStitcher(
             (tile.paddedHeight * scale).roundToInt().coerceAtLeast(1)
         }
         val hasPadding = tile.padLeft > 0 || tile.padTop > 0 || tile.padRight > 0 || tile.padBottom > 0
+        val proportionalScaleMatch = expectedPaddedW > 0 && expectedPaddedH > 0 &&
+            raw.width > 0 && raw.height > 0 &&
+            abs((raw.width.toDouble() / expectedPaddedW.toDouble()) - (raw.height.toDouble() / expectedPaddedH.toDouble())) < 0.05
 
-        val cropped = if (raw.width == expectedPaddedW && raw.height == expectedPaddedH && hasPadding) {
+        val cropped = if ((raw.width == expectedPaddedW && raw.height == expectedPaddedH || proportionalScaleMatch) && hasPadding) {
             val ratioX = raw.width.toDouble() / tile.paddedWidth.coerceAtLeast(1).toDouble()
             val ratioY = raw.height.toDouble() / tile.paddedHeight.coerceAtLeast(1).toDouble()
             val rawContentW = (tile.srcWidth * ratioX).roundToInt().coerceIn(1, raw.width)

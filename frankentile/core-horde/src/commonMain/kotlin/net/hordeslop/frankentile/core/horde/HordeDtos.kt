@@ -95,6 +95,8 @@ internal data class GenerationParamsDto(
     val seed: String? = null,
     val n: Int = 1,
     @SerialName("post_processing") val postProcessing: List<String> = emptyList(),
+    @SerialName("hires_fix") val hiresFix: Boolean = false,
+    @SerialName("hires_fix_denoising_strength") val hiresFixDenoisingStrength: Float? = null,
 )
 
 @Serializable

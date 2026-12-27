@@ -734,4 +734,57 @@ class HordeClientFunctionalTest {
         assertEquals(false, payload2["nsfw"]!!.jsonPrimitive.boolean)
         assertEquals(false, payload2["censor_nsfw"]!!.jsonPrimitive.boolean)
     }
+
+    @Test
+    fun hiresFixAndInlineUpscalerSerializeAcrossDryRunAndSubmitImg2Img() = runTest {
+        val recordedBodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            val body = readBody(request)
+            recordedBodies += body
+            if (body.contains("\"dry_run\":true")) {
+                respond(
+                    """{"kudos":16.0,"resolved":{"models":["stable_diffusion"],"params":{"width":512,"height":512}}}""",
+                    HttpStatusCode.OK,
+                    jsonHeaders(),
+                )
+            } else {
+                respond("""{"id":"gen-hires"}""", HttpStatusCode.Accepted, jsonHeaders())
+            }
+        }
+        val client = createClient(engine)
+
+        val enabledMode = UpscaleModeConfig.Img2Img(
+            hiresFix = true,
+            hiresFixDenoisingStrength = 0.4f,
+            inlineUpscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            inlinePostProcessing = listOf("GFPGAN"),
+        )
+        val estimate = client.estimateI2iCost("key", 512, 512, enabledMode).getOrThrow()
+        assertEquals(16.0, estimate.kudos)
+
+        client.submitImg2Img("key", "UklGRg==", 512, 512, enabledMode, "42", false, true).getOrThrow()
+
+        val disabledWithStaleStrength = enabledMode.copy(hiresFix = false)
+        client.submitImg2Img("key", "UklGRg==", 512, 512, disabledWithStaleStrength, "42", false, true).getOrThrow()
+
+        val dryRunParams = testJson.parseToJsonElement(recordedBodies[0]).jsonObject["params"]!!.jsonObject
+        assertTrue(dryRunParams["hires_fix"]!!.jsonPrimitive.boolean)
+        assertEquals("0.4", dryRunParams["hires_fix_denoising_strength"]!!.jsonPrimitive.content)
+        assertEquals(
+            listOf("RealESRGAN_x4plus", "GFPGAN"),
+            dryRunParams["post_processing"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+
+        val submitParams = testJson.parseToJsonElement(recordedBodies[1]).jsonObject["params"]!!.jsonObject
+        assertTrue(submitParams["hires_fix"]!!.jsonPrimitive.boolean)
+        assertEquals("0.4", submitParams["hires_fix_denoising_strength"]!!.jsonPrimitive.content)
+        assertEquals(
+            listOf("RealESRGAN_x4plus", "GFPGAN"),
+            submitParams["post_processing"]!!.jsonArray.map { it.jsonPrimitive.content },
+        )
+
+        val disabledParams = testJson.parseToJsonElement(recordedBodies[2]).jsonObject["params"]!!.jsonObject
+        assertEquals(false, disabledParams["hires_fix"]!!.jsonPrimitive.boolean)
+        assertNull(disabledParams["hires_fix_denoising_strength"])
+    }
 }

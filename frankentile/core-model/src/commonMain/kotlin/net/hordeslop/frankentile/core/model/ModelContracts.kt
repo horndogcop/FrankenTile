@@ -270,6 +270,9 @@ sealed interface UpscaleModeConfig {
         val useSharedSeed: Boolean = true,
         val inlinePostProcessing: List<String> = emptyList(),
         val inlineUpscaleFactor: Double = 1.0,
+        val inlineUpscaler: AlchemistUpscaler? = null,
+        val hiresFix: Boolean = false,
+        val hiresFixDenoisingStrength: Float? = null,
         val nsfw: Boolean = false,
         val censorNsfw: Boolean = true,
         val preUpscale: PreUpscaleConfig = PreUpscaleConfig.Local(),
@@ -279,6 +282,13 @@ sealed interface UpscaleModeConfig {
             require(denoisingStrength in 0f..1f) { "denoisingStrength must be in 0..1" }
             require(steps > 0) { "steps must be positive" }
             require(cfgScale > 0f) { "cfgScale must be positive" }
+            require(
+                hiresFixDenoisingStrength == null ||
+                    (hiresFixDenoisingStrength.isFinite() &&
+                        hiresFixDenoisingStrength in MIN_HIRES_FIX_DENOISING_STRENGTH..MAX_HIRES_FIX_DENOISING_STRENGTH),
+            ) {
+                "hiresFixDenoisingStrength must be in $MIN_HIRES_FIX_DENOISING_STRENGTH..$MAX_HIRES_FIX_DENOISING_STRENGTH"
+            }
             require(!(nsfw && censorNsfw)) { "nsfw and censorNsfw are mutually exclusive and cannot both be true" }
             require(
                 inlineUpscaleFactor.isFinite() &&
@@ -290,6 +300,16 @@ sealed interface UpscaleModeConfig {
 
         override val scaleFactor: Double get() = inlineUpscaleFactor
 
+        fun effectivePostProcessing(): List<String> = buildList {
+            inlineUpscaler?.apiName?.let(::add)
+            for (entry in inlinePostProcessing) {
+                val clean = entry.trim()
+                if (clean.isNotEmpty() && clean !in this) {
+                    add(clean)
+                }
+            }
+        }
+
         fun withNsfw(enabled: Boolean): Img2Img = if (enabled) {
             copy(nsfw = true, censorNsfw = false)
         } else {
@@ -300,6 +320,11 @@ sealed interface UpscaleModeConfig {
             copy(nsfw = false, censorNsfw = true)
         } else {
             copy(censorNsfw = false)
+        }
+
+        companion object {
+            const val MIN_HIRES_FIX_DENOISING_STRENGTH = 0.01f
+            const val MAX_HIRES_FIX_DENOISING_STRENGTH = 1.0f
         }
     }
 }

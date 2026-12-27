@@ -374,6 +374,72 @@ internal fun ModeConfigCard(
                     onClearPreUpscaleCache = onClearPreUpscaleCache,
                 )
 
+                FtSectionHeader(
+                    title = "Hires Fix & Inline Upscaler",
+                    subtitle = "AI Horde worker-side 2-pass refinement (hires_fix) and optional post_processing upscaler.",
+                )
+
+                FtSwitchRow(
+                    label = "Enable hires_fix",
+                    description = "Runs diffusion at base resolution before upscaling to tile target. Increases kudos cost and requires workers with hires_fix support.",
+                    checked = mode.hiresFix,
+                    onCheckedChange = { enabled -> onUpdateMode(mode.copy(hiresFix = enabled)) },
+                )
+
+                if (mode.hiresFix) {
+                    FtBanner(
+                        message = "hires_fix adds a second diffusion pass inside the worker (higher kudos cost; best when requested tile output exceeds model native resolution).",
+                    )
+                    FtSwitchRow(
+                        label = "Custom hires_fix denoising strength",
+                        description = "Override the worker's default second-pass denoising strength (0.05–1.00).",
+                        checked = mode.hiresFixDenoisingStrength != null,
+                        onCheckedChange = { custom ->
+                            val nextStrength = if (custom) (mode.hiresFixDenoisingStrength ?: 0.45f) else null
+                            onUpdateMode(mode.copy(hiresFixDenoisingStrength = nextStrength))
+                        },
+                    )
+                    val strength = mode.hiresFixDenoisingStrength
+                    if (strength != null) {
+                        Text(
+                            text = "Hires fix denoising strength: ${formatDecimal(strength.toDouble(), 2)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Slider(
+                            value = strength,
+                            onValueChange = { raw ->
+                                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(
+                                    0.05f,
+                                    UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH,
+                                )
+                                onUpdateMode(mode.copy(hiresFixDenoisingStrength = snapped))
+                            },
+                            valueRange = 0.05f..UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH,
+                            modifier = Modifier.semantics {
+                                contentDescription = "Hires fix denoising strength"
+                                stateDescription = formatDecimal(strength.toDouble(), 2)
+                            },
+                        )
+                    }
+                }
+
+                val inlineUpscalerOptions = remember { listOf<AlchemistUpscaler?>(null) + AlchemistUpscaler.entries }
+                FtOptionRow(
+                    label = "Inline Upscaler (post_processing)",
+                    options = inlineUpscalerOptions,
+                    selected = mode.inlineUpscaler,
+                    optionLabel = { it?.let { upscaler -> "${upscaler.apiName} (${upscaler.scaleFactor}×)" } ?: "None" },
+                    onSelect = { chosen -> onUpdateMode(mode.copy(inlineUpscaler = chosen)) },
+                )
+                if (mode.inlineUpscaler != null) {
+                    Text(
+                        text = "Worker applies ${mode.inlineUpscaler.apiName} in post_processing after img2img diffusion (increases kudos cost; returned pixels are reconciled to tile target dimensions).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
                 FtSwitchRow(
                     label = "Use shared seed across tiles",
                     checked = mode.useSharedSeed,
