@@ -432,9 +432,10 @@ internal fun ModeConfigCard(
                     optionLabel = { it?.let { upscaler -> "${upscaler.apiName} (${upscaler.scaleFactor}×)" } ?: "None" },
                     onSelect = { chosen -> onUpdateMode(mode.copy(inlineUpscaler = chosen)) },
                 )
-                if (mode.inlineUpscaler != null) {
+                val selectedInlineUpscaler = mode.inlineUpscaler
+                if (selectedInlineUpscaler != null) {
                     Text(
-                        text = "Worker applies ${mode.inlineUpscaler.apiName} in post_processing after img2img diffusion (increases kudos cost; returned pixels are reconciled to tile target dimensions).",
+                        text = "Worker applies ${selectedInlineUpscaler.apiName} in post_processing after img2img diffusion (increases kudos cost; returned pixels are reconciled to tile target dimensions).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
