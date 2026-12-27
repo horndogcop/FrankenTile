@@ -160,4 +160,36 @@ class ModelContractsTest {
         assertNull(parsePollIntervalSecondsToMs("NaN"))
         assertNull(parsePollIntervalSecondsToMs("Infinity"))
     }
+
+    @Test
+    fun img2ImgNsfwAndCensorNsfwAreMutuallyExclusiveWhileAllowingNeither() {
+        val defaultMode = UpscaleModeConfig.Img2Img()
+        assertEquals(false, defaultMode.nsfw)
+        assertTrue(defaultMode.censorNsfw)
+
+        // Enabling NSFW turns off censorNsfw.
+        val allowNsfw = defaultMode.withNsfw(true)
+        assertTrue(allowNsfw.nsfw)
+        assertEquals(false, allowNsfw.censorNsfw)
+
+        // Disabling NSFW leaves both unset (neither).
+        val neither = allowNsfw.withNsfw(false)
+        assertEquals(false, neither.nsfw)
+        assertEquals(false, neither.censorNsfw)
+
+        // Enabling censorNsfw from NSFW turns off nsfw.
+        val censoredFromNsfw = allowNsfw.withCensorNsfw(true)
+        assertEquals(false, censoredFromNsfw.nsfw)
+        assertTrue(censoredFromNsfw.censorNsfw)
+
+        // Disabling censorNsfw leaves both unset (neither).
+        val neitherAgain = censoredFromNsfw.withCensorNsfw(false)
+        assertEquals(false, neitherAgain.nsfw)
+        assertEquals(false, neitherAgain.censorNsfw)
+
+        // Direct conflicting construction is rejected.
+        assertFailsWith<IllegalArgumentException> {
+            UpscaleModeConfig.Img2Img(nsfw = true, censorNsfw = true)
+        }
+    }
 }

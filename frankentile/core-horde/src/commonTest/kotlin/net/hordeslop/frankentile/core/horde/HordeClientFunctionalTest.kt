@@ -703,4 +703,35 @@ class HordeClientFunctionalTest {
         pacer.awaitPermit(minIntervalMs = 0L, maxIntervalMs = 5_000L)
         assertEquals(listOf(20_000L), delays)
     }
+
+    @Test
+    fun submitImg2ImgSerializesAllThreeNsfwAndCensorNsfwStatesAccurately() = runTest {
+        val recordedBodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            recordedBodies += readBody(request)
+            respond("""{"id":"gen-nsfw"}""", HttpStatusCode.Accepted, jsonHeaders())
+        }
+        val client = createClient(engine)
+
+        val modes = listOf(
+            UpscaleModeConfig.Img2Img(), // nsfw=false, censorNsfw=true
+            UpscaleModeConfig.Img2Img().withNsfw(true), // nsfw=true, censorNsfw=false
+            UpscaleModeConfig.Img2Img().withCensorNsfw(false), // nsfw=false, censorNsfw=false
+        )
+        modes.forEach { mode ->
+            client.submitImg2Img("key", "UklGRg==", 512, 512, mode, "1", false, true).getOrThrow()
+        }
+
+        val payload0 = testJson.parseToJsonElement(recordedBodies[0]).jsonObject
+        assertEquals(false, payload0["nsfw"]!!.jsonPrimitive.boolean)
+        assertEquals(true, payload0["censor_nsfw"]!!.jsonPrimitive.boolean)
+
+        val payload1 = testJson.parseToJsonElement(recordedBodies[1]).jsonObject
+        assertEquals(true, payload1["nsfw"]!!.jsonPrimitive.boolean)
+        assertEquals(false, payload1["censor_nsfw"]!!.jsonPrimitive.boolean)
+
+        val payload2 = testJson.parseToJsonElement(recordedBodies[2]).jsonObject
+        assertEquals(false, payload2["nsfw"]!!.jsonPrimitive.boolean)
+        assertEquals(false, payload2["censor_nsfw"]!!.jsonPrimitive.boolean)
+    }
 }

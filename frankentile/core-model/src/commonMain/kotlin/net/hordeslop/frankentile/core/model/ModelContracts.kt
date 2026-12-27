@@ -279,6 +279,7 @@ sealed interface UpscaleModeConfig {
             require(denoisingStrength in 0f..1f) { "denoisingStrength must be in 0..1" }
             require(steps > 0) { "steps must be positive" }
             require(cfgScale > 0f) { "cfgScale must be positive" }
+            require(!(nsfw && censorNsfw)) { "nsfw and censorNsfw are mutually exclusive and cannot both be true" }
             require(
                 inlineUpscaleFactor.isFinite() &&
                     inlineUpscaleFactor in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR,
@@ -288,6 +289,18 @@ sealed interface UpscaleModeConfig {
         }
 
         override val scaleFactor: Double get() = inlineUpscaleFactor
+
+        fun withNsfw(enabled: Boolean): Img2Img = if (enabled) {
+            copy(nsfw = true, censorNsfw = false)
+        } else {
+            copy(nsfw = false)
+        }
+
+        fun withCensorNsfw(enabled: Boolean): Img2Img = if (enabled) {
+            copy(nsfw = false, censorNsfw = true)
+        } else {
+            copy(censorNsfw = false)
+        }
     }
 }
 

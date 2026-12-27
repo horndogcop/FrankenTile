@@ -391,6 +391,19 @@ internal fun ModeConfigCard(
                     )
                 }
 
+                FtSwitchRow(
+                    label = "Allow NSFW",
+                    description = "Permits unfiltered generation on AI Horde (mutually exclusive with Censor NSFW).",
+                    checked = mode.nsfw,
+                    onCheckedChange = { enabled -> onUpdateMode(mode.withNsfw(enabled)) },
+                )
+                FtSwitchRow(
+                    label = "Censor NSFW",
+                    description = "Requests server-side censoring of NSFW outputs (mutually exclusive with Allow NSFW).",
+                    checked = mode.censorNsfw,
+                    onCheckedChange = { enabled -> onUpdateMode(mode.withCensorNsfw(enabled)) },
+                )
+
                 if (dryRunEstimate != null) {
                     FtBanner(
                         message = "Dry-run estimate: ${formatDecimal(dryRunEstimate.kudos, 2)} kudos per tile" +
