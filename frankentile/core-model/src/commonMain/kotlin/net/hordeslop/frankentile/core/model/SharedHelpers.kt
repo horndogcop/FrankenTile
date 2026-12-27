@@ -75,3 +75,19 @@ fun formatCleanDecimal(value: Double, maxDecimals: Int = 1): String =
     formatDecimal(value, maxDecimals).let { formatted ->
         if ('.' in formatted) formatted.trimEnd('0').trimEnd('.') else formatted
     }
+
+/** Formats a millisecond poll interval as clean seconds (e.g. `2000L` → `"2"`, `2500L` → `"2.5"`). */
+fun formatPollIntervalSeconds(intervalMs: Long): String =
+    formatCleanDecimal(intervalMs.toDouble() / 1_000.0, maxDecimals = 3)
+
+/**
+ * Parses a decimal seconds string (supporting `.` or `,` decimal separators) into milliseconds,
+ * returning `null` for blank, non-numeric, non-finite, negative, or out-of-range inputs.
+ */
+fun parsePollIntervalSecondsToMs(raw: String): Long? {
+    val normalized = raw.trim().replace(',', '.')
+    if (normalized.isEmpty()) return null
+    val seconds = normalized.toDoubleOrNull() ?: return null
+    if (!seconds.isFinite() || seconds < 0.0 || seconds > 86_400.0) return null
+    return (seconds * 1_000.0).roundToLong()
+}

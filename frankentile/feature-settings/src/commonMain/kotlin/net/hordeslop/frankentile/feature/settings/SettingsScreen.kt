@@ -31,6 +31,8 @@ import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.model.formatPollIntervalSeconds
+import net.hordeslop.frankentile.core.model.parsePollIntervalSecondsToMs
 import net.hordeslop.frankentile.core.platform.platformArtifactStorageDescription
 import net.hordeslop.frankentile.core.platform.platformKeyStorageNote
 import net.hordeslop.frankentile.ui.design.FtBanner
@@ -76,8 +78,12 @@ fun SettingsScreen(
     val s = state.settings
     var keyDraft by remember(state.apiKeyInput) { mutableStateOf(state.apiKeyInput) }
     var baseUrlDraft by remember(s.hordeBaseUrl) { mutableStateOf(s.hordeBaseUrl) }
-    var minPollDraft by remember(s.minPollIntervalMs) { mutableStateOf(s.minPollIntervalMs.toString()) }
-    var maxPollDraft by remember(s.maxPollIntervalMs) { mutableStateOf(s.maxPollIntervalMs.toString()) }
+    var minPollDraft by remember(s.minPollIntervalMs) {
+        mutableStateOf(formatPollIntervalSeconds(s.minPollIntervalMs))
+    }
+    var maxPollDraft by remember(s.maxPollIntervalMs) {
+        mutableStateOf(formatPollIntervalSeconds(s.maxPollIntervalMs))
+    }
     var confirmClearCache by remember { mutableStateOf(false) }
 
     Column(
@@ -146,8 +152,8 @@ fun SettingsScreen(
                 optionLabel = { it.toString() },
                 onSelect = { count -> onUpdateSettings { it.copy(autoRetryCount = count) } },
             )
-            val parsedMinPoll = minPollDraft.trim().toLongOrNull()
-            val parsedMaxPoll = maxPollDraft.trim().toLongOrNull()
+            val parsedMinPoll = parsePollIntervalSecondsToMs(minPollDraft)
+            val parsedMaxPoll = parsePollIntervalSecondsToMs(maxPollDraft)
             val minPollInvalid = parsedMinPoll == null || parsedMinPoll < 100L
             val maxPollInvalid = parsedMaxPoll == null || parsedMaxPoll < (parsedMinPoll ?: 100L)
             Row(
@@ -155,19 +161,19 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FtLabeledField(
-                    label = "Min Poll (ms)",
+                    label = "Min Poll (s)",
                     value = minPollDraft,
                     onValueChange = { minPollDraft = it },
-                    keyboardType = KeyboardType.Number,
+                    keyboardType = KeyboardType.Decimal,
                     isError = minPollInvalid,
-                    supportingText = if (minPollInvalid) "≥ 100 ms" else null,
+                    supportingText = if (minPollInvalid) "≥ 0.1 s" else null,
                     modifier = Modifier.weight(1f),
                 )
                 FtLabeledField(
-                    label = "Max Poll (ms)",
+                    label = "Max Poll (s)",
                     value = maxPollDraft,
                     onValueChange = { maxPollDraft = it },
-                    keyboardType = KeyboardType.Number,
+                    keyboardType = KeyboardType.Decimal,
                     isError = maxPollInvalid,
                     supportingText = if (maxPollInvalid) "≥ Min Poll" else null,
                     modifier = Modifier.weight(1f),
@@ -179,8 +185,8 @@ fun SettingsScreen(
                 onClick = {
                     val minMs = parsedMinPoll ?: return@FtOutlinedButton
                     val maxMs = parsedMaxPoll ?: return@FtOutlinedButton
-                    minPollDraft = minMs.toString()
-                    maxPollDraft = maxMs.toString()
+                    minPollDraft = formatPollIntervalSeconds(minMs)
+                    maxPollDraft = formatPollIntervalSeconds(maxMs)
                     onUpdateSettings { it.copy(minPollIntervalMs = minMs, maxPollIntervalMs = maxMs) }
                 },
             )

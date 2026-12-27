@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ModelContractsTest {
@@ -140,5 +141,23 @@ class ModelContractsTest {
         assertEquals(1, ceilDiv(512, 512))
         assertEquals(2, ceilDiv(513, 512))
         assertFailsWith<IllegalArgumentException> { ceilDiv(10, 0) }
+    }
+
+    @Test
+    fun pollIntervalSecondsFormattingAndParsingPreserveDecimalsCleanly() {
+        assertEquals("2", formatPollIntervalSeconds(2_000L))
+        assertEquals("2.5", formatPollIntervalSeconds(2_500L))
+        assertEquals("1.25", formatPollIntervalSeconds(1_250L))
+        assertEquals("0.1", formatPollIntervalSeconds(100L))
+        assertEquals("15", formatPollIntervalSeconds(15_000L))
+
+        assertEquals(1_500L, parsePollIntervalSecondsToMs("1.5"))
+        assertEquals(250L, parsePollIntervalSecondsToMs("0,25"))
+        assertEquals(2_000L, parsePollIntervalSecondsToMs(" 2.0 "))
+        assertNull(parsePollIntervalSecondsToMs(""))
+        assertNull(parsePollIntervalSecondsToMs("abc"))
+        assertNull(parsePollIntervalSecondsToMs("-1"))
+        assertNull(parsePollIntervalSecondsToMs("NaN"))
+        assertNull(parsePollIntervalSecondsToMs("Infinity"))
     }
 }
