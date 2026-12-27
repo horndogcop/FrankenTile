@@ -34,12 +34,14 @@ import net.hordeslop.frankentile.core.model.HordeModelInfo
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.validateOverlapInput
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
+import net.hordeslop.frankentile.ui.design.FtSliderNumericField
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.displayLabel
@@ -504,6 +506,18 @@ internal fun TilingConfigCard(
             subtitle = "${job.plan.cols} × ${job.plan.rows} = ${job.plan.totalTiles} tile(s)$actualTileLabel · overlap ${cfg.overlap} px",
         )
 
+        var overlapDraft by remember(job.id) { mutableStateOf(cfg.overlap.toString()) }
+        LaunchedEffect(cfg.overlap) {
+            if (overlapDraft.trim().toIntOrNull() != cfg.overlap) {
+                overlapDraft = cfg.overlap.toString()
+            }
+        }
+        val overlapSliderMax = min(256, (cfg.tileSize / 2) - 1).coerceAtLeast(0)
+        val overlapPresets = remember(cfg.tileSize) {
+            listOf(0, 32, 64, 96, 128, 256).filter { it < cfg.tileSize / 2 }
+        }
+        val overlapFeedback = validateOverlapInput(overlapDraft, cfg.tileSize)
+
         FtOptionRow(
             label = "Max Tile Size (px)",
             options = listOf(256, 512, 768, 1024),
@@ -511,17 +525,39 @@ internal fun TilingConfigCard(
             optionLabel = { "$it" },
             onSelect = { size ->
                 val safeOverlap = min(cfg.overlap, (size / 2) - 1).coerceAtLeast(0)
+                overlapDraft = safeOverlap.toString()
                 onUpdateTileConfig(cfg.copy(tileSize = size, overlap = safeOverlap, featherWidthPx = safeOverlap))
             },
         )
 
-        val overlapOptions = listOf(0, 32, 64, 96, 128).filter { it < cfg.tileSize / 2 }
-        FtOptionRow(
+        FtSliderNumericField(
             label = "Overlap (px)",
-            options = overlapOptions,
-            selected = overlapOptions.firstOrNull { it == cfg.overlap } ?: overlapOptions.last(),
-            optionLabel = { "$it" },
-            onSelect = { overlap ->
+            valueText = overlapDraft,
+            onValueTextChange = { raw ->
+                overlapDraft = raw
+                val check = validateOverlapInput(raw, cfg.tileSize)
+                if (check.isApplicable && check.parsedValue != null) {
+                    onUpdateTileConfig(
+                        cfg.copy(
+                            overlap = check.parsedValue,
+                            featherWidthPx = check.parsedValue,
+                        ),
+                    )
+                }
+            },
+            sliderValue = cfg.overlap.toFloat(),
+            sliderRange = 0f..overlapSliderMax.toFloat(),
+            onSliderValueChange = { raw ->
+                val snapped = (((raw / 16f).roundToInt()) * 16).coerceIn(0, overlapSliderMax)
+                overlapDraft = snapped.toString()
+                onUpdateTileConfig(cfg.copy(overlap = snapped, featherWidthPx = snapped))
+            },
+            feedbackSeverity = overlapFeedback.severity,
+            feedbackMessage = overlapFeedback.message,
+            quickPresets = overlapPresets,
+            selectedPreset = cfg.overlap,
+            onSelectPreset = { overlap ->
+                overlapDraft = overlap.toString()
                 onUpdateTileConfig(cfg.copy(overlap = overlap, featherWidthPx = overlap))
             },
         )

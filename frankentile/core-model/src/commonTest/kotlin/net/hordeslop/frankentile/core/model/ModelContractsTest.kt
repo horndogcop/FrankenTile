@@ -262,4 +262,36 @@ class ModelContractsTest {
         assertEquals("", cleared.lastPrompt)
         assertEquals("", cleared.lastNegativePrompt)
     }
+
+    @Test
+    fun validateOverlapInputSupports256AndFlagsWarningsAndErrorsWithoutCrashing() {
+        val valid256 = validateOverlapInput("256", tileSize = 1024)
+        assertEquals(256, valid256.parsedValue)
+        assertTrue(valid256.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.NONE, valid256.severity)
+
+        val highWarning = validateOverlapInput("256", tileSize = 768)
+        assertEquals(256, highWarning.parsedValue)
+        assertTrue(highWarning.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.NONE, highWarning.severity)
+
+        val highOverlapWarning = validateOverlapInput("300", tileSize = 768)
+        assertEquals(300, highOverlapWarning.parsedValue)
+        assertTrue(highOverlapWarning.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.WARNING, highOverlapWarning.severity)
+
+        val halfError = validateOverlapInput("256", tileSize = 512)
+        assertEquals(256, halfError.parsedValue)
+        assertEquals(false, halfError.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.ERROR, halfError.severity)
+
+        val negativeError = validateOverlapInput("-8", tileSize = 512)
+        assertEquals(false, negativeError.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.ERROR, negativeError.severity)
+
+        val nonNumeric = validateOverlapInput("abc", tileSize = 512)
+        assertNull(nonNumeric.parsedValue)
+        assertEquals(false, nonNumeric.isApplicable)
+        assertEquals(ConfigFeedbackSeverity.ERROR, nonNumeric.severity)
+    }
 }

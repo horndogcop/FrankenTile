@@ -8,9 +8,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,6 +22,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -30,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,11 +48,13 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.mohamedrejeb.calf.ui.toggle.AdaptiveSwitch
+import net.hordeslop.frankentile.core.model.ConfigFeedbackSeverity
 import net.hordeslop.frankentile.core.model.ThemeMode
 
 object FrankenTileColors {
@@ -328,6 +335,133 @@ fun FtLabeledField(
         },
         modifier = modifier.fillMaxWidth(),
     )
+}
+
+@Composable
+fun FtSliderNumericField(
+    label: String,
+    valueText: String,
+    onValueTextChange: (String) -> Unit,
+    sliderValue: Float,
+    sliderRange: ClosedFloatingPointRange<Float>,
+    onSliderValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    unitLabel: String = "px",
+    feedbackSeverity: ConfigFeedbackSeverity = ConfigFeedbackSeverity.NONE,
+    feedbackMessage: String? = null,
+    quickPresets: List<Int> = emptyList(),
+    selectedPreset: Int? = null,
+    onSelectPreset: ((Int) -> Unit)? = null,
+) {
+    val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
+    val isWarning = feedbackSeverity == ConfigFeedbackSeverity.WARNING
+    val fieldColors = when (feedbackSeverity) {
+        ConfigFeedbackSeverity.WARNING -> OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = FrankenTileColors.Warning,
+            unfocusedBorderColor = FrankenTileColors.Warning,
+            focusedLabelColor = FrankenTileColors.Warning,
+            unfocusedLabelColor = FrankenTileColors.Warning,
+            cursorColor = FrankenTileColors.Warning,
+        )
+        else -> OutlinedTextFieldDefaults.colors()
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Slider(
+                value = sliderValue.coerceIn(sliderRange.start, sliderRange.endInclusive),
+                onValueChange = onSliderValueChange,
+                valueRange = sliderRange,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics {
+                        contentDescription = label
+                        stateDescription = "${valueText.ifBlank { "0" }} $unitLabel"
+                    },
+            )
+            OutlinedTextField(
+                value = valueText,
+                onValueChange = onValueTextChange,
+                singleLine = true,
+                isError = isError,
+                colors = fieldColors,
+                suffix = { Text(unitLabel, style = MaterialTheme.typography.labelMedium) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier
+                    .width(120.dp)
+                    .semantics { contentDescription = "$label manual input" },
+            )
+        }
+        if (quickPresets.isNotEmpty() && onSelectPreset != null) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                quickPresets.forEach { preset ->
+                    val isSelected = selectedPreset == preset
+                    OutlinedButton(
+                        onClick = { onSelectPreset(preset) },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 40.dp)
+                            .semantics {
+                                this.selected = isSelected
+                                role = Role.RadioButton
+                            },
+                        border = BorderStroke(
+                            width = if (isSelected) 1.5.dp else 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (isSelected) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                            } else {
+                                Color.Transparent
+                            },
+                            contentColor = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        ),
+                    ) {
+                        Text(text = "$preset", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+        if (!feedbackMessage.isNullOrBlank()) {
+            val messageColor = when (feedbackSeverity) {
+                ConfigFeedbackSeverity.ERROR -> MaterialTheme.colorScheme.error
+                ConfigFeedbackSeverity.WARNING -> FrankenTileColors.Warning
+                ConfigFeedbackSeverity.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Text(
+                text = feedbackMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = messageColor,
+                modifier = if (isError || isWarning) {
+                    Modifier.semantics {
+                        liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
+                    }
+                } else {
+                    Modifier
+                },
+            )
+        }
+    }
 }
 
 /** Confirmation dialog guarding destructive or interruptive user actions. */
