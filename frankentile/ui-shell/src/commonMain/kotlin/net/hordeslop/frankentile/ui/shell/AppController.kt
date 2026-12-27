@@ -106,7 +106,14 @@ internal class AppController(
         hasStoredApiKey = loadedKey.isNotBlank()
         cacheBytes = container.artifactCache.totalBytes()
         if (loadedKey.isNotBlank()) {
+            markApiKeyInteracted()
             validateAndSaveApiKey(loadedKey, saveIfValid = false)
+        }
+    }
+
+    private suspend fun markApiKeyInteracted() {
+        container.settingsStore.update { current ->
+            if (current.hasInteractedWithApiKey) current else current.copy(hasInteractedWithApiKey = true)
         }
     }
 
@@ -132,6 +139,9 @@ internal class AppController(
         val trimmed = rawKey.trim()
         val lookupKey = trimmed.ifEmpty { AppSettings.ANONYMOUS_API_KEY }
         try {
+            if (saveIfValid) {
+                markApiKeyInteracted()
+            }
             container.hordeClient.findUser(apiKey = lookupKey)
                 .onSuccess { quota ->
                     settingsQuota = quota
@@ -520,6 +530,7 @@ internal class AppController(
         scope.launch {
             settingsError = null
             apiKeyError = null
+            markApiKeyInteracted()
             val trimmed = rawKey.trim()
             if (trimmed.isEmpty()) {
                 container.secureKeyStore.clearApiKey()
@@ -543,6 +554,7 @@ internal class AppController(
 
     fun useAnonymousKey() {
         scope.launch {
+            markApiKeyInteracted()
             container.secureKeyStore.clearApiKey()
             storedApiKey = ""
             hasStoredApiKey = false

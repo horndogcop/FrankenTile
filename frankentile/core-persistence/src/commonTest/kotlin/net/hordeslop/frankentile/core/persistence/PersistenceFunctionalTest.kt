@@ -90,6 +90,7 @@ class PersistenceFunctionalTest {
                 maxConcurrentTiles = 4,
                 themeMode = ThemeMode.DARK,
                 navigationLayoutMode = NavigationLayoutMode.MENU_DRIVEN,
+                hasInteractedWithApiKey = true,
             )
         }
 
@@ -100,6 +101,7 @@ class PersistenceFunctionalTest {
         assertEquals(4, loaded.maxConcurrentTiles)
         assertEquals(ThemeMode.DARK, loaded.themeMode)
         assertEquals(NavigationLayoutMode.MENU_DRIVEN, loaded.navigationLayoutMode)
+        assertTrue(loaded.hasInteractedWithApiKey)
 
         // Corrupt JSON falls back cleanly to defaults and reports error.
         disk.write("settings.json", "{not valid json")
@@ -110,6 +112,7 @@ class PersistenceFunctionalTest {
         assertEquals(ThemeMode.SYSTEM, fallback.themeMode)
         assertEquals(NavigationLayoutMode.ADAPTIVE, fallback.navigationLayoutMode)
         assertEquals(2, fallback.maxConcurrentTiles)
+        assertEquals(false, fallback.hasInteractedWithApiKey)
     }
 
     @Test

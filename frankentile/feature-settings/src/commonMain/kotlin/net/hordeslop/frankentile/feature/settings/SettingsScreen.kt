@@ -100,59 +100,20 @@ fun SettingsScreen(
             FtBanner(message = state.errorMessage, isError = true)
         }
 
-        // API Key Card
-        FtSurfaceCard {
-            FtSectionHeader(
-                title = "AI Horde API Key",
-                subtitle = "Enter your personal AI Horde API key or leave blank for anonymous access (0000000000). Validate to confirm your account name and kudos balance.",
+        val moveApiKeyToAdvanced = s.hasInteractedWithApiKey || state.hasStoredApiKey
+
+        if (!moveApiKeyToAdvanced) {
+            ApiKeySettingsCard(
+                keyDraft = keyDraft,
+                onKeyDraftChange = { keyDraft = it },
+                state = state,
+                onValidateAndSaveApiKey = onValidateAndSaveApiKey,
+                onSaveApiKey = onSaveApiKey,
+                onClearApiKey = {
+                    keyDraft = ""
+                    onClearApiKey()
+                },
             )
-            FtLabeledField(
-                label = "API Key",
-                value = keyDraft,
-                onValueChange = { keyDraft = it },
-                placeholder = if (state.hasStoredApiKey) "Stored key loaded" else AppSettings.ANONYMOUS_API_KEY,
-                isPassword = true,
-                supportingText = platformKeyStorageNote(),
-            )
-            if (state.isVerifying) {
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .semantics { contentDescription = "Verifying AI Horde API key" },
-                )
-            }
-            if (!state.apiKeyStatusMessage.isNullOrBlank()) {
-                FtBanner(message = state.apiKeyStatusMessage)
-            }
-            if (!state.apiKeyErrorMessage.isNullOrBlank()) {
-                FtBanner(message = state.apiKeyErrorMessage, isError = true)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FtButton(
-                    label = if (state.isVerifying) "Validating…" else "Validate & Save",
-                    onClick = { onValidateAndSaveApiKey(keyDraft) },
-                    enabled = !state.isVerifying,
-                )
-                FtOutlinedButton(
-                    label = "Save Without Check",
-                    onClick = { onSaveApiKey(keyDraft) },
-                    enabled = !state.isVerifying,
-                )
-                FtOutlinedButton(
-                    label = "Use Anonymous",
-                    onClick = {
-                        keyDraft = ""
-                        onClearApiKey()
-                    },
-                    enabled = !state.isVerifying,
-                )
-            }
-            state.verifiedQuota?.let { quota ->
-                FtQuotaSummaryCard(quota = quota)
-            }
         }
 
         // Concurrency & Polling Card
@@ -279,6 +240,20 @@ fun SettingsScreen(
             )
         }
 
+        if (moveApiKeyToAdvanced) {
+            ApiKeySettingsCard(
+                keyDraft = keyDraft,
+                onKeyDraftChange = { keyDraft = it },
+                state = state,
+                onValidateAndSaveApiKey = onValidateAndSaveApiKey,
+                onSaveApiKey = onSaveApiKey,
+                onClearApiKey = {
+                    keyDraft = ""
+                    onClearApiKey()
+                },
+            )
+        }
+
         // Endpoint Card
         FtSurfaceCard {
             FtSectionHeader(
@@ -349,5 +324,66 @@ fun SettingsScreen(
             },
             onDismiss = { confirmClearCache = false },
         )
+    }
+}
+
+@Composable
+private fun ApiKeySettingsCard(
+    keyDraft: String,
+    onKeyDraftChange: (String) -> Unit,
+    state: SettingsUiState,
+    onValidateAndSaveApiKey: (String) -> Unit,
+    onSaveApiKey: (String) -> Unit,
+    onClearApiKey: () -> Unit,
+) {
+    FtSurfaceCard {
+        FtSectionHeader(
+            title = "AI Horde API Key",
+            subtitle = "Enter your personal AI Horde API key or leave blank for anonymous access (0000000000). Validate to confirm your account name and kudos balance.",
+        )
+        FtLabeledField(
+            label = "API Key",
+            value = keyDraft,
+            onValueChange = onKeyDraftChange,
+            placeholder = if (state.hasStoredApiKey) "Stored key loaded" else AppSettings.ANONYMOUS_API_KEY,
+            isPassword = true,
+            supportingText = platformKeyStorageNote(),
+        )
+        if (state.isVerifying) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "Verifying AI Horde API key" },
+            )
+        }
+        if (!state.apiKeyStatusMessage.isNullOrBlank()) {
+            FtBanner(message = state.apiKeyStatusMessage)
+        }
+        if (!state.apiKeyErrorMessage.isNullOrBlank()) {
+            FtBanner(message = state.apiKeyErrorMessage, isError = true)
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FtButton(
+                label = if (state.isVerifying) "Validating…" else "Validate & Save",
+                onClick = { onValidateAndSaveApiKey(keyDraft) },
+                enabled = !state.isVerifying,
+            )
+            FtOutlinedButton(
+                label = "Save Without Check",
+                onClick = { onSaveApiKey(keyDraft) },
+                enabled = !state.isVerifying,
+            )
+            FtOutlinedButton(
+                label = "Use Anonymous",
+                onClick = onClearApiKey,
+                enabled = !state.isVerifying,
+            )
+        }
+        state.verifiedQuota?.let { quota ->
+            FtQuotaSummaryCard(quota = quota)
+        }
     }
 }

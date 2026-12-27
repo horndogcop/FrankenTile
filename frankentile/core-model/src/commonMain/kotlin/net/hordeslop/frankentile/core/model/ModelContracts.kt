@@ -474,6 +474,7 @@ data class AppSettings(
     val navigationLayoutMode: NavigationLayoutMode = NavigationLayoutMode.ADAPTIVE,
     val defaultTileConfig: TileConfig = TileConfig(),
     val defaultExportConfig: ExportConfig = ExportConfig(),
+    val hasInteractedWithApiKey: Boolean = false,
 ) {
     init {
         require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }
