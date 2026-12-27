@@ -66,8 +66,12 @@ interface ImageCodec {
 interface FileBridge {
     val supportsShare: Boolean get() = true
     val supportsOpenExternal: Boolean get() = true
+    val supportsCustomDirectoryPicker: Boolean get() = false
+    val supportsNoMediaOption: Boolean get() = false
     val supportedSaveLocations: List<SaveLocationMode>
         get() = listOf(SaveLocationMode.DOWNLOADS_SUBDIR, SaveLocationMode.PRIVATE_APP_DATA)
+
+    suspend fun pickExportDirectory(): Result<String?> = Result.success(null)
 
     suspend fun saveImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<String>
     suspend fun saveImage(
@@ -76,6 +80,15 @@ interface FileBridge {
         mimeType: String,
         saveLocation: SaveLocationMode,
     ): Result<String> = saveImage(bytes, suggestedName, mimeType)
+
+    suspend fun saveImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+        saveLocation: SaveLocationMode,
+        customDirectoryUri: String?,
+        createNoMedia: Boolean,
+    ): Result<String> = saveImage(bytes, suggestedName, mimeType, saveLocation)
 
     suspend fun shareImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit>
     suspend fun openImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit>

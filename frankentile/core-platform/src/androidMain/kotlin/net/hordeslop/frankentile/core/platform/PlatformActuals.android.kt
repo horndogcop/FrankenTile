@@ -5,15 +5,18 @@ package net.hordeslop.frankentile.core.platform
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -21,6 +24,7 @@ import android.util.Base64
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
@@ -36,6 +40,8 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Holds the Android application context and a weak reference to the active Activity so
@@ -47,6 +53,12 @@ object AndroidPlatformContext {
 
     @Volatile
     private var activityRef: WeakReference<Activity>? = null
+
+    @Volatile
+    private var safTreeLauncher: (() -> Unit)? = null
+
+    @Volatile
+    private var pendingSafCallback: ((Result<String?>) -> Unit)? = null
 
     fun init(context: Context) {
         appContext = context.applicationContext
@@ -60,6 +72,55 @@ object AndroidPlatformContext {
     fun detachActivity(activity: Activity) {
         if (activityRef?.get() === activity) {
             activityRef = null
+        }
+    }
+
+    fun registerSafTreePicker(launcher: () -> Unit) {
+        safTreeLauncher = launcher
+    }
+
+    fun clearSafTreePicker() {
+        safTreeLauncher = null
+        val pending = pendingSafCallback
+        pendingSafCallback = null
+        pending?.invoke(Result.success(null))
+    }
+
+    fun deliverSafTreeResult(result: Result<String?>) {
+        val pending = pendingSafCallback
+        pendingSafCallback = null
+        pending?.invoke(result)
+    }
+
+    internal suspend fun launchSafTreePicker(): String? = withContext(Dispatchers.Main) {
+        val launcher = safTreeLauncher
+            ?: error("Folder picker is unavailable right now. Return to the app and try again.")
+        suspendCancellableCoroutine { cont ->
+            pendingSafCallback?.invoke(Result.success(null))
+            val callback: (Result<String?>) -> Unit = { result ->
+                if (cont.isActive) {
+                    result.fold(
+                        onSuccess = { cont.resume(it) },
+                        onFailure = { cont.resumeWithException(it) },
+                    )
+                }
+            }
+            pendingSafCallback = callback
+            cont.invokeOnCancellation {
+                if (pendingSafCallback === callback) {
+                    pendingSafCallback = null
+                }
+            }
+            try {
+                launcher()
+            } catch (t: Throwable) {
+                if (pendingSafCallback === callback) {
+                    pendingSafCallback = null
+                }
+                if (cont.isActive) {
+                    cont.resumeWithException(t)
+                }
+            }
         }
     }
 
@@ -193,17 +254,52 @@ private class AndroidImageCodec : ImageCodec {
 }
 
 private class AndroidFileBridge : FileBridge {
+    override val supportsCustomDirectoryPicker: Boolean = true
+    override val supportsNoMediaOption: Boolean = true
+    override val supportedSaveLocations: List<SaveLocationMode> = listOf(
+        SaveLocationMode.DOWNLOADS_SUBDIR,
+        SaveLocationMode.PRIVATE_APP_DATA,
+        SaveLocationMode.SAF_CUSTOM,
+    )
+
+    override suspend fun pickExportDirectory(): Result<String?> = runSuspendCatching {
+        AndroidPlatformContext.launchSafTreePicker()
+    }
+
     override suspend fun saveImage(
         bytes: ByteArray,
         suggestedName: String,
         mimeType: String,
-    ): Result<String> = saveImage(bytes, suggestedName, mimeType, SaveLocationMode.DOWNLOADS_SUBDIR)
+    ): Result<String> = saveImage(
+        bytes = bytes,
+        suggestedName = suggestedName,
+        mimeType = mimeType,
+        saveLocation = SaveLocationMode.DOWNLOADS_SUBDIR,
+        customDirectoryUri = null,
+        createNoMedia = false,
+    )
 
     override suspend fun saveImage(
         bytes: ByteArray,
         suggestedName: String,
         mimeType: String,
         saveLocation: SaveLocationMode,
+    ): Result<String> = saveImage(
+        bytes = bytes,
+        suggestedName = suggestedName,
+        mimeType = mimeType,
+        saveLocation = saveLocation,
+        customDirectoryUri = null,
+        createNoMedia = false,
+    )
+
+    override suspend fun saveImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+        saveLocation: SaveLocationMode,
+        customDirectoryUri: String?,
+        createNoMedia: Boolean,
     ): Result<String> = withContext(Dispatchers.IO) {
         runSuspendCatching {
             val context = AndroidPlatformContext.requireAppContext()
@@ -211,12 +307,39 @@ private class AndroidFileBridge : FileBridge {
             when (saveLocation) {
                 SaveLocationMode.PRIVATE_APP_DATA -> {
                     val dir = File(context.filesDir, "exports").apply { mkdirs() }
+                    if (createNoMedia) {
+                        ensureLocalNoMedia(dir)
+                    }
                     val target = File(dir, safeName)
                     writeFileAtomically(target, bytes)
                     target.absolutePath
                 }
                 SaveLocationMode.SAF_CUSTOM -> {
-                    throw UnsupportedOperationException("Custom SAF folder export is not yet configured.")
+                    val rawUri = customDirectoryUri?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: error("No custom folder selected. Pick a folder in Settings first.")
+                    val treeUri = Uri.parse(rawUri)
+                    val resolver = context.contentResolver
+                    val hasWritePerm = resolver.persistedUriPermissions.any { perm ->
+                        perm.uri == treeUri && perm.isWritePermission
+                    }
+                    check(hasWritePerm) {
+                        "Permission for the selected folder was revoked or is unavailable. Please pick the folder again in Settings."
+                    }
+                    val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
+                    if (createNoMedia) {
+                        runCatching { ensureSafNoMedia(resolver, treeUri, treeDocId, parentDocUri) }
+                    }
+                    val docUri = DocumentsContract.createDocument(resolver, parentDocUri, mimeType, safeName)
+                        ?: error("Could not create file in the selected folder. Please pick another folder in Settings.")
+                    try {
+                        resolver.openOutputStream(docUri)?.use { it.write(bytes) }
+                            ?: error("Failed to open output stream for the selected folder.")
+                    } catch (t: Throwable) {
+                        runCatching { DocumentsContract.deleteDocument(resolver, docUri) }
+                        throw t
+                    }
+                    docUri.toString()
                 }
                 SaveLocationMode.DOWNLOADS_SUBDIR -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -244,11 +367,61 @@ private class AndroidFileBridge : FileBridge {
                     } else {
                         val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "FrankenTile")
                         dir.mkdirs()
+                        if (createNoMedia) {
+                            ensureLocalNoMedia(dir)
+                        }
                         val target = File(dir, safeName)
                         writeFileAtomically(target, bytes)
                         target.absolutePath
                     }
                 }
+            }
+        }
+    }
+
+    private fun ensureLocalNoMedia(dir: File) {
+        runCatching {
+            val noMedia = File(dir, ".nomedia")
+            if (!noMedia.exists()) {
+                noMedia.createNewFile()
+            }
+        }
+    }
+
+    private fun ensureSafNoMedia(
+        resolver: ContentResolver,
+        treeUri: Uri,
+        treeDocId: String,
+        parentDocUri: Uri,
+    ) {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
+        val exists = resolver.query(
+            childrenUri,
+            arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            if (nameIdx < 0) return@use false
+            var found = false
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIdx) == ".nomedia") {
+                    found = true
+                    break
+                }
+            }
+            found
+        } ?: false
+        if (!exists) {
+            val created = DocumentsContract.createDocument(
+                resolver,
+                parentDocUri,
+                "application/octet-stream",
+                ".nomedia",
+            )
+            if (created != null) {
+                runCatching { resolver.openOutputStream(created)?.use { } }
             }
         }
     }

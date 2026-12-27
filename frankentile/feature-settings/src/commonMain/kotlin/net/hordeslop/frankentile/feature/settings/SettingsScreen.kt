@@ -62,6 +62,8 @@ data class SettingsUiState(
         SaveLocationMode.DOWNLOADS_SUBDIR,
         SaveLocationMode.PRIVATE_APP_DATA,
     ),
+    val supportsCustomDirectoryPicker: Boolean = false,
+    val supportsNoMediaOption: Boolean = false,
     val isVerifying: Boolean = false,
     val apiKeyStatusMessage: String? = null,
     val apiKeyErrorMessage: String? = null,
@@ -77,6 +79,8 @@ fun SettingsScreen(
     onClearApiKey: () -> Unit,
     onSaveBaseUrl: (String) -> Unit,
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+    onPickCustomDirectory: () -> Unit = {},
+    onClearCustomDirectory: () -> Unit = {},
     onRefreshCacheSize: () -> Unit,
     onPurgeUnusedCache: () -> Unit,
     onClearAllCache: () -> Unit,
@@ -244,10 +248,11 @@ fun SettingsScreen(
                     onUpdateSettings { it.copy(defaultExportConfig = it.defaultExportConfig.copy(format = fmt)) }
                 },
             )
+            val effectiveLocation = s.saveLocationMode
+                .takeIf { it in state.supportedSaveLocations }
+                ?: state.supportedSaveLocations.firstOrNull()
+                ?: SaveLocationMode.DOWNLOADS_SUBDIR
             if (state.supportedSaveLocations.size > 1) {
-                val effectiveLocation = s.saveLocationMode
-                    .takeIf { it in state.supportedSaveLocations }
-                    ?: state.supportedSaveLocations.first()
                 FtOptionRow(
                     label = "Export Save Location",
                     options = state.supportedSaveLocations,
@@ -259,6 +264,46 @@ fun SettingsScreen(
                 val only = state.supportedSaveLocations.firstOrNull()
                 if (only != null) {
                     FtKeyValueRow("Export Save Location", only.displayName)
+                }
+            }
+            if (state.supportsCustomDirectoryPicker && effectiveLocation == SaveLocationMode.SAF_CUSTOM) {
+                val savedUri = s.customSaveUri
+                FtKeyValueRow(
+                    label = "Selected Folder",
+                    value = savedUri?.takeIf { it.isNotBlank() } ?: "Not selected",
+                )
+                if (savedUri.isNullOrBlank()) {
+                    FtBanner(message = "Choose a folder to enable Custom Folder (SAF) exports.")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FtOutlinedButton(
+                        label = if (savedUri.isNullOrBlank()) "Pick Custom Folder" else "Change Folder",
+                        onClick = onPickCustomDirectory,
+                    )
+                    if (!savedUri.isNullOrBlank()) {
+                        FtOutlinedButton(
+                            label = "Clear Folder",
+                            onClick = onClearCustomDirectory,
+                        )
+                    }
+                }
+            }
+            if (state.supportsNoMediaOption) {
+                FtSwitchRow(
+                    label = "Create .nomedia in export folder",
+                    description = "Helps gallery apps skip FrankenTile exports in Private App Data or custom SAF folders.",
+                    checked = s.createNoMediaFile,
+                    onCheckedChange = { checked -> onUpdateSettings { it.copy(createNoMediaFile = checked) } },
+                )
+                if (s.createNoMediaFile && effectiveLocation == SaveLocationMode.DOWNLOADS_SUBDIR) {
+                    Text(
+                        text = "Android scoped storage prevents creating .nomedia inside shared Downloads/FrankenTile. Choose Private App Data or a Custom Folder (SAF) to hide exports from gallery apps.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
             FtSwitchRow(

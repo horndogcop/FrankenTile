@@ -558,6 +558,8 @@ data class AppSettings(
     val previousNonMenuLayoutMode: NavigationLayoutMode = NavigationLayoutMode.BOTTOM_BAR,
     val showHistoryThumbnails: Boolean = true,
     val saveLocationMode: SaveLocationMode = SaveLocationMode.DOWNLOADS_SUBDIR,
+    val customSaveUri: String? = null,
+    val createNoMediaFile: Boolean = false,
 ) {
     init {
         require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }

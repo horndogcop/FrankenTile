@@ -283,6 +283,8 @@ fun FrankenTileApp(
                                 verifiedQuota = controller.settingsQuota,
                                 cacheBytes = controller.cacheBytes,
                                 supportedSaveLocations = container.fileBridge.supportedSaveLocations,
+                                supportsCustomDirectoryPicker = container.fileBridge.supportsCustomDirectoryPicker,
+                                supportsNoMediaOption = container.fileBridge.supportsNoMediaOption,
                                 isVerifying = controller.settingsVerifying,
                                 apiKeyStatusMessage = controller.apiKeyStatus,
                                 apiKeyErrorMessage = controller.apiKeyError,
@@ -301,6 +303,8 @@ fun FrankenTileApp(
                                     container.settingsStore.update(transform)
                                 }
                             },
+                            onPickCustomDirectory = controller::pickCustomSaveDirectory,
+                            onClearCustomDirectory = controller::clearCustomSaveDirectory,
                             onRefreshCacheSize = {
                                 scope.launch {
                                     controller.refreshCacheBytes()

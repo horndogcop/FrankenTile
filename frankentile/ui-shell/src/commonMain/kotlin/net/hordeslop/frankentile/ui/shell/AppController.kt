@@ -632,9 +632,51 @@ internal class AppController(
             val location = settings.saveLocationMode.takeIf { it in supported }
                 ?: supported.firstOrNull()
                 ?: SaveLocationMode.DOWNLOADS_SUBDIR
-            container.fileBridge.saveImage(encoded.bytes, fileName, encoded.mimeType, location)
+            container.fileBridge.saveImage(
+                bytes = encoded.bytes,
+                suggestedName = fileName,
+                mimeType = encoded.mimeType,
+                saveLocation = location,
+                customDirectoryUri = settings.customSaveUri,
+                createNoMedia = settings.createNoMediaFile,
+            )
                 .onSuccess { savedAt -> editorStatus = "Exported to $savedAt" }
                 .onFailure { err -> editorError = "Export failed: ${err.message}" }
+        }
+    }
+
+    fun pickCustomSaveDirectory() {
+        scope.launch {
+            settingsError = null
+            settingsStatus = null
+            container.fileBridge.pickExportDirectory()
+                .onSuccess { uri ->
+                    if (!uri.isNullOrBlank()) {
+                        container.settingsStore.update {
+                            it.copy(
+                                saveLocationMode = SaveLocationMode.SAF_CUSTOM,
+                                customSaveUri = uri,
+                            )
+                        }
+                        settingsStatus = "Saved custom export folder."
+                    }
+                }
+                .onFailure { err ->
+                    settingsError = "Could not select folder: ${err.message ?: "Unknown error"}"
+                }
+        }
+    }
+
+    fun clearCustomSaveDirectory() {
+        scope.launch {
+            settingsError = null
+            container.settingsStore.update {
+                it.copy(
+                    customSaveUri = null,
+                    saveLocationMode = SaveLocationMode.DOWNLOADS_SUBDIR,
+                )
+            }
+            settingsStatus = "Cleared custom folder. Exports reset to Downloads / FrankenTile."
         }
     }
 
