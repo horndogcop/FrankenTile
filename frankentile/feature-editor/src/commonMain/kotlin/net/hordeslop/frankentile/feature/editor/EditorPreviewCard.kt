@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,11 +33,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TilePlan
@@ -56,12 +68,21 @@ internal fun EditorPreviewCard(
     previewLayer: EditorPreviewLayer,
     showGrid: Boolean,
     selectedTileId: TileId?,
+    viewportState: PreviewViewportState,
+    onViewportChange: (PreviewViewportState) -> Unit,
     onSelectLayer: (EditorPreviewLayer) -> Unit,
     onToggleGrid: (Boolean) -> Unit,
     onSelectTile: (TileId) -> Unit,
     onPickImage: () -> Unit,
     onLoadSyntheticSample: () -> Unit,
 ) {
+    var contentSize by remember { mutableStateOf(IntSize.Zero) }
+    var outerSize by remember { mutableStateOf(IntSize.Zero) }
+    val latestViewport by rememberUpdatedState(viewportState)
+    val latestContentSize by rememberUpdatedState(contentSize)
+    val latestOuterSize by rememberUpdatedState(outerSize)
+    val latestOnViewportChange by rememberUpdatedState(onViewportChange)
+
     FtSurfaceCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -105,7 +126,65 @@ internal fun EditorPreviewCard(
                 .clip(RoundedCornerShape(8.dp))
                 .background(MaterialTheme.colorScheme.background)
                 .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
-                .semantics { contentDescription = "Tile preview canvas showing ${previewLayer.label}" },
+                .onSizeChanged { outerSize = it }
+                .semantics {
+                    contentDescription = "Tile preview canvas showing ${previewLayer.label}"
+                    stateDescription = "Zoom ${viewportState.percentLabel}"
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { centroid, pan, zoom, _ ->
+                        val size = latestContentSize
+                        if (size.width <= 0 || size.height <= 0) return@detectTransformGestures
+                        val current = latestViewport
+                        if (zoom != 1f || current.isZoomed) {
+                            val oSize = latestOuterSize
+                            val mappedCentroid = if (oSize.width > 0 && oSize.height > 0) {
+                                Offset(
+                                    x = centroid.x - (oSize.width - size.width) / 2f,
+                                    y = centroid.y - (oSize.height - size.height) / 2f,
+                                )
+                            } else {
+                                centroid
+                            }
+                            val next = current
+                                .zoomBy(factor = zoom, viewportSize = size, centroid = mappedCentroid)
+                                .panBy(pan = pan, viewportSize = size)
+                            latestOnViewportChange(next)
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type == PointerEventType.Scroll) {
+                                val change = event.changes.firstOrNull() ?: continue
+                                val deltaY = change.scrollDelta.y
+                                if (deltaY == 0f) continue
+                                val size = latestContentSize
+                                val oSize = latestOuterSize
+                                val mappedPos = if (oSize.width > 0 && oSize.height > 0) {
+                                    Offset(
+                                        x = change.position.x - (oSize.width - size.width) / 2f,
+                                        y = change.position.y - (oSize.height - size.height) / 2f,
+                                    )
+                                } else {
+                                    change.position
+                                }
+                                val factor = if (deltaY < 0f) 1.2f else 1f / 1.2f
+                                val next = latestViewport.zoomBy(
+                                    factor = factor,
+                                    viewportSize = size,
+                                    centroid = mappedPos,
+                                )
+                                if (next != latestViewport) {
+                                    latestOnViewportChange(next)
+                                    change.consume()
+                                }
+                            }
+                        }
+                    }
+                },
             contentAlignment = Alignment.Center,
         ) {
             if (bitmapToShow != null) {
@@ -113,21 +192,46 @@ internal fun EditorPreviewCard(
                 Box(
                     modifier = Modifier
                         .aspectRatio(aspect, matchHeightConstraintsFirst = false)
-                        .pointerInput(job.plan, isOutput) {
-                            detectTapGestures { tapOffset ->
-                                val refW = (if (isOutput) job.plan.outputWidth else job.plan.sourceWidth).coerceAtLeast(1).toFloat()
-                                val refH = (if (isOutput) job.plan.outputHeight else job.plan.sourceHeight).coerceAtLeast(1).toFloat()
-                                val px = (tapOffset.x / size.width.coerceAtLeast(1).toFloat()) * refW
-                                val py = (tapOffset.y / size.height.coerceAtLeast(1).toFloat()) * refH
-                                val hit = job.plan.tiles.firstOrNull { rect ->
-                                    val x0 = (if (isOutput) rect.targetX else rect.srcX).toFloat()
-                                    val y0 = (if (isOutput) rect.targetY else rect.srcY).toFloat()
-                                    val w = (if (isOutput) rect.targetWidth else rect.srcWidth).toFloat()
-                                    val h = (if (isOutput) rect.targetHeight else rect.srcHeight).toFloat()
-                                    px >= x0 && px <= x0 + w && py >= y0 && py <= y0 + h
-                                }
-                                if (hit != null) onSelectTile(hit.id)
+                        .onSizeChanged { measured ->
+                            contentSize = measured
+                            val clamped = latestViewport.clamped(measured)
+                            if (clamped != latestViewport) {
+                                latestOnViewportChange(clamped)
                             }
+                        }
+                        .graphicsLayer {
+                            scaleX = viewportState.scale
+                            scaleY = viewportState.scale
+                            translationX = viewportState.offsetX
+                            translationY = viewportState.offsetY
+                            transformOrigin = TransformOrigin.Center
+                        }
+                        .pointerInput(job.plan, isOutput) {
+                            detectTapGestures(
+                                onDoubleTap = { tapOffset ->
+                                    val cSize = latestContentSize
+                                    val cur = latestViewport
+                                    val screenTap = Offset(
+                                        x = (tapOffset.x - cSize.width / 2f) * cur.scale + cur.offsetX + cSize.width / 2f,
+                                        y = (tapOffset.y - cSize.height / 2f) * cur.scale + cur.offsetY + cSize.height / 2f,
+                                    )
+                                    latestOnViewportChange(cur.toggleDoubleTap(cSize, screenTap))
+                                },
+                                onTap = { tapOffset ->
+                                    val refW = (if (isOutput) job.plan.outputWidth else job.plan.sourceWidth).coerceAtLeast(1).toFloat()
+                                    val refH = (if (isOutput) job.plan.outputHeight else job.plan.sourceHeight).coerceAtLeast(1).toFloat()
+                                    val px = (tapOffset.x / size.width.coerceAtLeast(1).toFloat()) * refW
+                                    val py = (tapOffset.y / size.height.coerceAtLeast(1).toFloat()) * refH
+                                    val hit = job.plan.tiles.firstOrNull { rect ->
+                                        val x0 = (if (isOutput) rect.targetX else rect.srcX).toFloat()
+                                        val y0 = (if (isOutput) rect.targetY else rect.srcY).toFloat()
+                                        val w = (if (isOutput) rect.targetWidth else rect.srcWidth).toFloat()
+                                        val h = (if (isOutput) rect.targetHeight else rect.srcHeight).toFloat()
+                                        px >= x0 && px <= x0 + w && py >= y0 && py <= y0 + h
+                                    }
+                                    if (hit != null) onSelectTile(hit.id)
+                                },
+                            )
                         },
                 ) {
                     Image(
@@ -138,8 +242,8 @@ internal fun EditorPreviewCard(
                     )
                     if (showGrid) {
                         val accentColor = MaterialTheme.colorScheme.primary
+                        val invScale = 1f / viewportState.scale.coerceAtLeast(1f)
                         Canvas(modifier = Modifier.fillMaxSize()) {
-                            val isOutput = previewLayer == EditorPreviewLayer.OUTPUT
                             val refW = (if (isOutput) job.plan.outputWidth else job.plan.sourceWidth).coerceAtLeast(1).toFloat()
                             val refH = (if (isOutput) job.plan.outputHeight else job.plan.sourceHeight).coerceAtLeast(1).toFloat()
                             val sx = size.width / refW
@@ -156,7 +260,7 @@ internal fun EditorPreviewCard(
                                     color = color,
                                     topLeft = Offset(x, y),
                                     size = Size(w, h),
-                                    style = Stroke(width = if (isSelected) 3.5f else 1.75f),
+                                    style = Stroke(width = (if (isSelected) 3.5f else 1.75f) * invScale),
                                 )
                             }
                         }
@@ -173,6 +277,36 @@ internal fun EditorPreviewCard(
                     modifier = Modifier.padding(16.dp),
                 )
             }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FtOutlinedButton(
+                label = "−",
+                onClick = { onViewportChange(viewportState.zoomBy(1f / PREVIEW_ZOOM_STEP, contentSize)) },
+                enabled = bitmapToShow != null && viewportState.scale > MIN_PREVIEW_ZOOM + 0.001f,
+            )
+            Text(
+                text = viewportState.percentLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics {
+                    contentDescription = "Preview zoom level ${viewportState.percentLabel}"
+                },
+            )
+            FtOutlinedButton(
+                label = "+",
+                onClick = { onViewportChange(viewportState.zoomBy(PREVIEW_ZOOM_STEP, contentSize)) },
+                enabled = bitmapToShow != null && viewportState.scale < MAX_PREVIEW_ZOOM - 0.001f,
+            )
+            FtOutlinedButton(
+                label = "Reset",
+                onClick = { onViewportChange(viewportState.reset()) },
+                enabled = viewportState.isZoomed,
+            )
         }
 
         if (previewLayer == EditorPreviewLayer.HEATMAP) {

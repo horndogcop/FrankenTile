@@ -109,6 +109,7 @@ fun EditorScreen(
     var previewLayer by remember { mutableStateOf(EditorPreviewLayer.SOURCE) }
     var showGrid by remember { mutableStateOf(true) }
     var selectedTileId by remember(job.id) { mutableStateOf(job.plan.tiles.firstOrNull()?.id) }
+    var viewportState by remember(job.id) { mutableStateOf(PreviewViewportState()) }
     var activeSectionTab by remember(job.id) { mutableStateOf(EditorSectionTab.PREVIEW_AND_TILE) }
     var tileSizeDraft by remember(job.id) { mutableStateOf(job.plan.config.tileSize.toString()) }
     var overlapDraft by remember(job.id) { mutableStateOf(job.plan.config.overlap.toString()) }
@@ -174,6 +175,8 @@ fun EditorScreen(
                 previewLayer = previewLayer,
                 showGrid = showGrid,
                 selectedTileId = selectedTileId,
+                viewportState = viewportState,
+                onViewportChange = { viewportState = it },
                 onSelectLayer = { previewLayer = it },
                 onToggleGrid = { showGrid = it },
                 onSelectTile = { selectedTileId = it },
