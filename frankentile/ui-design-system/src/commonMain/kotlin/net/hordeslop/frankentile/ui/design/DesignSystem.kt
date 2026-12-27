@@ -499,6 +499,69 @@ fun FtConfirmDialog(
     )
 }
 
+/** Single-field dialog for renaming items with inline validation and optional helper note. */
+@Composable
+fun FtRenameDialog(
+    title: String,
+    initialValue: String,
+    fieldLabel: String = "Name",
+    helperText: String? = null,
+    confirmLabel: String = "Save",
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var draft by remember(initialValue) { mutableStateOf(initialValue) }
+    val trimmed = draft.trim()
+    val isValid = trimmed.isNotEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    label = { Text(fieldLabel) },
+                    singleLine = true,
+                    isError = !isValid,
+                    supportingText = if (!isValid) {
+                        { Text("Name cannot be blank.") }
+                    } else null,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!helperText.isNullOrBlank()) {
+                    Text(
+                        text = helperText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(trimmed) },
+                enabled = isValid,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = onDismiss,
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) {
+                Text("Cancel")
+            }
+        },
+    )
+}
+
 /** Clears text field focus and hides the software keyboard when tapping outside inputs. */
 @Composable
 fun Modifier.dismissKeyboardOnTap(): Modifier {

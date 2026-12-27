@@ -8,8 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
@@ -56,6 +59,7 @@ import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FrankenTileColors
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtRenameDialog
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import kotlin.math.max
@@ -82,6 +86,7 @@ internal fun EditorPreviewCard(
     onSelectTile: (TileId) -> Unit,
     onPickImage: () -> Unit,
     onLoadSyntheticSample: () -> Unit,
+    onRenameJob: (String) -> Unit = {},
 ) {
     var contentSize by remember { mutableStateOf(IntSize.Zero) }
     var outerSize by remember { mutableStateOf(IntSize.Zero) }
@@ -90,24 +95,52 @@ internal fun EditorPreviewCard(
     val latestOuterSize by rememberUpdatedState(outerSize)
     val latestOnViewportChange by rememberUpdatedState(onViewportChange)
     var isHoldingSource by remember(job.id, previewLayer, compareMode) { mutableStateOf(false) }
+    var showRenameDialog by remember(job.id) { mutableStateOf(false) }
+    val originalName = job.originalFileName?.takeIf { it.isNotBlank() && it != job.title }
 
     FtSurfaceCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        val headerText: @Composable (Modifier) -> Unit = { textMod ->
+            Column(modifier = textMod, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(text = job.title, style = MaterialTheme.typography.titleMedium)
+                if (originalName != null) {
+                    Text(
+                        text = "Source: $originalName",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     text = "${job.plan.sourceWidth}×${job.plan.sourceHeight} → ${job.plan.outputWidth}×${job.plan.outputHeight} px · ${job.plan.totalTiles} tile(s)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        }
+        val headerActions: @Composable () -> Unit = {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FtOutlinedButton(label = "Rename", onClick = { showRenameDialog = true })
                 FtOutlinedButton(label = "Pick", onClick = onPickImage)
                 FtOutlinedButton(label = "Sample", onClick = onLoadSyntheticSample)
+            }
+        }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (maxWidth >= 420.dp) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    headerText(Modifier.weight(1f).padding(end = 8.dp))
+                    headerActions()
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    headerText(Modifier.fillMaxWidth())
+                    headerActions()
+                }
             }
         }
 
@@ -492,6 +525,20 @@ internal fun EditorPreviewCard(
                 onSelect = { onSelectTile(it.id) },
             )
         }
+    }
+
+    if (showRenameDialog) {
+        FtRenameDialog(
+            title = "Rename job",
+            initialValue = job.title,
+            fieldLabel = "Job name",
+            helperText = "Original file preserved as '${job.displayOriginalFileName}'.",
+            onConfirm = { newTitle ->
+                showRenameDialog = false
+                onRenameJob(newTitle)
+            },
+            onDismiss = { showRenameDialog = false },
+        )
     }
 }
 

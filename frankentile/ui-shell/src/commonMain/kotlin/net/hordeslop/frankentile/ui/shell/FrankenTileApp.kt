@@ -230,6 +230,9 @@ fun FrankenTileApp(
                             onDuplicateJob = {
                                 activeJob?.let { controller.duplicateJob(it) }
                             },
+                            onRenameJob = { newTitle ->
+                                activeJob?.let { controller.renameJob(it.id, newTitle) }
+                            },
                             onLoadTileOutput = { blobKey ->
                                 container.artifactCache.getBlob(blobKey)?.let { container.imageCodec.decodeRgba(it) }
                             },
@@ -257,6 +260,9 @@ fun FrankenTileApp(
                             onDeleteJob = { jobId -> controller.deleteJob(jobId, jobs) },
                             onDuplicateJob = { jobId ->
                                 jobs.firstOrNull { it.id == jobId }?.let { controller.duplicateJob(it) }
+                            },
+                            onRenameJob = { jobId, newTitle ->
+                                controller.renameJob(jobId, newTitle)
                             },
                         )
 

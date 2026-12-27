@@ -36,6 +36,7 @@ import net.hordeslop.frankentile.ui.design.FtConfirmDialog
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
+import net.hordeslop.frankentile.ui.design.FtRenameDialog
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.formatScaleFactor
@@ -57,9 +58,11 @@ fun HistoryScreen(
     onReconcileJob: (JobId) -> Unit,
     onDeleteJob: (JobId) -> Unit,
     onDuplicateJob: (JobId) -> Unit = {},
+    onRenameJob: (JobId, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var pendingDeleteJob by remember { mutableStateOf<JobRecord?>(null) }
+    var pendingRenameJob by remember { mutableStateOf<JobRecord?>(null) }
 
     Column(
         modifier = modifier
@@ -99,6 +102,7 @@ fun HistoryScreen(
                 HistoryJobCard(
                     job = job,
                     onOpen = { onOpenJob(job.id) },
+                    onRename = { pendingRenameJob = job },
                     onDuplicate = { onDuplicateJob(job.id) },
                     onResume = { onResumeJob(job.id) },
                     onReconcile = { onReconcileJob(job.id) },
@@ -106,6 +110,20 @@ fun HistoryScreen(
                 )
             }
         }
+    }
+
+    pendingRenameJob?.let { target ->
+        FtRenameDialog(
+            title = "Rename job",
+            initialValue = target.title,
+            fieldLabel = "Job name",
+            helperText = "Original file preserved as '${target.displayOriginalFileName}'.",
+            onConfirm = { newTitle ->
+                pendingRenameJob = null
+                onRenameJob(target.id, newTitle)
+            },
+            onDismiss = { pendingRenameJob = null },
+        )
     }
 
     pendingDeleteJob?.let { target ->
@@ -166,6 +184,7 @@ private fun AccountActiveRequestsCard(
 private fun HistoryJobCard(
     job: JobRecord,
     onOpen: () -> Unit,
+    onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onResume: () -> Unit,
     onReconcile: () -> Unit,
@@ -180,12 +199,16 @@ private fun HistoryJobCard(
         is UpscaleModeConfig.Alchemist -> "Alchemist · ${m.upscaler.apiName} (${formatScaleFactor(m.scaleFactor)})"
         is UpscaleModeConfig.Img2Img -> "Img2Img · ${m.model} (${formatScaleFactor(m.scaleFactor)})"
     }
+    val originalName = job.originalFileName?.takeIf { it.isNotBlank() && it != job.title }
 
     FtSurfaceCard {
         FtSectionHeader(
             title = job.title,
             subtitle = "$modeLabel · ${job.plan.sourceWidth}×${job.plan.sourceHeight} → ${job.plan.outputWidth}×${job.plan.outputHeight} px",
         )
+        if (originalName != null) {
+            FtKeyValueRow("Source File", originalName)
+        }
         FtKeyValueRow("Status", job.status.name)
         FtKeyValueRow(
             "Tiles",
@@ -200,6 +223,7 @@ private fun HistoryJobCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FtButton(label = "Open", onClick = onOpen)
+            FtOutlinedButton(label = "Rename", onClick = onRename)
             FtOutlinedButton(label = "Duplicate", onClick = onDuplicate)
             if (job.status == JobStatus.PAUSED || job.status == JobStatus.FAILED || job.status == JobStatus.CANCELLED) {
                 FtOutlinedButton(label = "Resume", onClick = onResume)

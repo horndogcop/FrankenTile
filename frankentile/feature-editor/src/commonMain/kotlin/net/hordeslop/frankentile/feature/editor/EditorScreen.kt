@@ -105,6 +105,7 @@ fun EditorScreen(
     onOpenOutput: () -> Unit = {},
     onClearPreUpscaleCache: () -> Unit = {},
     onDuplicateJob: () -> Unit = {},
+    onRenameJob: (String) -> Unit = {},
     onLoadTileOutput: suspend (blobKey: String) -> RawPixelImage? = { null },
     modifier: Modifier = Modifier,
 ) {
@@ -209,6 +210,7 @@ fun EditorScreen(
                 onSelectTile = { selectedTileId = it },
                 onPickImage = onPickImage,
                 onLoadSyntheticSample = onLoadSyntheticSample,
+                onRenameJob = onRenameJob,
             )
 
             if (!state.pinJobControlsToBottom) {

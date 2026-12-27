@@ -39,6 +39,7 @@ data class PreUpscaleCacheEntry(
 data class JobRecord(
     val id: JobId,
     val title: String,
+    val originalFileName: String? = null,
     val status: JobStatus,
     val mode: UpscaleModeConfig,
     val plan: TilePlan,
@@ -49,6 +50,10 @@ data class JobRecord(
     val tiles: Map<String, TileCheckpoint> = emptyMap(),
     val preUpscaleCacheEntries: Map<String, PreUpscaleCacheEntry> = emptyMap(),
 ) {
+    /** Original source filename preserved even after the user renames the job. */
+    val displayOriginalFileName: String
+        get() = originalFileName?.takeIf { it.isNotBlank() } ?: title
+
     /** Returns all blob keys referenced by this job, optionally including a derived output key. */
     fun referencedBlobKeys(outputBlobKey: String? = null): Set<String> = buildSet {
         add(sourceBlobKey)
@@ -71,6 +76,7 @@ data class JobRecord(
     ): JobRecord = JobRecord(
         id = newId,
         title = newTitle,
+        originalFileName = displayOriginalFileName,
         status = JobStatus.IDLE,
         mode = mode,
         plan = plan,

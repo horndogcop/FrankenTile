@@ -244,6 +244,7 @@ internal class AppController(
             val record = JobRecord(
                 id = id,
                 title = title,
+                originalFileName = title,
                 status = JobStatus.IDLE,
                 mode = mode,
                 plan = plan,
@@ -397,6 +398,40 @@ internal class AppController(
                 historyError = msg
             } finally {
                 editorBusy = false
+            }
+        }
+    }
+
+    fun renameJob(jobId: JobId, newTitle: String) {
+        val trimmed = newTitle.trim()
+        if (trimmed.isEmpty()) {
+            val msg = "Job name cannot be blank."
+            editorError = msg
+            historyError = msg
+            return
+        }
+        scope.launch {
+            editorError = null
+            historyError = null
+            try {
+                val latest = container.jobRepository.getById(jobId) ?: return@launch
+                val updated = latest.copy(
+                    title = trimmed,
+                    originalFileName = latest.displayOriginalFileName,
+                    updatedAtEpochMs = container.clock.nowEpochMillis(),
+                )
+                container.jobRepository.upsert(updated)
+                val msg = "Renamed job to '$trimmed'."
+                if (activeJobId == jobId) {
+                    editorStatus = msg
+                }
+                historyStatus = msg
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val msg = "Could not rename job: ${t.message ?: "Unknown error"}"
+                editorError = msg
+                historyError = msg
             }
         }
     }
