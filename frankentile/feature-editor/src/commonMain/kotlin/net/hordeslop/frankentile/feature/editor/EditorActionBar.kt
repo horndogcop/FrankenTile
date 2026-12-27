@@ -93,6 +93,8 @@ private fun JobActionButtonsRow(
     isBusy: Boolean,
     canShareOutput: Boolean,
     canCopyOutput: Boolean,
+    canOpenExternal: Boolean,
+    hasInput: Boolean,
     onStartUpscale: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -101,6 +103,8 @@ private fun JobActionButtonsRow(
     onExportOutput: () -> Unit,
     onShareOutput: () -> Unit,
     onCopyOutput: () -> Unit,
+    onOpenInput: () -> Unit,
+    onOpenOutput: () -> Unit,
     onDuplicateJob: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -151,6 +155,20 @@ private fun JobActionButtonsRow(
                 enabled = !isBusy,
             )
         }
+        if (canOpenExternal && hasInput) {
+            FtOutlinedButton(
+                label = "Open Input",
+                onClick = onOpenInput,
+                enabled = !isBusy,
+            )
+        }
+        if (canOpenExternal && hasOutput) {
+            FtOutlinedButton(
+                label = "Open Output",
+                onClick = onOpenOutput,
+                enabled = !isBusy,
+            )
+        }
         FtOutlinedButton(
             label = "Duplicate",
             onClick = onDuplicateJob,
@@ -174,8 +192,12 @@ internal fun EditorActionBar(
     onExportOutput: () -> Unit,
     canShareOutput: Boolean = true,
     canCopyOutput: Boolean = true,
+    canOpenExternal: Boolean = false,
+    hasInput: Boolean = false,
     onShareOutput: () -> Unit = {},
     onCopyOutput: () -> Unit = {},
+    onOpenInput: () -> Unit = {},
+    onOpenOutput: () -> Unit = {},
     onDuplicateJob: () -> Unit = {},
 ) {
     var confirmCancel by remember(job.id) { mutableStateOf(false) }
@@ -199,6 +221,8 @@ internal fun EditorActionBar(
             isBusy = isBusy,
             canShareOutput = canShareOutput,
             canCopyOutput = canCopyOutput,
+            canOpenExternal = canOpenExternal,
+            hasInput = hasInput,
             onStartUpscale = onStartUpscale,
             onPause = onPause,
             onResume = onResume,
@@ -207,6 +231,8 @@ internal fun EditorActionBar(
             onExportOutput = onExportOutput,
             onShareOutput = onShareOutput,
             onCopyOutput = onCopyOutput,
+            onOpenInput = onOpenInput,
+            onOpenOutput = onOpenOutput,
             onDuplicateJob = onDuplicateJob,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -281,8 +307,12 @@ internal fun PinnedJobControlsFooter(
     onExportOutput: () -> Unit,
     canShareOutput: Boolean = true,
     canCopyOutput: Boolean = true,
+    canOpenExternal: Boolean = false,
+    hasInput: Boolean = false,
     onShareOutput: () -> Unit = {},
     onCopyOutput: () -> Unit = {},
+    onOpenInput: () -> Unit = {},
+    onOpenOutput: () -> Unit = {},
     onDuplicateJob: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -319,6 +349,8 @@ internal fun PinnedJobControlsFooter(
                         isBusy = isBusy,
                         canShareOutput = canShareOutput,
                         canCopyOutput = canCopyOutput,
+                        canOpenExternal = canOpenExternal,
+                        hasInput = hasInput,
                         onStartUpscale = onStartUpscale,
                         onPause = onPause,
                         onResume = onResume,
@@ -327,6 +359,8 @@ internal fun PinnedJobControlsFooter(
                         onExportOutput = onExportOutput,
                         onShareOutput = onShareOutput,
                         onCopyOutput = onCopyOutput,
+                        onOpenInput = onOpenInput,
+                        onOpenOutput = onOpenOutput,
                         onDuplicateJob = onDuplicateJob,
                     )
                 }
@@ -352,6 +386,8 @@ internal fun PinnedJobControlsFooter(
                         isBusy = isBusy,
                         canShareOutput = canShareOutput,
                         canCopyOutput = canCopyOutput,
+                        canOpenExternal = canOpenExternal,
+                        hasInput = hasInput,
                         onStartUpscale = onStartUpscale,
                         onPause = onPause,
                         onResume = onResume,
@@ -360,6 +396,8 @@ internal fun PinnedJobControlsFooter(
                         onExportOutput = onExportOutput,
                         onShareOutput = onShareOutput,
                         onCopyOutput = onCopyOutput,
+                        onOpenInput = onOpenInput,
+                        onOpenOutput = onOpenOutput,
                         onDuplicateJob = onDuplicateJob,
                         modifier = Modifier.fillMaxWidth(),
                     )

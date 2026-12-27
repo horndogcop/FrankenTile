@@ -352,6 +352,8 @@ private class WasmImageCodec : ImageCodec {
 }
 
 private class WasmFileBridge : FileBridge {
+    override val supportsOpenExternal: Boolean = false
+
     override suspend fun saveImage(
         bytes: ByteArray,
         suggestedName: String,
@@ -371,6 +373,14 @@ private class WasmFileBridge : FileBridge {
         suggestedName: String,
         mimeType: String,
     ): Result<Unit> = saveImage(bytes, suggestedName, mimeType).map { }
+
+    override suspend fun openImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+    ): Result<Unit> = Result.failure(
+        UnsupportedOperationException("Opening images externally is unavailable in the browser; use Export Output instead."),
+    )
 }
 
 /**

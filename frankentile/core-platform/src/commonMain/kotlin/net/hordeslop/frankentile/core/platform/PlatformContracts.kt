@@ -64,8 +64,10 @@ interface ImageCodec {
 
 interface FileBridge {
     val supportsShare: Boolean get() = true
+    val supportsOpenExternal: Boolean get() = true
     suspend fun saveImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<String>
     suspend fun shareImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit>
+    suspend fun openImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit>
 }
 
 interface ClipboardBridge {

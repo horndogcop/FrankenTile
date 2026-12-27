@@ -8,6 +8,7 @@ import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.runSuspendCatching
+import java.awt.Desktop
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
@@ -238,6 +239,40 @@ internal class JvmFileBridge(
         suggestedName: String,
         mimeType: String,
     ): Result<Unit> = saveImage(bytes, suggestedName, mimeType).map { }
+
+    override suspend fun openImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runSuspendCatching {
+            if (GraphicsEnvironment.isHeadless() ||
+                !Desktop.isDesktopSupported() ||
+                !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)
+            ) {
+                throw UnsupportedOperationException("Opening images externally is not supported in this desktop environment.")
+            }
+            val viewerDir = resolveJvmAppDir().resolve("viewer")
+            Files.createDirectories(viewerDir)
+            pruneJvmViewerFiles(viewerDir, maxFiles = 6)
+            val safeName = PlatformCodecHelpers.sanitizeFileName(suggestedName)
+            val target = viewerDir.resolve(safeName)
+            writeBytesAtomically(target, bytes)
+            Desktop.getDesktop().open(target.toFile())
+        }
+    }
+
+    private fun pruneJvmViewerFiles(dir: Path, maxFiles: Int) {
+        val existing = Files.list(dir).use { stream ->
+            stream.filter { Files.isRegularFile(it) }
+                .toList()
+                .sortedBy { runCatching { Files.getLastModifiedTime(it).toMillis() }.getOrDefault(0L) }
+        }
+        val excess = (existing.size - (maxFiles - 1)).coerceAtLeast(0)
+        for (i in 0 until excess) {
+            runCatching { Files.deleteIfExists(existing[i]) }
+        }
+    }
 }
 
 internal class JvmClipboardBridge : ClipboardBridge {

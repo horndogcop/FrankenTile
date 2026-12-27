@@ -12,6 +12,8 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
 import net.hordeslop.frankentile.core.model.UploadFormat
@@ -37,10 +39,12 @@ import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSFileModificationDate
 import platform.Foundation.NSFileSize
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
+import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
@@ -64,6 +68,7 @@ import platform.Security.kSecMatchLimitOne
 import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
 import platform.UIKit.UIApplication
+import platform.UIKit.UIDocumentInteractionController
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.UIImagePNGRepresentation
@@ -224,7 +229,56 @@ private class IosFileBridge : FileBridge {
         suggestedName: String,
         mimeType: String,
     ): Result<Unit> = saveImage(bytes, suggestedName, mimeType).map { }
+
+    override suspend fun openImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+    ): Result<Unit> = runSuspendCatching {
+        val dir = iosAppSubdir("viewer")
+        pruneIosViewerFiles(dir, maxFiles = 6)
+        val path = "$dir/${PlatformCodecHelpers.sanitizeFileName(suggestedName)}"
+        check(bytes.toNSData().writeToFile(path, atomically = true)) {
+            "Failed to write preview image to $path"
+        }
+        val controller = UIDocumentInteractionController.interactionControllerWithURL(NSURL.fileURLWithPath(path))
+        val opened = withContext(Dispatchers.Main) {
+            val rootView = UIApplication.sharedApplication.keyWindow?.rootViewController?.view
+            if (rootView != null) {
+                activeIosDocController = controller
+                controller.presentOptionsMenuFromRect(
+                    rect = rootView.bounds,
+                    inView = rootView,
+                    animated = true,
+                )
+            } else {
+                false
+            }
+        }
+        check(opened) { "No active view controller available to open image." }
+    }
+
+    private fun pruneIosViewerFiles(dir: String, maxFiles: Int) {
+        val fm = NSFileManager.defaultManager
+        val names = fm.contentsOfDirectoryAtPath(dir, error = null)
+            ?.mapNotNull { it as? String }
+            ?: return
+        if (names.size < maxFiles) return
+        val dated = names.map { name ->
+            val path = "$dir/$name"
+            val attrs = fm.attributesOfItemAtPath(path, error = null)
+            val mtime = (attrs?.get(NSFileModificationDate) as? NSDate)?.timeIntervalSince1970 ?: 0.0
+            path to mtime
+        }.sortedBy { it.second }
+        val excess = (dated.size - (maxFiles - 1)).coerceAtLeast(0)
+        for (i in 0 until excess) {
+            fm.removeItemAtPath(dated[i].first, error = null)
+        }
+    }
 }
+
+// Retained so ARC does not deallocate the options sheet while visible.
+private var activeIosDocController: UIDocumentInteractionController? = null
 
 private class IosClipboardBridge : ClipboardBridge {
     override suspend fun readImage(): ByteArray? {

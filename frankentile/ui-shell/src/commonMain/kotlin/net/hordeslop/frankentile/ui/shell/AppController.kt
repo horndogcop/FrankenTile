@@ -30,6 +30,7 @@ import net.hordeslop.frankentile.core.orchestrator.DefaultJobOrchestrator
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.core.persistence.TileCheckpoint
 import net.hordeslop.frankentile.core.platform.EncodedImage
+import net.hordeslop.frankentile.core.platform.PlatformCodecHelpers
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 import net.hordeslop.frankentile.ui.design.formatBytes
 import net.hordeslop.frankentile.ui.design.formatDecimal
@@ -564,6 +565,37 @@ internal class AppController(
             } else {
                 editorError = "Could not copy image to clipboard on this system."
             }
+        }
+    }
+
+    fun openInput(current: JobRecord) {
+        runOutputAction("Open input failed") {
+            if (!container.fileBridge.supportsOpenExternal) {
+                editorError = "Opening images externally is unavailable on this platform."
+                return@runOutputAction
+            }
+            val bytes = container.artifactCache.getBlob(current.sourceBlobKey)
+                ?: error("Source image blob not found in cache.")
+            val fmt = PlatformCodecHelpers.detectUploadFormat(bytes)
+            val base = current.title.substringBeforeLast('.').ifBlank { "frankentile" }
+            val fileName = "$base-input.${PlatformCodecHelpers.extensionFor(fmt)}"
+            val mimeType = PlatformCodecHelpers.mimeTypeFor(fmt)
+            container.fileBridge.openImage(bytes, fileName, mimeType)
+                .onSuccess { editorStatus = "Opened $fileName" }
+                .onFailure { err -> editorError = "Open input failed: ${err.message}" }
+        }
+    }
+
+    fun openOutput(current: JobRecord, preview: RawPixelImage, settings: AppSettings) {
+        runOutputAction("Open output failed") {
+            if (!container.fileBridge.supportsOpenExternal) {
+                editorError = "Opening images externally is unavailable on this platform."
+                return@runOutputAction
+            }
+            val (fileName, encoded) = encodeOutputPayload(current, preview, settings)
+            container.fileBridge.openImage(encoded.bytes, fileName, encoded.mimeType)
+                .onSuccess { editorStatus = "Opened $fileName" }
+                .onFailure { err -> editorError = "Open output failed: ${err.message}" }
         }
     }
 

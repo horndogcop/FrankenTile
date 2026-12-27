@@ -77,6 +77,7 @@ data class EditorUiState(
     val editorTabPlacement: EditorTabPlacement = EditorTabPlacement.TOP,
     val canShareOutput: Boolean = true,
     val canCopyOutput: Boolean = true,
+    val canOpenExternal: Boolean = false,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -100,6 +101,8 @@ fun EditorScreen(
     onExportOutput: () -> Unit,
     onShareOutput: () -> Unit = {},
     onCopyOutput: () -> Unit = {},
+    onOpenInput: () -> Unit = {},
+    onOpenOutput: () -> Unit = {},
     onClearPreUpscaleCache: () -> Unit = {},
     onDuplicateJob: () -> Unit = {},
     onLoadTileOutput: suspend (blobKey: String) -> RawPixelImage? = { null },
@@ -223,8 +226,12 @@ fun EditorScreen(
                     onExportOutput = onExportOutput,
                     canShareOutput = state.canShareOutput,
                     canCopyOutput = state.canCopyOutput,
+                    canOpenExternal = state.canOpenExternal,
+                    hasInput = state.sourcePreview != null,
                     onShareOutput = onShareOutput,
                     onCopyOutput = onCopyOutput,
+                    onOpenInput = onOpenInput,
+                    onOpenOutput = onOpenOutput,
                     onDuplicateJob = onDuplicateJob,
                 )
             } else {
@@ -433,8 +440,12 @@ fun EditorScreen(
                     onExportOutput = onExportOutput,
                     canShareOutput = state.canShareOutput,
                     canCopyOutput = state.canCopyOutput,
+                    canOpenExternal = state.canOpenExternal,
+                    hasInput = state.sourcePreview != null,
                     onShareOutput = onShareOutput,
                     onCopyOutput = onCopyOutput,
+                    onOpenInput = onOpenInput,
+                    onOpenOutput = onOpenOutput,
                     onDuplicateJob = onDuplicateJob,
                 )
             }

@@ -19,6 +19,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.hordeslop.frankentile.core.model.ExportConfig
@@ -248,6 +249,39 @@ private class AndroidFileBridge : FileBridge {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
+        }
+    }
+
+    override suspend fun openImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runSuspendCatching {
+            val context = AndroidPlatformContext.requireAppContext()
+            val viewerDir = File(context.cacheDir, "viewer").apply { mkdirs() }
+            pruneViewerFiles(viewerDir, maxFiles = 6)
+            val safeName = PlatformCodecHelpers.sanitizeFileName(suggestedName)
+            val target = File(viewerDir, safeName)
+            writeFileAtomically(target, bytes)
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                target,
+            )
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mimeType)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(viewIntent)
+        }
+    }
+
+    private fun pruneViewerFiles(dir: File, maxFiles: Int) {
+        val existing = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: return
+        val excess = (existing.size - (maxFiles - 1)).coerceAtLeast(0)
+        for (i in 0 until excess) {
+            existing[i].delete()
         }
     }
 }

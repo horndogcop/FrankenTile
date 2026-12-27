@@ -175,6 +175,7 @@ fun FrankenTileApp(
                                 editorTabPlacement = editorTabPlacement,
                                 canShareOutput = container.fileBridge.supportsShare,
                                 canCopyOutput = container.clipboardBridge.supportsImageWrite,
+                                canOpenExternal = container.fileBridge.supportsOpenExternal,
                                 isBusy = controller.editorBusy,
                                 statusMessage = controller.editorStatus,
                                 errorMessage = controller.editorError,
@@ -214,6 +215,14 @@ fun FrankenTileApp(
                             onCopyOutput = {
                                 val preview = controller.outputPreview ?: return@EditorScreen
                                 controller.copyOutput(preview)
+                            },
+                            onOpenInput = {
+                                activeJob?.let { controller.openInput(it) }
+                            },
+                            onOpenOutput = {
+                                val current = activeJob ?: return@EditorScreen
+                                val preview = controller.outputPreview ?: return@EditorScreen
+                                controller.openOutput(current, preview, settings)
                             },
                             onClearPreUpscaleCache = {
                                 activeJob?.let { controller.clearPreUpscaleCache(it) }

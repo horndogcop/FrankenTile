@@ -29,11 +29,15 @@ internal class StubImageCodec(private val platform: String) : ImageCodec {
 
 internal class StubFileBridge(private val platform: String) : FileBridge {
     override val supportsShare: Boolean = false
+    override val supportsOpenExternal: Boolean = false
     override suspend fun saveImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<String> =
         Result.failure(NotImplementedError("$platform FileBridge.saveImage is scheduled for Stage 4."))
 
     override suspend fun shareImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit> =
         Result.failure(NotImplementedError("$platform FileBridge.shareImage is scheduled for Stage 4."))
+
+    override suspend fun openImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException("$platform external image viewing is unavailable."))
 }
 
 internal class StubClipboardBridge : ClipboardBridge {
