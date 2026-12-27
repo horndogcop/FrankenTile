@@ -12,11 +12,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.horde.HordeCallException
 import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
+import net.hordeslop.frankentile.core.imaging.LocalResampler
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.DryRunEstimate
 import net.hordeslop.frankentile.core.model.HordeModelInfo
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
+import net.hordeslop.frankentile.core.model.LocalResizeFilter
 import net.hordeslop.frankentile.core.model.PreUpscaleConfig
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
@@ -35,6 +37,10 @@ import net.hordeslop.frankentile.core.platform.RawPixelImage
 import net.hordeslop.frankentile.ui.design.formatBytes
 import net.hordeslop.frankentile.ui.design.formatDecimal
 import net.hordeslop.frankentile.ui.design.formatFrankenTileError
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+private const val HISTORY_THUMB_MAX_SIDE = 192
 
 /**
  * State holder coordinating Editor, History, and Settings actions outside the composable body.
@@ -83,6 +89,7 @@ internal class AppController(
 
     private fun launchJobAction(
         statusLabel: String,
+        jobId: JobId? = null,
         action: suspend () -> Unit,
     ) {
         scope.launch {
@@ -91,6 +98,9 @@ internal class AppController(
             try {
                 action()
                 outputReloadTick++
+                if (jobId != null) {
+                    refreshThumbnailFromOutput(jobId)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -98,6 +108,51 @@ internal class AppController(
             } finally {
                 editorStatus = null
                 refreshCacheBytes()
+            }
+        }
+    }
+
+    private suspend fun generateAndStoreThumbnail(
+        jobId: JobId,
+        image: RawPixelImage,
+        suffix: String = "src",
+    ): String? = runSuspendCatching {
+        if (image.width <= 0 || image.height <= 0) return@runSuspendCatching null
+        val longest = max(image.width, image.height)
+        val thumb = if (longest <= HISTORY_THUMB_MAX_SIDE) {
+            image
+        } else {
+            val factor = HISTORY_THUMB_MAX_SIDE.toDouble() / longest.toDouble()
+            val w = (image.width * factor).roundToInt().coerceAtLeast(1)
+            val h = (image.height * factor).roundToInt().coerceAtLeast(1)
+            LocalResampler.resize(image, w, h, LocalResizeFilter.BILINEAR)
+        }
+        val bytes = container.imageCodec.encode(thumb, UploadFormat.PNG, quality = 90)
+        val key = "job/${jobId.value}/thumb-$suffix.bin"
+        container.artifactCache.putBlob(key, bytes)
+        key
+    }.getOrNull()
+
+    private suspend fun refreshThumbnailFromOutput(jobId: JobId) {
+        runSuspendCatching {
+            val outKey = DefaultJobOrchestrator.jobOutputBlobKey(jobId)
+            val outBytes = container.artifactCache.getBlob(outKey) ?: return@runSuspendCatching
+            val decoded = container.imageCodec.decodeRgba(outBytes)
+            val newKey = generateAndStoreThumbnail(
+                jobId = jobId,
+                image = decoded,
+                suffix = "out-${container.clock.nowEpochMillis()}",
+            ) ?: return@runSuspendCatching
+            val latest = container.jobRepository.getById(jobId) ?: return@runSuspendCatching
+            val previousKey = latest.thumbnailBlobKey
+            container.jobRepository.upsert(
+                latest.copy(
+                    thumbnailBlobKey = newKey,
+                    updatedAtEpochMs = container.clock.nowEpochMillis(),
+                ),
+            )
+            if (previousKey != null && previousKey != newKey) {
+                container.artifactCache.deleteBlob(previousKey)
             }
         }
     }
@@ -241,6 +296,7 @@ internal class AppController(
             val checkpoints = plan.tiles.associate { rect ->
                 rect.id.value to TileCheckpoint(tileId = rect.id)
             }
+            val thumbKey = generateAndStoreThumbnail(id, decoded, suffix = "src")
             val record = JobRecord(
                 id = id,
                 title = title,
@@ -249,6 +305,7 @@ internal class AppController(
                 mode = mode,
                 plan = plan,
                 sourceBlobKey = sourceKey,
+                thumbnailBlobKey = thumbKey,
                 createdAtEpochMs = now,
                 updatedAtEpochMs = now,
                 tiles = checkpoints,
@@ -376,11 +433,12 @@ internal class AppController(
                 val newId = JobId("job-$now-${nextSeq++}")
                 val newSourceKey = "job/${newId.value}/source.bin"
                 container.artifactCache.putBlob(newSourceKey, sourceBytes)
+                val copyThumbKey = decoded?.let { generateAndStoreThumbnail(newId, it, suffix = "src") }
                 val copyRecord = latest.duplicateAsIdle(
                     newId = newId,
                     newSourceBlobKey = newSourceKey,
                     nowEpochMs = now,
-                )
+                ).copy(thumbnailBlobKey = copyThumbKey)
                 container.jobRepository.upsert(copyRecord)
                 sourcePreview = decoded
                 outputPreview = null
@@ -437,18 +495,18 @@ internal class AppController(
     }
 
     fun startUpscale(jobId: JobId) =
-        launchJobAction("Starting upscale…") { container.jobOrchestrator.startJob(jobId) }
+        launchJobAction("Starting upscale…", jobId) { container.jobOrchestrator.startJob(jobId) }
 
     fun resumeUpscale(jobId: JobId) =
-        launchJobAction("Resuming job…") { container.jobOrchestrator.resumeJob(jobId) }
+        launchJobAction("Resuming job…", jobId) { container.jobOrchestrator.resumeJob(jobId) }
 
     fun testTile(jobId: JobId, tileId: TileId, override: TileOverride?) =
-        launchJobAction("Testing tile ${tileId.value}…") {
+        launchJobAction("Testing tile ${tileId.value}…", jobId) {
             container.jobOrchestrator.testSingleTile(jobId, tileId, override)
         }
 
     fun retryTile(jobId: JobId, tileId: TileId, override: TileOverride?) =
-        launchJobAction("Retrying tile ${tileId.value}…") {
+        launchJobAction("Retrying tile ${tileId.value}…", jobId) {
             container.jobOrchestrator.retryTile(jobId, tileId, override)
         }
 
@@ -500,6 +558,7 @@ internal class AppController(
             try {
                 container.jobOrchestrator.reStitchOffline(current.id, current.plan.config)
                 outputReloadTick++
+                refreshThumbnailFromOutput(current.id)
                 editorStatus = "Offline re-stitch complete."
                 refreshCacheBytes()
             } catch (e: CancellationException) {
@@ -663,6 +722,7 @@ internal class AppController(
                 container.jobOrchestrator.reconcileActiveGenerations(jobId)
             }.onSuccess {
                 outputReloadTick++
+                refreshThumbnailFromOutput(jobId)
                 refreshCacheBytes()
                 historyStatus = "Reconciled job ${jobId.value} against account active_generations."
             }.onFailure { err ->

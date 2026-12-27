@@ -549,6 +549,7 @@ data class AppSettings(
     val pinJobControlsToBottom: Boolean = false,
     val editorTabbedLayout: Boolean = false,
     val previousNonMenuLayoutMode: NavigationLayoutMode = NavigationLayoutMode.BOTTOM_BAR,
+    val showHistoryThumbnails: Boolean = true,
 ) {
     init {
         require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }

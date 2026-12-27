@@ -243,6 +243,7 @@ fun FrankenTileApp(
                                 jobs = jobs,
                                 activeQuota = controller.historyQuota,
                                 isRefreshingAccount = controller.historyRefreshing,
+                                showThumbnails = settings.showHistoryThumbnails,
                                 statusMessage = controller.historyStatus,
                                 errorMessage = controller.historyError,
                             ),
@@ -263,6 +264,14 @@ fun FrankenTileApp(
                             },
                             onRenameJob = { jobId, newTitle ->
                                 controller.renameJob(jobId, newTitle)
+                            },
+                            onToggleShowThumbnails = { enabled ->
+                                scope.launch {
+                                    container.settingsStore.update { it.copy(showHistoryThumbnails = enabled) }
+                                }
+                            },
+                            onLoadThumbnail = { blobKey ->
+                                container.artifactCache.getBlob(blobKey)?.let { container.imageCodec.decodeRgba(it) }
                             },
                         )
 

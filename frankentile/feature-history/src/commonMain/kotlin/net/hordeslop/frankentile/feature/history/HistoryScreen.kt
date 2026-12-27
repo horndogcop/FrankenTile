@@ -2,24 +2,35 @@
 
 package net.hordeslop.frankentile.feature.history
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -29,7 +40,9 @@ import net.hordeslop.frankentile.core.model.JobStatus
 import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.persistence.JobRecord
+import net.hordeslop.frankentile.core.platform.RawPixelImage
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtConfirmDialog
@@ -39,12 +52,35 @@ import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
 import net.hordeslop.frankentile.ui.design.FtRenameDialog
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
+import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.formatScaleFactor
+import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
+
+/** Bounded LRU cache of decoded history job thumbnails keyed by `thumbnailBlobKey`. */
+private class HistoryThumbnailCache(private val maxEntries: Int = 32) {
+    private val entries = mutableMapOf<String, ImageBitmap>()
+
+    fun get(blobKey: String): ImageBitmap? {
+        val existing = entries.remove(blobKey) ?: return null
+        entries[blobKey] = existing
+        return existing
+    }
+
+    fun put(blobKey: String, bitmap: ImageBitmap) {
+        entries.remove(blobKey)
+        entries[blobKey] = bitmap
+        while (entries.size > maxEntries) {
+            val oldest = entries.entries.firstOrNull()?.key ?: break
+            entries.remove(oldest)
+        }
+    }
+}
 
 data class HistoryUiState(
     val jobs: List<JobRecord> = emptyList(),
     val activeQuota: UserQuota? = null,
     val isRefreshingAccount: Boolean = false,
+    val showThumbnails: Boolean = true,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 )
@@ -59,10 +95,13 @@ fun HistoryScreen(
     onDeleteJob: (JobId) -> Unit,
     onDuplicateJob: (JobId) -> Unit = {},
     onRenameJob: (JobId, String) -> Unit = { _, _ -> },
+    onToggleShowThumbnails: (Boolean) -> Unit = {},
+    onLoadThumbnail: suspend (blobKey: String) -> RawPixelImage? = { null },
     modifier: Modifier = Modifier,
 ) {
     var pendingDeleteJob by remember { mutableStateOf<JobRecord?>(null) }
     var pendingRenameJob by remember { mutableStateOf<JobRecord?>(null) }
+    val thumbnailCache = remember { HistoryThumbnailCache(maxEntries = 32) }
 
     Column(
         modifier = modifier
@@ -98,9 +137,20 @@ fun HistoryScreen(
                 )
             }
         } else {
+            FtSurfaceCard {
+                FtSwitchRow(
+                    label = "Show Preview Thumbnails",
+                    description = "Disable for compact text-only job cards.",
+                    checked = state.showThumbnails,
+                    onCheckedChange = onToggleShowThumbnails,
+                )
+            }
             state.jobs.forEach { job ->
                 HistoryJobCard(
                     job = job,
+                    showThumbnail = state.showThumbnails,
+                    thumbnailCache = thumbnailCache,
+                    onLoadThumbnail = onLoadThumbnail,
                     onOpen = { onOpenJob(job.id) },
                     onRename = { pendingRenameJob = job },
                     onDuplicate = { onDuplicateJob(job.id) },
@@ -183,6 +233,9 @@ private fun AccountActiveRequestsCard(
 @Composable
 private fun HistoryJobCard(
     job: JobRecord,
+    showThumbnail: Boolean,
+    thumbnailCache: HistoryThumbnailCache,
+    onLoadThumbnail: suspend (blobKey: String) -> RawPixelImage?,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
@@ -200,12 +253,70 @@ private fun HistoryJobCard(
         is UpscaleModeConfig.Img2Img -> "Img2Img · ${m.model} (${formatScaleFactor(m.scaleFactor)})"
     }
     val originalName = job.originalFileName?.takeIf { it.isNotBlank() && it != job.title }
+    val thumbKey = job.thumbnailBlobKey
+    var thumbBitmap by remember(thumbKey, showThumbnail) {
+        mutableStateOf(if (showThumbnail && thumbKey != null) thumbnailCache.get(thumbKey) else null)
+    }
+
+    LaunchedEffect(thumbKey, showThumbnail) {
+        if (!showThumbnail || thumbKey == null) {
+            thumbBitmap = null
+            return@LaunchedEffect
+        }
+        val hit = thumbnailCache.get(thumbKey)
+        if (hit != null) {
+            thumbBitmap = hit
+            return@LaunchedEffect
+        }
+        val loaded = runSuspendCatching { onLoadThumbnail(thumbKey) }.getOrNull()
+        if (loaded != null && loaded.width > 0 && loaded.height > 0) {
+            val bitmap = rawRgbaToImageBitmap(loaded.width, loaded.height, loaded.rgba)
+            thumbnailCache.put(thumbKey, bitmap)
+            thumbBitmap = bitmap
+        } else {
+            thumbBitmap = null
+        }
+    }
 
     FtSurfaceCard {
-        FtSectionHeader(
-            title = job.title,
-            subtitle = "$modeLabel · ${job.plan.sourceWidth}×${job.plan.sourceHeight} → ${job.plan.outputWidth}×${job.plan.outputHeight} px",
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (showThumbnail && thumbKey != null) {
+                Box(
+                    modifier = Modifier
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.background)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val bmp = thumbBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = "Preview thumbnail for ${job.title}",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Text(
+                            text = "…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                FtSectionHeader(
+                    title = job.title,
+                    subtitle = "$modeLabel · ${job.plan.sourceWidth}×${job.plan.sourceHeight} → ${job.plan.outputWidth}×${job.plan.outputHeight} px",
+                )
+            }
+        }
         if (originalName != null) {
             FtKeyValueRow("Source File", originalName)
         }

@@ -44,6 +44,7 @@ import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.formatFrankenTileError
+import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
 
 enum class EditorPreviewLayer(val label: String) {
     SOURCE("Source"),
