@@ -545,8 +545,9 @@ internal fun TilingConfigCard(
             onValueTextChange = { raw ->
                 tileSizeDraft = raw
                 val check = validateTileSizeInput(raw, job.mode)
-                if (check.isApplicable && check.parsedValue != null) {
-                    applyTileSize(check.parsedValue)
+                val parsedTileSize = check.parsedValue
+                if (check.isApplicable && parsedTileSize != null) {
+                    applyTileSize(parsedTileSize)
                 }
             },
             sliderValue = cfg.tileSize.toFloat(),
