@@ -34,7 +34,6 @@ compose.desktop {
             packageVersion = "0.1.0"
             description = "100% client-side tiled image upscaler for AI Horde"
             vendor = "FrankenTile"
-            appIcon.set(project.file("src/main/resources/icon.svg"))
             licenseFile.set(rootProject.file("../LICENSE-APACHE"))
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             linux {
