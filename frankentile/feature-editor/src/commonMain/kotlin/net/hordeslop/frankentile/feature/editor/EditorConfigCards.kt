@@ -536,11 +536,12 @@ internal fun TilingConfigCard(
             onValueTextChange = { raw ->
                 overlapDraft = raw
                 val check = validateOverlapInput(raw, cfg.tileSize)
-                if (check.isApplicable && check.parsedValue != null) {
+                val parsedOverlap = check.parsedValue
+                if (check.isApplicable && parsedOverlap != null) {
                     onUpdateTileConfig(
                         cfg.copy(
-                            overlap = check.parsedValue,
-                            featherWidthPx = check.parsedValue,
+                            overlap = parsedOverlap,
+                            featherWidthPx = parsedOverlap,
                         ),
                     )
                 }
