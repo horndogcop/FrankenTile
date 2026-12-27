@@ -28,6 +28,7 @@ internal class StubImageCodec(private val platform: String) : ImageCodec {
 }
 
 internal class StubFileBridge(private val platform: String) : FileBridge {
+    override val supportsShare: Boolean = false
     override suspend fun saveImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<String> =
         Result.failure(NotImplementedError("$platform FileBridge.saveImage is scheduled for Stage 4."))
 
@@ -36,6 +37,7 @@ internal class StubFileBridge(private val platform: String) : FileBridge {
 }
 
 internal class StubClipboardBridge : ClipboardBridge {
+    override val supportsImageWrite: Boolean = false
     override suspend fun readImage(): ByteArray? = null
     override suspend fun writeImage(bytes: ByteArray, mimeType: String): Boolean = false
 }

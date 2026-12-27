@@ -29,6 +29,7 @@ import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.orchestrator.DefaultJobOrchestrator
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.core.persistence.TileCheckpoint
+import net.hordeslop.frankentile.core.platform.EncodedImage
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 import net.hordeslop.frankentile.ui.design.formatBytes
 import net.hordeslop.frankentile.ui.design.formatDecimal
@@ -497,32 +498,71 @@ internal class AppController(
         }
     }
 
-    fun exportOutput(current: JobRecord, preview: RawPixelImage, settings: AppSettings) {
+    private suspend fun encodeOutputPayload(
+        current: JobRecord,
+        preview: RawPixelImage,
+        settings: AppSettings,
+    ): Pair<String, EncodedImage> {
+        val exportCfg = settings.defaultExportConfig
+        val sourceFmt = current.plan.config.uploadFormat
+        val encoded = container.imageCodec.encodeExport(preview, exportCfg, sourceFmt)
+        val base = current.title.substringBeforeLast('.').ifBlank { "frankentile" }
+        return "$base-upscaled.${encoded.extension}" to encoded
+    }
+
+    private fun runOutputAction(
+        failurePrefix: String,
+        block: suspend () -> Unit,
+    ) {
         scope.launch {
             editorBusy = true
             editorError = null
             try {
-                val exportCfg = settings.defaultExportConfig
-                val sourceFmt = current.plan.config.uploadFormat
-                val encoded = container.imageCodec.encodeExport(preview, exportCfg, sourceFmt)
-                val base = current.title.substringBeforeLast('.').ifBlank { "frankentile" }
-                container.fileBridge.saveImage(
-                    encoded.bytes,
-                    "$base-upscaled.${encoded.extension}",
-                    encoded.mimeType,
-                )
-                    .onSuccess { savedAt ->
-                        editorStatus = "Exported to $savedAt"
-                    }
-                    .onFailure { err ->
-                        editorError = "Export failed: ${err.message}"
-                    }
+                block()
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                editorError = "Export failed: ${t.message}"
+                editorError = "$failurePrefix: ${t.message ?: "Unknown error"}"
             } finally {
                 editorBusy = false
+            }
+        }
+    }
+
+    fun exportOutput(current: JobRecord, preview: RawPixelImage, settings: AppSettings) {
+        runOutputAction("Export failed") {
+            val (fileName, encoded) = encodeOutputPayload(current, preview, settings)
+            container.fileBridge.saveImage(encoded.bytes, fileName, encoded.mimeType)
+                .onSuccess { savedAt -> editorStatus = "Exported to $savedAt" }
+                .onFailure { err -> editorError = "Export failed: ${err.message}" }
+        }
+    }
+
+    fun shareOutput(current: JobRecord, preview: RawPixelImage, settings: AppSettings) {
+        runOutputAction("Share failed") {
+            if (!container.fileBridge.supportsShare) {
+                editorError = "Sharing is not supported on this platform."
+                return@runOutputAction
+            }
+            val (fileName, encoded) = encodeOutputPayload(current, preview, settings)
+            container.fileBridge.shareImage(encoded.bytes, fileName, encoded.mimeType)
+                .onSuccess { editorStatus = "Shared $fileName" }
+                .onFailure { err -> editorError = "Share failed: ${err.message}" }
+        }
+    }
+
+    fun copyOutput(preview: RawPixelImage) {
+        runOutputAction("Copy failed") {
+            if (!container.clipboardBridge.supportsImageWrite) {
+                editorError = "Direct image clipboard copy is unavailable on this platform."
+                return@runOutputAction
+            }
+            val pngBytes = container.imageCodec.encode(preview, UploadFormat.PNG, quality = 100)
+            val copied = container.clipboardBridge.writeImage(pngBytes, "image/png")
+            if (copied) {
+                editorStatus = "Copied upscaled output to clipboard."
+            } else {
+                editorError = "Could not copy image to clipboard on this system."
             }
         }
     }

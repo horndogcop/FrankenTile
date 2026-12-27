@@ -91,12 +91,16 @@ private fun JobActionButtonsRow(
     summary: JobControlSummary,
     hasOutput: Boolean,
     isBusy: Boolean,
+    canShareOutput: Boolean,
+    canCopyOutput: Boolean,
     onStartUpscale: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onRequestCancel: () -> Unit,
     onReStitchOffline: () -> Unit,
     onExportOutput: () -> Unit,
+    onShareOutput: () -> Unit,
+    onCopyOutput: () -> Unit,
     onDuplicateJob: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -133,6 +137,20 @@ private fun JobActionButtonsRow(
             onClick = onExportOutput,
             enabled = hasOutput && !isBusy,
         )
+        if (hasOutput && canShareOutput) {
+            FtOutlinedButton(
+                label = "Share Output",
+                onClick = onShareOutput,
+                enabled = !isBusy,
+            )
+        }
+        if (hasOutput && canCopyOutput) {
+            FtOutlinedButton(
+                label = "Copy Output",
+                onClick = onCopyOutput,
+                enabled = !isBusy,
+            )
+        }
         FtOutlinedButton(
             label = "Duplicate",
             onClick = onDuplicateJob,
@@ -154,6 +172,10 @@ internal fun EditorActionBar(
     onCancel: () -> Unit,
     onReStitchOffline: () -> Unit,
     onExportOutput: () -> Unit,
+    canShareOutput: Boolean = true,
+    canCopyOutput: Boolean = true,
+    onShareOutput: () -> Unit = {},
+    onCopyOutput: () -> Unit = {},
     onDuplicateJob: () -> Unit = {},
 ) {
     var confirmCancel by remember(job.id) { mutableStateOf(false) }
@@ -175,19 +197,29 @@ internal fun EditorActionBar(
             summary = summary,
             hasOutput = hasOutput,
             isBusy = isBusy,
+            canShareOutput = canShareOutput,
+            canCopyOutput = canCopyOutput,
             onStartUpscale = onStartUpscale,
             onPause = onPause,
             onResume = onResume,
             onRequestCancel = { confirmCancel = true },
             onReStitchOffline = onReStitchOffline,
             onExportOutput = onExportOutput,
+            onShareOutput = onShareOutput,
+            onCopyOutput = onCopyOutput,
             onDuplicateJob = onDuplicateJob,
             modifier = Modifier.fillMaxWidth(),
         )
 
         if (!hasOutput) {
             Text(
-                text = "Export Output enables once a stitched output image is available.",
+                text = "Export, Share, and Copy enable once a stitched output image is available.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (!canCopyOutput) {
+            Text(
+                text = "Direct image clipboard copy is unavailable on this platform; use Export Output instead.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -247,6 +279,10 @@ internal fun PinnedJobControlsFooter(
     onCancel: () -> Unit,
     onReStitchOffline: () -> Unit,
     onExportOutput: () -> Unit,
+    canShareOutput: Boolean = true,
+    canCopyOutput: Boolean = true,
+    onShareOutput: () -> Unit = {},
+    onCopyOutput: () -> Unit = {},
     onDuplicateJob: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -281,12 +317,16 @@ internal fun PinnedJobControlsFooter(
                         summary = summary,
                         hasOutput = hasOutput,
                         isBusy = isBusy,
+                        canShareOutput = canShareOutput,
+                        canCopyOutput = canCopyOutput,
                         onStartUpscale = onStartUpscale,
                         onPause = onPause,
                         onResume = onResume,
                         onRequestCancel = { confirmCancel = true },
                         onReStitchOffline = onReStitchOffline,
                         onExportOutput = onExportOutput,
+                        onShareOutput = onShareOutput,
+                        onCopyOutput = onCopyOutput,
                         onDuplicateJob = onDuplicateJob,
                     )
                 }
@@ -310,12 +350,16 @@ internal fun PinnedJobControlsFooter(
                         summary = summary,
                         hasOutput = hasOutput,
                         isBusy = isBusy,
+                        canShareOutput = canShareOutput,
+                        canCopyOutput = canCopyOutput,
                         onStartUpscale = onStartUpscale,
                         onPause = onPause,
                         onResume = onResume,
                         onRequestCancel = { confirmCancel = true },
                         onReStitchOffline = onReStitchOffline,
                         onExportOutput = onExportOutput,
+                        onShareOutput = onShareOutput,
+                        onCopyOutput = onCopyOutput,
                         onDuplicateJob = onDuplicateJob,
                         modifier = Modifier.fillMaxWidth(),
                     )

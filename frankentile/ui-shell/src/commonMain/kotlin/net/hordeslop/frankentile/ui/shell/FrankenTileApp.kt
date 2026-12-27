@@ -173,6 +173,8 @@ fun FrankenTileApp(
                                 pinJobControlsToBottom = settings.pinJobControlsToBottom,
                                 editorTabbedLayout = settings.editorTabbedLayout,
                                 editorTabPlacement = editorTabPlacement,
+                                canShareOutput = container.fileBridge.supportsShare,
+                                canCopyOutput = container.clipboardBridge.supportsImageWrite,
                                 isBusy = controller.editorBusy,
                                 statusMessage = controller.editorStatus,
                                 errorMessage = controller.editorError,
@@ -203,6 +205,15 @@ fun FrankenTileApp(
                                 val current = activeJob ?: return@EditorScreen
                                 val preview = controller.outputPreview ?: return@EditorScreen
                                 controller.exportOutput(current, preview, settings)
+                            },
+                            onShareOutput = {
+                                val current = activeJob ?: return@EditorScreen
+                                val preview = controller.outputPreview ?: return@EditorScreen
+                                controller.shareOutput(current, preview, settings)
+                            },
+                            onCopyOutput = {
+                                val preview = controller.outputPreview ?: return@EditorScreen
+                                controller.copyOutput(preview)
                             },
                             onClearPreUpscaleCache = {
                                 activeJob?.let { controller.clearPreUpscaleCache(it) }

@@ -63,11 +63,13 @@ interface ImageCodec {
 }
 
 interface FileBridge {
+    val supportsShare: Boolean get() = true
     suspend fun saveImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<String>
     suspend fun shareImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit>
 }
 
 interface ClipboardBridge {
+    val supportsImageWrite: Boolean get() = true
     suspend fun readImage(): ByteArray?
     suspend fun writeImage(bytes: ByteArray, mimeType: String): Boolean
 }

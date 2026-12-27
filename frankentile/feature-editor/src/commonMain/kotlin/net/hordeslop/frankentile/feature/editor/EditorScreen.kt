@@ -75,6 +75,8 @@ data class EditorUiState(
     val pinJobControlsToBottom: Boolean = false,
     val editorTabbedLayout: Boolean = false,
     val editorTabPlacement: EditorTabPlacement = EditorTabPlacement.TOP,
+    val canShareOutput: Boolean = true,
+    val canCopyOutput: Boolean = true,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -96,6 +98,8 @@ fun EditorScreen(
     onEstimateCost: (UpscaleModeConfig.Img2Img, TileConfig) -> Unit,
     onFetchModels: () -> Unit,
     onExportOutput: () -> Unit,
+    onShareOutput: () -> Unit = {},
+    onCopyOutput: () -> Unit = {},
     onClearPreUpscaleCache: () -> Unit = {},
     onDuplicateJob: () -> Unit = {},
     onLoadTileOutput: suspend (blobKey: String) -> RawPixelImage? = { null },
@@ -217,6 +221,10 @@ fun EditorScreen(
                     onCancel = onCancel,
                     onReStitchOffline = onReStitchOffline,
                     onExportOutput = onExportOutput,
+                    canShareOutput = state.canShareOutput,
+                    canCopyOutput = state.canCopyOutput,
+                    onShareOutput = onShareOutput,
+                    onCopyOutput = onCopyOutput,
                     onDuplicateJob = onDuplicateJob,
                 )
             } else {
@@ -423,6 +431,10 @@ fun EditorScreen(
                     onCancel = onCancel,
                     onReStitchOffline = onReStitchOffline,
                     onExportOutput = onExportOutput,
+                    canShareOutput = state.canShareOutput,
+                    canCopyOutput = state.canCopyOutput,
+                    onShareOutput = onShareOutput,
+                    onCopyOutput = onCopyOutput,
                     onDuplicateJob = onDuplicateJob,
                 )
             }
