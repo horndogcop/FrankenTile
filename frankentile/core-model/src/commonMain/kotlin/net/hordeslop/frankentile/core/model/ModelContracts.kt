@@ -560,6 +560,7 @@ data class AppSettings(
     val saveLocationMode: SaveLocationMode = SaveLocationMode.DOWNLOADS_SUBDIR,
     val customSaveUri: String? = null,
     val createNoMediaFile: Boolean = false,
+    val iosSaveToPhotos: Boolean = false,
 ) {
     init {
         require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }

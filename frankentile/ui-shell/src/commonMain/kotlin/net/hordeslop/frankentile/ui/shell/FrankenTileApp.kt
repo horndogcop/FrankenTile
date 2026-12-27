@@ -285,6 +285,7 @@ fun FrankenTileApp(
                                 supportedSaveLocations = container.fileBridge.supportedSaveLocations,
                                 supportsCustomDirectoryPicker = container.fileBridge.supportsCustomDirectoryPicker,
                                 supportsNoMediaOption = container.fileBridge.supportsNoMediaOption,
+                                supportsPhotosLibraryExport = container.fileBridge.supportsPhotosLibraryExport,
                                 isVerifying = controller.settingsVerifying,
                                 apiKeyStatusMessage = controller.apiKeyStatus,
                                 apiKeyErrorMessage = controller.apiKeyError,

@@ -64,6 +64,7 @@ data class SettingsUiState(
     ),
     val supportsCustomDirectoryPicker: Boolean = false,
     val supportsNoMediaOption: Boolean = false,
+    val supportsPhotosLibraryExport: Boolean = false,
     val isVerifying: Boolean = false,
     val apiKeyStatusMessage: String? = null,
     val apiKeyErrorMessage: String? = null,
@@ -305,6 +306,14 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+            if (state.supportsPhotosLibraryExport) {
+                FtSwitchRow(
+                    label = "Save exported images to Photos gallery",
+                    description = "Copies exported images into Photos in addition to the app Files container. Turn off to export without Photos permission.",
+                    checked = s.iosSaveToPhotos,
+                    onCheckedChange = { checked -> onUpdateSettings { it.copy(iosSaveToPhotos = checked) } },
+                )
             }
             FtSwitchRow(
                 label = "Strip RGB where alpha == 0 by default",

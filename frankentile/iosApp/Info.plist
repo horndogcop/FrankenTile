@@ -18,6 +18,8 @@
   <true/>
   <key>CADisableMinimumFrameDurationOnPhone</key>
   <true/>
+  <key>NSPhotoLibraryAddUsageDescription</key>
+  <string>FrankenTile saves exported upscaled images to your Photos library when you enable gallery export in Settings.</string>
   <key>UILaunchScreen</key>
   <dict/>
 </dict>

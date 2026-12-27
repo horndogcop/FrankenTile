@@ -13,7 +13,10 @@ import kotlinx.cinterop.ptr
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
 import net.hordeslop.frankentile.core.model.SaveLocationMode
@@ -54,6 +57,13 @@ import platform.Foundation.dataWithContentsOfFile
 import platform.Foundation.stringWithContentsOfFile
 import platform.Foundation.timeIntervalSince1970
 import platform.Foundation.writeToFile
+import platform.Photos.PHAccessLevelAddOnly
+import platform.Photos.PHAssetCreationRequest
+import platform.Photos.PHAssetResourceTypePhoto
+import platform.Photos.PHAuthorizationStatus
+import platform.Photos.PHAuthorizationStatusAuthorized
+import platform.Photos.PHAuthorizationStatusLimited
+import platform.Photos.PHPhotoLibrary
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
@@ -212,6 +222,7 @@ private class IosImageCodec : ImageCodec {
 }
 
 private class IosFileBridge : FileBridge {
+    override val supportsPhotosLibraryExport: Boolean = true
     override val supportedSaveLocations: List<SaveLocationMode> =
         listOf(SaveLocationMode.PRIVATE_APP_DATA)
 
@@ -219,13 +230,73 @@ private class IosFileBridge : FileBridge {
         bytes: ByteArray,
         suggestedName: String,
         mimeType: String,
+    ): Result<String> = saveImage(
+        bytes = bytes,
+        suggestedName = suggestedName,
+        mimeType = mimeType,
+        saveLocation = SaveLocationMode.PRIVATE_APP_DATA,
+        customDirectoryUri = null,
+        createNoMedia = false,
+        saveToPhotos = false,
+    )
+
+    override suspend fun saveImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+        saveLocation: SaveLocationMode,
+        customDirectoryUri: String?,
+        createNoMedia: Boolean,
+        saveToPhotos: Boolean,
     ): Result<String> = runSuspendCatching {
         val dir = iosAppSubdir("exports")
         val path = "$dir/${PlatformCodecHelpers.sanitizeFileName(suggestedName)}"
         check(bytes.toNSData().writeToFile(path, atomically = true)) {
             "Failed to write export image to $path"
         }
-        path
+        if (saveToPhotos) {
+            saveBytesToPhotosLibrary(bytes, savedPath = path)
+            "$path (+ Photos library)"
+        } else {
+            path
+        }
+    }
+
+    private suspend fun saveBytesToPhotosLibrary(bytes: ByteArray, savedPath: String) {
+        val status = suspendCancellableCoroutine<PHAuthorizationStatus> { cont ->
+            PHPhotoLibrary.requestAuthorizationForAccessLevel(PHAccessLevelAddOnly) { authStatus ->
+                if (cont.isActive) {
+                    cont.resume(authStatus)
+                }
+            }
+        }
+        check(status == PHAuthorizationStatusAuthorized || status == PHAuthorizationStatusLimited) {
+            "Saved to Files ($savedPath), but Photos library access was denied. Enable Add Photos Only access in iOS Settings."
+        }
+        val nsData = bytes.toNSData()
+        suspendCancellableCoroutine<Unit> { cont ->
+            PHPhotoLibrary.sharedPhotoLibrary().performChanges(
+                changeBlock = {
+                    val req = PHAssetCreationRequest.creationRequestForAsset()
+                    req.addResourceWithType(
+                        type = PHAssetResourceTypePhoto,
+                        data = nsData,
+                        options = null,
+                    )
+                },
+                completionHandler = { success, error ->
+                    if (!cont.isActive) return@performChanges
+                    if (success) {
+                        cont.resume(Unit)
+                    } else {
+                        val reason = error?.localizedDescription ?: "Unknown Photos library error."
+                        cont.resumeWithException(
+                            IllegalStateException("Saved to Files ($savedPath), but could not add to Photos: $reason"),
+                        )
+                    }
+                },
+            )
+        }
     }
 
     override suspend fun shareImage(

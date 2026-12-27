@@ -68,6 +68,7 @@ interface FileBridge {
     val supportsOpenExternal: Boolean get() = true
     val supportsCustomDirectoryPicker: Boolean get() = false
     val supportsNoMediaOption: Boolean get() = false
+    val supportsPhotosLibraryExport: Boolean get() = false
     val supportedSaveLocations: List<SaveLocationMode>
         get() = listOf(SaveLocationMode.DOWNLOADS_SUBDIR, SaveLocationMode.PRIVATE_APP_DATA)
 
@@ -89,6 +90,23 @@ interface FileBridge {
         customDirectoryUri: String?,
         createNoMedia: Boolean,
     ): Result<String> = saveImage(bytes, suggestedName, mimeType, saveLocation)
+
+    suspend fun saveImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+        saveLocation: SaveLocationMode,
+        customDirectoryUri: String?,
+        createNoMedia: Boolean,
+        saveToPhotos: Boolean,
+    ): Result<String> = saveImage(
+        bytes = bytes,
+        suggestedName = suggestedName,
+        mimeType = mimeType,
+        saveLocation = saveLocation,
+        customDirectoryUri = customDirectoryUri,
+        createNoMedia = createNoMedia,
+    )
 
     suspend fun shareImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit>
     suspend fun openImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit>

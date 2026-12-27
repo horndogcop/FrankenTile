@@ -639,6 +639,7 @@ internal class AppController(
                 saveLocation = location,
                 customDirectoryUri = settings.customSaveUri,
                 createNoMedia = settings.createNoMediaFile,
+                saveToPhotos = settings.iosSaveToPhotos,
             )
                 .onSuccess { savedAt -> editorStatus = "Exported to $savedAt" }
                 .onFailure { err -> editorError = "Export failed: ${err.message}" }
