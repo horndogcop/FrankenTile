@@ -245,10 +245,9 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
-        with:
-          build-root-directory: frankentile
 
       - name: Verify license headers, common tests, and Desktop compilation
+        working-directory: frankentile
         run: |
           gradle --configuration-cache \
             checkLicenseHeaders \
@@ -276,10 +275,9 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
-        with:
-          build-root-directory: frankentile
 
       - name: Assemble Android Debug, Release (R8) and Lint
+        working-directory: frankentile
         run: gradle --configuration-cache :app-android:assembleDebug :app-android:assembleRelease :app-android:lintDebug
 
   verify-wasm:
@@ -323,11 +321,10 @@ jobs:
       - name: Set up Gradle
         if: steps.wasm_state.outputs.restored != 'true'
         uses: gradle/actions/setup-gradle@v6
-        with:
-          build-root-directory: frankentile
 
       - name: Build Wasm production distribution
         if: steps.wasm_state.outputs.restored != 'true'
+        working-directory: frankentile
         run: |
           gradle --configuration-cache :app-wasm:wasmJsBrowserDistribution
           touch app-wasm/build/dist/wasmJs/productionExecutable/.nojekyll
@@ -379,8 +376,7 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
-        with:
-          build-root-directory: frankentile
 
       - name: Compile iOS Simulator framework (best-effort)
+        working-directory: frankentile
         run: gradle --configuration-cache :composeApp:compileKotlinIosSimulatorArm64

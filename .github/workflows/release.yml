@@ -21,9 +21,8 @@ jobs:
           distribution: zulu
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          build-root-directory: frankentile
       - name: Build Android APKs (Debug & R8 Release)
+        working-directory: frankentile
         run: gradle --configuration-cache :app-android:assembleDebug :app-android:assembleRelease
       - name: Collect Android artifacts
         run: |
@@ -44,9 +43,8 @@ jobs:
           distribution: zulu
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          build-root-directory: frankentile
       - name: Build Wasm production distribution
+        working-directory: frankentile
         run: |
           gradle --configuration-cache :app-wasm:wasmJsBrowserDistribution
           mkdir -p "${GITHUB_WORKSPACE}/dist"
@@ -65,9 +63,8 @@ jobs:
           distribution: zulu
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          build-root-directory: frankentile
       - name: Build portable Desktop Uber JAR and Debian package
+        working-directory: frankentile
         run: |
           gradle --configuration-cache :app-desktop:packageUberJarForCurrentOS :app-desktop:packageDeb
           mkdir -p ../dist
@@ -87,10 +84,9 @@ jobs:
           distribution: zulu
           java-version: "25"
       - uses: gradle/actions/setup-gradle@v6
-        with:
-          build-root-directory: frankentile
       - name: Build Windows MSI installer
         shell: bash
+        working-directory: frankentile
         run: |
           gradle --configuration-cache :app-desktop:packageMsi
           mkdir -p ../dist
