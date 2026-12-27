@@ -350,6 +350,55 @@ internal class AppController(
         }
     }
 
+    fun duplicateJob(sourceJob: JobRecord) {
+        scope.launch {
+            editorBusy = true
+            editorError = null
+            historyError = null
+            try {
+                val latest = container.jobRepository.getById(sourceJob.id) ?: sourceJob
+                val sourceBytes = container.artifactCache.getBlob(latest.sourceBlobKey)
+                if (sourceBytes == null) {
+                    val msg = "Cannot duplicate '${latest.title}': cached source image is missing."
+                    editorError = msg
+                    historyError = msg
+                    return@launch
+                }
+                val decoded = if (loadedSourceJobId == latest.id && sourcePreview != null) {
+                    sourcePreview
+                } else {
+                    container.imageCodec.decodeRgba(sourceBytes)
+                }
+                val now = container.clock.nowEpochMillis()
+                val newId = JobId("job-$now-${nextSeq++}")
+                val newSourceKey = "job/${newId.value}/source.bin"
+                container.artifactCache.putBlob(newSourceKey, sourceBytes)
+                val copyRecord = latest.duplicateAsIdle(
+                    newId = newId,
+                    newSourceBlobKey = newSourceKey,
+                    nowEpochMs = now,
+                )
+                container.jobRepository.upsert(copyRecord)
+                sourcePreview = decoded
+                outputPreview = null
+                loadedSourceJobId = newId
+                activeJobId = newId
+                dryRunEstimate = null
+                destination = FrankenTileDestination.EDITOR
+                editorStatus = "Duplicated '${latest.title}' as '${copyRecord.title}'. Adjust settings and start when ready."
+                refreshCacheBytes()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val msg = "Could not duplicate job: ${t.message ?: "Unknown error"}"
+                editorError = msg
+                historyError = msg
+            } finally {
+                editorBusy = false
+            }
+        }
+    }
+
     fun startUpscale(jobId: JobId) =
         launchJobAction("Starting upscale…") { container.jobOrchestrator.startJob(jobId) }
 

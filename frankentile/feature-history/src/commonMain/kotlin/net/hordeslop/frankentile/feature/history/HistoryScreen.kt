@@ -56,6 +56,7 @@ fun HistoryScreen(
     onResumeJob: (JobId) -> Unit,
     onReconcileJob: (JobId) -> Unit,
     onDeleteJob: (JobId) -> Unit,
+    onDuplicateJob: (JobId) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var pendingDeleteJob by remember { mutableStateOf<JobRecord?>(null) }
@@ -98,6 +99,7 @@ fun HistoryScreen(
                 HistoryJobCard(
                     job = job,
                     onOpen = { onOpenJob(job.id) },
+                    onDuplicate = { onDuplicateJob(job.id) },
                     onResume = { onResumeJob(job.id) },
                     onReconcile = { onReconcileJob(job.id) },
                     onDelete = { pendingDeleteJob = job },
@@ -164,6 +166,7 @@ private fun AccountActiveRequestsCard(
 private fun HistoryJobCard(
     job: JobRecord,
     onOpen: () -> Unit,
+    onDuplicate: () -> Unit,
     onResume: () -> Unit,
     onReconcile: () -> Unit,
     onDelete: () -> Unit,
@@ -197,6 +200,7 @@ private fun HistoryJobCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FtButton(label = "Open", onClick = onOpen)
+            FtOutlinedButton(label = "Duplicate", onClick = onDuplicate)
             if (job.status == JobStatus.PAUSED || job.status == JobStatus.FAILED || job.status == JobStatus.CANCELLED) {
                 FtOutlinedButton(label = "Resume", onClick = onResume)
             }

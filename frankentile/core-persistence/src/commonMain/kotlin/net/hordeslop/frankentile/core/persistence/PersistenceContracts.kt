@@ -61,6 +61,28 @@ data class JobRecord(
             add(entry.blobKey)
         }
     }
+
+    /** Creates an independent idle copy of this job referencing [newSourceBlobKey] with clean tile checkpoints. */
+    fun duplicateAsIdle(
+        newId: JobId,
+        newSourceBlobKey: String,
+        nowEpochMs: Long,
+        newTitle: String = "$title (copy)",
+    ): JobRecord = JobRecord(
+        id = newId,
+        title = newTitle,
+        status = JobStatus.IDLE,
+        mode = mode,
+        plan = plan,
+        sourceBlobKey = newSourceBlobKey,
+        thumbnailBlobKey = null,
+        createdAtEpochMs = nowEpochMs,
+        updatedAtEpochMs = nowEpochMs,
+        tiles = plan.tiles.associate { rect ->
+            rect.id.value to TileCheckpoint(tileId = rect.id)
+        },
+        preUpscaleCacheEntries = emptyMap(),
+    )
 }
 
 interface SettingsStore {

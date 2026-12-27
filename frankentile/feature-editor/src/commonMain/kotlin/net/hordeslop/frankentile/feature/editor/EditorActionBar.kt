@@ -41,6 +41,7 @@ internal fun EditorActionBar(
     onCancel: () -> Unit,
     onReStitchOffline: () -> Unit,
     onExportOutput: () -> Unit,
+    onDuplicateJob: () -> Unit = {},
 ) {
     var confirmCancel by remember(job.id) { mutableStateOf(false) }
 
@@ -120,6 +121,11 @@ internal fun EditorActionBar(
                 label = "Export Output",
                 onClick = onExportOutput,
                 enabled = hasOutput && !isBusy,
+            )
+            FtOutlinedButton(
+                label = "Duplicate",
+                onClick = onDuplicateJob,
+                enabled = !isBusy,
             )
         }
 

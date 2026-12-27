@@ -76,6 +76,7 @@ fun EditorScreen(
     onFetchModels: () -> Unit,
     onExportOutput: () -> Unit,
     onClearPreUpscaleCache: () -> Unit = {},
+    onDuplicateJob: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val job = state.activeJob
@@ -165,6 +166,7 @@ fun EditorScreen(
                 onCancel = onCancel,
                 onReStitchOffline = onReStitchOffline,
                 onExportOutput = onExportOutput,
+                onDuplicateJob = onDuplicateJob,
             )
         }
     }

@@ -203,6 +203,9 @@ fun FrankenTileApp(
                             onClearPreUpscaleCache = {
                                 activeJob?.let { controller.clearPreUpscaleCache(it) }
                             },
+                            onDuplicateJob = {
+                                activeJob?.let { controller.duplicateJob(it) }
+                            },
                         )
 
                         FrankenTileDestination.HISTORY -> HistoryScreen(
@@ -225,6 +228,9 @@ fun FrankenTileApp(
                             },
                             onReconcileJob = controller::reconcileJob,
                             onDeleteJob = { jobId -> controller.deleteJob(jobId, jobs) },
+                            onDuplicateJob = { jobId ->
+                                jobs.firstOrNull { it.id == jobId }?.let { controller.duplicateJob(it) }
+                            },
                         )
 
                         FrankenTileDestination.SETTINGS -> SettingsScreen(

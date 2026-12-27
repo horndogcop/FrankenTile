@@ -327,4 +327,48 @@ class PersistenceFunctionalTest {
         assertEquals(false, i2i.unsharpMask.enabled)
         assertTrue(loaded.preUpscaleCacheEntries.isEmpty())
     }
+
+    @Test
+    fun duplicateAsIdleCreatesIsolatedJobSurvivingOriginalDeletion() = runTest {
+        val disk = FakeAtomicTextStore()
+        val blobs = FakeBlobStorage()
+        val repo = LocalJobRepository(disk)
+        val cache = LocalArtifactCache(blobs, keyPrefix = "job/")
+
+        val original = sampleJob(id = "orig", updatedAt = 1_000L, status = JobStatus.COMPLETED).copy(
+            preUpscaleCacheEntries = mapOf("k1" to PreUpscaleCacheEntry(blobKey = "job/orig/preupscale.bin")),
+        )
+        cache.putBlob(original.sourceBlobKey, byteArrayOf(1, 2, 3, 4))
+        cache.putBlob("job/orig/tile-r0c0.bin", byteArrayOf(5, 6))
+        cache.putBlob("job/orig/preupscale.bin", byteArrayOf(7, 8))
+        repo.upsert(original)
+
+        val copySourceBytes = cache.getBlob(original.sourceBlobKey)!!
+        val copySourceKey = "job/copy-1/source.bin"
+        cache.putBlob(copySourceKey, copySourceBytes)
+        val duplicate = original.duplicateAsIdle(
+            newId = JobId("copy-1"),
+            newSourceBlobKey = copySourceKey,
+            nowEpochMs = 2_000L,
+        )
+        repo.upsert(duplicate)
+
+        assertEquals(JobStatus.IDLE, duplicate.status)
+        assertEquals(original.mode, duplicate.mode)
+        assertEquals(original.plan, duplicate.plan)
+        assertEquals(copySourceKey, duplicate.sourceBlobKey)
+        assertNull(duplicate.thumbnailBlobKey)
+        assertTrue(duplicate.preUpscaleCacheEntries.isEmpty())
+        val cp = duplicate.tiles.values.single()
+        assertEquals(TileStatus.QUEUED, cp.status)
+        assertEquals(0, cp.attempts)
+        assertNull(cp.hordeTaskId)
+        assertNull(cp.resultBlobKey)
+
+        // Deleting original and its referenced blobs must leave duplicate's source intact.
+        repo.delete(original.id)
+        original.referencedBlobKeys("job/orig/output.bin").forEach { cache.deleteBlob(it) }
+        assertContentEquals(byteArrayOf(1, 2, 3, 4), cache.getBlob(duplicate.sourceBlobKey))
+        assertNotNull(repo.getById(duplicate.id))
+    }
 }
