@@ -20,6 +20,7 @@ import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
 import net.hordeslop.frankentile.core.model.LocalResizeFilter
 import net.hordeslop.frankentile.core.model.PreUpscaleConfig
+import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TileOverride
@@ -627,7 +628,11 @@ internal class AppController(
     fun exportOutput(current: JobRecord, preview: RawPixelImage, settings: AppSettings) {
         runOutputAction("Export failed") {
             val (fileName, encoded) = encodeOutputPayload(current, preview, settings)
-            container.fileBridge.saveImage(encoded.bytes, fileName, encoded.mimeType)
+            val supported = container.fileBridge.supportedSaveLocations
+            val location = settings.saveLocationMode.takeIf { it in supported }
+                ?: supported.firstOrNull()
+                ?: SaveLocationMode.DOWNLOADS_SUBDIR
+            container.fileBridge.saveImage(encoded.bytes, fileName, encoded.mimeType, location)
                 .onSuccess { savedAt -> editorStatus = "Exported to $savedAt" }
                 .onFailure { err -> editorError = "Export failed: ${err.message}" }
         }

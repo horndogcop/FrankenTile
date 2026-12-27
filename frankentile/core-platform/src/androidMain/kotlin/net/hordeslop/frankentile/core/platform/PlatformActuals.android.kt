@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
+import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.runSuspendCatching
 import java.io.ByteArrayOutputStream
@@ -196,38 +197,58 @@ private class AndroidFileBridge : FileBridge {
         bytes: ByteArray,
         suggestedName: String,
         mimeType: String,
+    ): Result<String> = saveImage(bytes, suggestedName, mimeType, SaveLocationMode.DOWNLOADS_SUBDIR)
+
+    override suspend fun saveImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+        saveLocation: SaveLocationMode,
     ): Result<String> = withContext(Dispatchers.IO) {
         runSuspendCatching {
             val context = AndroidPlatformContext.requireAppContext()
             val safeName = PlatformCodecHelpers.sanitizeFileName(suggestedName)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Images.Media.DISPLAY_NAME, safeName)
-                    put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/FrankenTile")
-                    put(MediaStore.Images.Media.IS_PENDING, 1)
+            when (saveLocation) {
+                SaveLocationMode.PRIVATE_APP_DATA -> {
+                    val dir = File(context.filesDir, "exports").apply { mkdirs() }
+                    val target = File(dir, safeName)
+                    writeFileAtomically(target, bytes)
+                    target.absolutePath
                 }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-                    ?: error("MediaStore insert returned null.")
-                try {
-                    resolver.openOutputStream(uri)?.use { it.write(bytes) }
-                        ?: error("Failed to open MediaStore output stream.")
-                    values.clear()
-                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
-                    val updatedRows = resolver.update(uri, values, null, null)
-                    check(updatedRows > 0) { "Failed to finalize MediaStore pending entry." }
-                } catch (t: Throwable) {
-                    runCatching { resolver.delete(uri, null, null) }
-                    throw t
+                SaveLocationMode.SAF_CUSTOM -> {
+                    throw UnsupportedOperationException("Custom SAF folder export is not yet configured.")
                 }
-                uri.toString()
-            } else {
-                val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "FrankenTile")
-                dir.mkdirs()
-                val target = File(dir, safeName)
-                writeFileAtomically(target, bytes)
-                target.absolutePath
+                SaveLocationMode.DOWNLOADS_SUBDIR -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val values = ContentValues().apply {
+                            put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                            put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/FrankenTile")
+                            put(MediaStore.Downloads.IS_PENDING, 1)
+                        }
+                        val resolver = context.contentResolver
+                        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                            ?: error("MediaStore insert returned null.")
+                        try {
+                            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                                ?: error("Failed to open MediaStore output stream.")
+                            values.clear()
+                            values.put(MediaStore.Downloads.IS_PENDING, 0)
+                            val updatedRows = resolver.update(uri, values, null, null)
+                            check(updatedRows > 0) { "Failed to finalize MediaStore pending entry." }
+                        } catch (t: Throwable) {
+                            runCatching { resolver.delete(uri, null, null) }
+                            throw t
+                        }
+                        uri.toString()
+                    } else {
+                        val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "FrankenTile")
+                        dir.mkdirs()
+                        val target = File(dir, safeName)
+                        writeFileAtomically(target, bytes)
+                        target.absolutePath
+                    }
+                }
             }
         }
     }

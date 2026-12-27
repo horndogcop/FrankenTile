@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.ExportFormat
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
+import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UserQuota
@@ -57,6 +58,10 @@ data class SettingsUiState(
     val hasStoredApiKey: Boolean = false,
     val verifiedQuota: UserQuota? = null,
     val cacheBytes: Long = 0L,
+    val supportedSaveLocations: List<SaveLocationMode> = listOf(
+        SaveLocationMode.DOWNLOADS_SUBDIR,
+        SaveLocationMode.PRIVATE_APP_DATA,
+    ),
     val isVerifying: Boolean = false,
     val apiKeyStatusMessage: String? = null,
     val apiKeyErrorMessage: String? = null,
@@ -239,6 +244,23 @@ fun SettingsScreen(
                     onUpdateSettings { it.copy(defaultExportConfig = it.defaultExportConfig.copy(format = fmt)) }
                 },
             )
+            if (state.supportedSaveLocations.size > 1) {
+                val effectiveLocation = s.saveLocationMode
+                    .takeIf { it in state.supportedSaveLocations }
+                    ?: state.supportedSaveLocations.first()
+                FtOptionRow(
+                    label = "Export Save Location",
+                    options = state.supportedSaveLocations,
+                    selected = effectiveLocation,
+                    optionLabel = { it.displayName },
+                    onSelect = { loc -> onUpdateSettings { it.copy(saveLocationMode = loc) } },
+                )
+            } else {
+                val only = state.supportedSaveLocations.firstOrNull()
+                if (only != null) {
+                    FtKeyValueRow("Export Save Location", only.displayName)
+                }
+            }
             FtSwitchRow(
                 label = "Strip RGB where alpha == 0 by default",
                 checked = s.defaultTileConfig.stripTransparentRgb,

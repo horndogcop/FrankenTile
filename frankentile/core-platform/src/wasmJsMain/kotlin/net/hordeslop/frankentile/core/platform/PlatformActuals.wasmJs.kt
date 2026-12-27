@@ -7,6 +7,7 @@ package net.hordeslop.frankentile.core.platform
 import kotlinx.coroutines.suspendCancellableCoroutine
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
+import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -353,6 +354,8 @@ private class WasmImageCodec : ImageCodec {
 
 private class WasmFileBridge : FileBridge {
     override val supportsOpenExternal: Boolean = false
+    override val supportedSaveLocations: List<SaveLocationMode> =
+        listOf(SaveLocationMode.DOWNLOADS_SUBDIR)
 
     override suspend fun saveImage(
         bytes: ByteArray,

@@ -282,6 +282,7 @@ fun FrankenTileApp(
                                 hasStoredApiKey = controller.hasStoredApiKey,
                                 verifiedQuota = controller.settingsQuota,
                                 cacheBytes = controller.cacheBytes,
+                                supportedSaveLocations = container.fileBridge.supportedSaveLocations,
                                 isVerifying = controller.settingsVerifying,
                                 apiKeyStatusMessage = controller.apiKeyStatus,
                                 apiKeyErrorMessage = controller.apiKeyError,

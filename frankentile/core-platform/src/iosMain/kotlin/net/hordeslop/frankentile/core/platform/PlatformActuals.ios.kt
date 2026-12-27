@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
+import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.runSuspendCatching
 import platform.CoreFoundation.CFDictionaryAddValue
@@ -211,6 +212,9 @@ private class IosImageCodec : ImageCodec {
 }
 
 private class IosFileBridge : FileBridge {
+    override val supportedSaveLocations: List<SaveLocationMode> =
+        listOf(SaveLocationMode.PRIVATE_APP_DATA)
+
     override suspend fun saveImage(
         bytes: ByteArray,
         suggestedName: String,

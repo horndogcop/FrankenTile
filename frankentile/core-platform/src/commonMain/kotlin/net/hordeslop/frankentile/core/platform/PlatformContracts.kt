@@ -4,6 +4,7 @@ package net.hordeslop.frankentile.core.platform
 
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
+import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 
 data class RawPixelImage(
@@ -65,7 +66,17 @@ interface ImageCodec {
 interface FileBridge {
     val supportsShare: Boolean get() = true
     val supportsOpenExternal: Boolean get() = true
+    val supportedSaveLocations: List<SaveLocationMode>
+        get() = listOf(SaveLocationMode.DOWNLOADS_SUBDIR, SaveLocationMode.PRIVATE_APP_DATA)
+
     suspend fun saveImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<String>
+    suspend fun saveImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+        saveLocation: SaveLocationMode,
+    ): Result<String> = saveImage(bytes, suggestedName, mimeType)
+
     suspend fun shareImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit>
     suspend fun openImage(bytes: ByteArray, suggestedName: String, mimeType: String): Result<Unit>
 }

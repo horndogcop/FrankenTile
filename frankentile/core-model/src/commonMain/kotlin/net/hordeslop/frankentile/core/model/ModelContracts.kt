@@ -42,6 +42,13 @@ enum class ExportFormat {
 }
 
 @Serializable
+enum class SaveLocationMode(val displayName: String) {
+    DOWNLOADS_SUBDIR("Downloads / FrankenTile"),
+    PRIVATE_APP_DATA("Private App Data"),
+    SAF_CUSTOM("Custom Folder (SAF)"),
+}
+
+@Serializable
 enum class EdgePaddingMode {
     MIRROR_REFLECT,
     CLAMP_EDGE,
@@ -550,6 +557,7 @@ data class AppSettings(
     val editorTabbedLayout: Boolean = false,
     val previousNonMenuLayoutMode: NavigationLayoutMode = NavigationLayoutMode.BOTTOM_BAR,
     val showHistoryThumbnails: Boolean = true,
+    val saveLocationMode: SaveLocationMode = SaveLocationMode.DOWNLOADS_SUBDIR,
 ) {
     init {
         require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }

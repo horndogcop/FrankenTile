@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
+import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.runSuspendCatching
 import java.awt.Desktop
@@ -206,16 +207,32 @@ internal class JvmImageCodec : ImageCodec {
 internal class JvmFileBridge(
     private val exportDirProvider: () -> Path = {
         val home = System.getProperty("user.home", ".")
-        Paths.get(home, "Pictures", "FrankenTile")
+        Paths.get(home, "Downloads", "FrankenTile")
+    },
+    private val privateDirProvider: () -> Path = {
+        resolveJvmAppDir().resolve("exports")
     },
 ) : FileBridge {
     override suspend fun saveImage(
         bytes: ByteArray,
         suggestedName: String,
         mimeType: String,
+    ): Result<String> = saveImage(bytes, suggestedName, mimeType, SaveLocationMode.DOWNLOADS_SUBDIR)
+
+    override suspend fun saveImage(
+        bytes: ByteArray,
+        suggestedName: String,
+        mimeType: String,
+        saveLocation: SaveLocationMode,
     ): Result<String> = withContext(Dispatchers.IO) {
         runSuspendCatching {
-            val dir = exportDirProvider()
+            val dir = when (saveLocation) {
+                SaveLocationMode.DOWNLOADS_SUBDIR -> exportDirProvider()
+                SaveLocationMode.PRIVATE_APP_DATA -> privateDirProvider()
+                SaveLocationMode.SAF_CUSTOM -> throw UnsupportedOperationException(
+                    "Custom SAF folders are only available on Android.",
+                )
+            }
             Files.createDirectories(dir)
             val safeName = PlatformCodecHelpers.sanitizeFileName(suggestedName)
             var candidate = dir.resolve(safeName)
