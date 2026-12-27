@@ -327,4 +327,53 @@ class ModelContractsTest {
         assertEquals(false, belowMin.isApplicable)
         assertEquals(ConfigFeedbackSeverity.ERROR, belowMin.severity)
     }
+
+    @Test
+    fun editorTabPlacementAndLayoutHistoryFollowNavigationMode() {
+        assertEquals(
+            EditorTabPlacement.TOP,
+            resolveEditorTabPlacement(NavigationLayoutMode.TOP_TABS, NavigationLayoutMode.BOTTOM_BAR, 400),
+        )
+        assertEquals(
+            EditorTabPlacement.BOTTOM,
+            resolveEditorTabPlacement(NavigationLayoutMode.BOTTOM_BAR, NavigationLayoutMode.TOP_TABS, 1200),
+        )
+        assertEquals(
+            EditorTabPlacement.BOTTOM,
+            resolveEditorTabPlacement(NavigationLayoutMode.MENU_DRIVEN, NavigationLayoutMode.BOTTOM_BAR, 1200),
+        )
+        assertEquals(
+            EditorTabPlacement.TOP,
+            resolveEditorTabPlacement(NavigationLayoutMode.MENU_DRIVEN, NavigationLayoutMode.TOP_TABS, 400),
+        )
+        assertEquals(
+            EditorTabPlacement.BOTTOM,
+            resolveEditorTabPlacement(NavigationLayoutMode.ADAPTIVE, NavigationLayoutMode.TOP_TABS, 599),
+        )
+        assertEquals(
+            EditorTabPlacement.TOP,
+            resolveEditorTabPlacement(NavigationLayoutMode.ADAPTIVE, NavigationLayoutMode.BOTTOM_BAR, 600),
+        )
+        assertEquals(
+            EditorTabPlacement.TOP,
+            resolveEditorTabPlacement(NavigationLayoutMode.ADAPTIVE, NavigationLayoutMode.BOTTOM_BAR, 960),
+        )
+
+        val initial = AppSettings()
+        assertEquals(NavigationLayoutMode.BOTTOM_BAR, initial.previousNonMenuLayoutMode)
+
+        val topTabs = initial.withNavigationLayoutMode(NavigationLayoutMode.TOP_TABS)
+        assertEquals(NavigationLayoutMode.TOP_TABS, topTabs.navigationLayoutMode)
+        assertEquals(NavigationLayoutMode.TOP_TABS, topTabs.previousNonMenuLayoutMode)
+
+        val menuAfterTop = topTabs.withNavigationLayoutMode(NavigationLayoutMode.MENU_DRIVEN)
+        assertEquals(NavigationLayoutMode.MENU_DRIVEN, menuAfterTop.navigationLayoutMode)
+        assertEquals(NavigationLayoutMode.TOP_TABS, menuAfterTop.previousNonMenuLayoutMode)
+
+        val adaptiveAfterMenu = menuAfterTop.withNavigationLayoutMode(NavigationLayoutMode.ADAPTIVE)
+        assertEquals(NavigationLayoutMode.TOP_TABS, adaptiveAfterMenu.previousNonMenuLayoutMode)
+
+        val bottomAfterAdaptive = adaptiveAfterMenu.withNavigationLayoutMode(NavigationLayoutMode.BOTTOM_BAR)
+        assertEquals(NavigationLayoutMode.BOTTOM_BAR, bottomAfterAdaptive.previousNonMenuLayoutMode)
+    }
 }

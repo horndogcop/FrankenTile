@@ -493,6 +493,10 @@ internal fun ModeConfigCard(
 internal fun TilingConfigCard(
     job: JobRecord,
     onUpdateTileConfig: (TileConfig) -> Unit,
+    tileSizeDraftState: String? = null,
+    onTileSizeDraftChange: ((String) -> Unit)? = null,
+    overlapDraftState: String? = null,
+    onOverlapDraftChange: ((String) -> Unit)? = null,
 ) {
     val cfg = job.plan.config
     val sampleTile = job.plan.tiles.firstOrNull()
@@ -508,10 +512,15 @@ internal fun TilingConfigCard(
             subtitle = "${job.plan.cols} × ${job.plan.rows} = ${job.plan.totalTiles} tile(s)$actualTileLabel · overlap ${cfg.overlap} px",
         )
 
-        var tileSizeDraft by remember(job.id) { mutableStateOf(cfg.tileSize.toString()) }
+        var localTileSizeDraft by remember(job.id) { mutableStateOf(cfg.tileSize.toString()) }
+        val tileSizeDraft = tileSizeDraftState ?: localTileSizeDraft
+        val setTileSizeDraft: (String) -> Unit = { next ->
+            localTileSizeDraft = next
+            onTileSizeDraftChange?.invoke(next)
+        }
         LaunchedEffect(cfg.tileSize) {
-            if (tileSizeDraft.trim().toIntOrNull() != cfg.tileSize) {
-                tileSizeDraft = cfg.tileSize.toString()
+            if (tileSizeDraft.trim().toIntOrNull() != cfg.tileSize && tileSizeDraftState == null) {
+                setTileSizeDraft(cfg.tileSize.toString())
             }
         }
         val tileSliderMin = 256.coerceAtMost(maxPlannableTileSize(job.mode))
@@ -521,10 +530,15 @@ internal fun TilingConfigCard(
         }
         val tileSizeFeedback = validateTileSizeInput(tileSizeDraft, job.mode)
 
-        var overlapDraft by remember(job.id) { mutableStateOf(cfg.overlap.toString()) }
+        var localOverlapDraft by remember(job.id) { mutableStateOf(cfg.overlap.toString()) }
+        val overlapDraft = overlapDraftState ?: localOverlapDraft
+        val setOverlapDraft: (String) -> Unit = { next ->
+            localOverlapDraft = next
+            onOverlapDraftChange?.invoke(next)
+        }
         LaunchedEffect(cfg.overlap) {
-            if (overlapDraft.trim().toIntOrNull() != cfg.overlap) {
-                overlapDraft = cfg.overlap.toString()
+            if (overlapDraft.trim().toIntOrNull() != cfg.overlap && overlapDraftState == null) {
+                setOverlapDraft(cfg.overlap.toString())
             }
         }
         val overlapSliderMax = min(256, (cfg.tileSize / 2) - 1).coerceAtLeast(0)
@@ -535,7 +549,7 @@ internal fun TilingConfigCard(
 
         val applyTileSize = { size: Int ->
             val safeOverlap = min(cfg.overlap, (size / 2) - 1).coerceAtLeast(0)
-            overlapDraft = safeOverlap.toString()
+            setOverlapDraft(safeOverlap.toString())
             onUpdateTileConfig(cfg.copy(tileSize = size, overlap = safeOverlap, featherWidthPx = safeOverlap))
         }
 
@@ -543,7 +557,7 @@ internal fun TilingConfigCard(
             label = "Max Tile Size (px)",
             valueText = tileSizeDraft,
             onValueTextChange = { raw ->
-                tileSizeDraft = raw
+                setTileSizeDraft(raw)
                 val check = validateTileSizeInput(raw, job.mode)
                 val parsedTileSize = check.parsedValue
                 if (check.isApplicable && parsedTileSize != null) {
@@ -554,7 +568,7 @@ internal fun TilingConfigCard(
             sliderRange = tileSliderMin.toFloat()..tileSliderMax.toFloat(),
             onSliderValueChange = { raw ->
                 val snapped = (((raw / 64f).roundToInt()) * 64).coerceIn(tileSliderMin, tileSliderMax)
-                tileSizeDraft = snapped.toString()
+                setTileSizeDraft(snapped.toString())
                 applyTileSize(snapped)
             },
             feedbackSeverity = tileSizeFeedback.severity,
@@ -562,7 +576,7 @@ internal fun TilingConfigCard(
             quickPresets = tilePresets,
             selectedPreset = cfg.tileSize,
             onSelectPreset = { size ->
-                tileSizeDraft = size.toString()
+                setTileSizeDraft(size.toString())
                 applyTileSize(size)
             },
         )
@@ -571,7 +585,7 @@ internal fun TilingConfigCard(
             label = "Overlap (px)",
             valueText = overlapDraft,
             onValueTextChange = { raw ->
-                overlapDraft = raw
+                setOverlapDraft(raw)
                 val check = validateOverlapInput(raw, cfg.tileSize)
                 val parsedOverlap = check.parsedValue
                 if (check.isApplicable && parsedOverlap != null) {
@@ -587,7 +601,7 @@ internal fun TilingConfigCard(
             sliderRange = 0f..overlapSliderMax.toFloat(),
             onSliderValueChange = { raw ->
                 val snapped = (((raw / 16f).roundToInt()) * 16).coerceIn(0, overlapSliderMax)
-                overlapDraft = snapped.toString()
+                setOverlapDraft(snapped.toString())
                 onUpdateTileConfig(cfg.copy(overlap = snapped, featherWidthPx = snapped))
             },
             feedbackSeverity = overlapFeedback.severity,
@@ -595,7 +609,7 @@ internal fun TilingConfigCard(
             quickPresets = overlapPresets,
             selectedPreset = cfg.overlap,
             onSelectPreset = { overlap ->
-                overlapDraft = overlap.toString()
+                setOverlapDraft(overlap.toString())
                 onUpdateTileConfig(cfg.copy(overlap = overlap, featherWidthPx = overlap))
             },
         )

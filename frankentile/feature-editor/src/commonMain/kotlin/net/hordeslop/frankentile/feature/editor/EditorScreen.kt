@@ -13,8 +13,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.imaging.DefaultSeamHeatmapRenderer
 import net.hordeslop.frankentile.core.model.DryRunEstimate
 import net.hordeslop.frankentile.core.model.HordeModelInfo
+import net.hordeslop.frankentile.core.model.EditorTabPlacement
 import net.hordeslop.frankentile.core.model.JobStatus
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileId
@@ -46,6 +51,12 @@ enum class EditorPreviewLayer(val label: String) {
     HEATMAP("Seam Heatmap"),
 }
 
+enum class EditorSectionTab(val label: String) {
+    PREVIEW_AND_TILE("Preview & Tile"),
+    UPSCALE_MODE("Upscale Mode"),
+    TILING("Tiling & Stitching"),
+}
+
 data class EditorUiState(
     val activeJob: JobRecord? = null,
     val sourcePreview: RawPixelImage? = null,
@@ -55,6 +66,8 @@ data class EditorUiState(
     val isLoadingModels: Boolean = false,
     val dryRunEstimate: DryRunEstimate? = null,
     val pinJobControlsToBottom: Boolean = false,
+    val editorTabbedLayout: Boolean = false,
+    val editorTabPlacement: EditorTabPlacement = EditorTabPlacement.TOP,
     val isBusy: Boolean = false,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
@@ -96,6 +109,19 @@ fun EditorScreen(
     var previewLayer by remember { mutableStateOf(EditorPreviewLayer.SOURCE) }
     var showGrid by remember { mutableStateOf(true) }
     var selectedTileId by remember(job.id) { mutableStateOf(job.plan.tiles.firstOrNull()?.id) }
+    var activeSectionTab by remember(job.id) { mutableStateOf(EditorSectionTab.PREVIEW_AND_TILE) }
+    var tileSizeDraft by remember(job.id) { mutableStateOf(job.plan.config.tileSize.toString()) }
+    var overlapDraft by remember(job.id) { mutableStateOf(job.plan.config.overlap.toString()) }
+    LaunchedEffect(job.id, job.plan.config.tileSize) {
+        if (tileSizeDraft.trim().toIntOrNull() != job.plan.config.tileSize) {
+            tileSizeDraft = job.plan.config.tileSize.toString()
+        }
+    }
+    LaunchedEffect(job.id, job.plan.config.overlap) {
+        if (overlapDraft.trim().toIntOrNull() != job.plan.config.overlap) {
+            overlapDraft = job.plan.config.overlap.toString()
+        }
+    }
 
     val heatmapRenderer = remember { DefaultSeamHeatmapRenderer() }
     val sourceBitmap = remember(state.sourcePreview) {
@@ -178,49 +204,85 @@ fun EditorScreen(
         }
     }
 
+    val tileInspectorContent: @Composable () -> Unit = {
+        val selectedRect = job.plan.tiles.firstOrNull { it.id == selectedTileId }
+        if (selectedRect != null) {
+            TileInspectorCard(
+                job = job,
+                tile = selectedRect,
+                tileStatus = effectiveJobState.tileStatuses[selectedRect.id] ?: TileStatus.QUEUED,
+                isRunning = effectiveJobState.status == JobStatus.RUNNING,
+                onTestTile = { override -> onTestTile(selectedRect.id, override) },
+                onRetryTile = { override -> onRetryTile(selectedRect.id, override) },
+            )
+        }
+    }
+
+    val modeConfigContent: @Composable () -> Unit = {
+        ModeConfigCard(
+            job = job,
+            availableModels = state.availableModels,
+            isLoadingModels = state.isLoadingModels,
+            dryRunEstimate = state.dryRunEstimate,
+            onUpdateMode = { updatedMode ->
+                val nextConfig = job.plan.config.copy(scaleFactor = updatedMode.scaleFactor)
+                onUpdateJobConfig(updatedMode, nextConfig)
+            },
+            onEstimateCost = { i2i -> onEstimateCost(i2i, job.plan.config) },
+            onFetchModels = onFetchModels,
+            onClearPreUpscaleCache = onClearPreUpscaleCache,
+        )
+    }
+
+    val tilingConfigContent: @Composable () -> Unit = {
+        TilingConfigCard(
+            job = job,
+            onUpdateTileConfig = { nextConfig ->
+                onUpdateJobConfig(job.mode, nextConfig)
+            },
+            tileSizeDraftState = tileSizeDraft,
+            onTileSizeDraftChange = { tileSizeDraft = it },
+            overlapDraftState = overlapDraft,
+            onOverlapDraftChange = { overlapDraft = it },
+        )
+    }
+
     val controlsContent: @Composable (Modifier) -> Unit = { panelMod ->
         Column(
             modifier = panelMod,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            val selectedRect = job.plan.tiles.firstOrNull { it.id == selectedTileId }
-            if (selectedRect != null) {
-                TileInspectorCard(
-                    job = job,
-                    tile = selectedRect,
-                    tileStatus = effectiveJobState.tileStatuses[selectedRect.id] ?: TileStatus.QUEUED,
-                    isRunning = effectiveJobState.status == JobStatus.RUNNING,
-                    onTestTile = { override -> onTestTile(selectedRect.id, override) },
-                    onRetryTile = { override -> onRetryTile(selectedRect.id, override) },
+            tileInspectorContent()
+            modeConfigContent()
+            tilingConfigContent()
+        }
+    }
+
+    val subTabBar: @Composable () -> Unit = {
+        TabRow(selectedTabIndex = activeSectionTab.ordinal) {
+            EditorSectionTab.entries.forEach { tab ->
+                Tab(
+                    selected = activeSectionTab == tab,
+                    onClick = { activeSectionTab = tab },
+                    text = {
+                        Text(
+                            text = tab.label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                 )
             }
-
-            ModeConfigCard(
-                job = job,
-                availableModels = state.availableModels,
-                isLoadingModels = state.isLoadingModels,
-                dryRunEstimate = state.dryRunEstimate,
-                onUpdateMode = { updatedMode ->
-                    val nextConfig = job.plan.config.copy(scaleFactor = updatedMode.scaleFactor)
-                    onUpdateJobConfig(updatedMode, nextConfig)
-                },
-                onEstimateCost = { i2i -> onEstimateCost(i2i, job.plan.config) },
-                onFetchModels = onFetchModels,
-                onClearPreUpscaleCache = onClearPreUpscaleCache,
-            )
-
-            TilingConfigCard(
-                job = job,
-                onUpdateTileConfig = { nextConfig ->
-                    onUpdateJobConfig(job.mode, nextConfig)
-                },
-            )
         }
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWideLayout = maxWidth >= 840.dp
         Column(modifier = Modifier.fillMaxSize()) {
+            if (state.editorTabbedLayout && state.editorTabPlacement == EditorTabPlacement.TOP) {
+                subTabBar()
+            }
+
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -232,7 +294,67 @@ fun EditorScreen(
                     FtBanner(message = visibleErrorText, isError = true)
                 }
 
-                if (isWideLayout) {
+                if (state.editorTabbedLayout) {
+                    when (activeSectionTab) {
+                        EditorSectionTab.PREVIEW_AND_TILE -> {
+                            if (isWideLayout) {
+                                Row(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    previewContent(
+                                        Modifier
+                                            .weight(1.35f)
+                                            .verticalScroll(rememberScrollState()),
+                                    )
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .verticalScroll(rememberScrollState()),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        tileInspectorContent()
+                                    }
+                                }
+                            } else {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    previewContent(Modifier.fillMaxWidth())
+                                    tileInspectorContent()
+                                }
+                            }
+                        }
+
+                        EditorSectionTab.UPSCALE_MODE -> {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                modeConfigContent()
+                            }
+                        }
+
+                        EditorSectionTab.TILING -> {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                tilingConfigContent()
+                            }
+                        }
+                    }
+                } else if (isWideLayout) {
                     Row(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -277,6 +399,10 @@ fun EditorScreen(
                     onExportOutput = onExportOutput,
                     onDuplicateJob = onDuplicateJob,
                 )
+            }
+
+            if (state.editorTabbedLayout && state.editorTabPlacement == EditorTabPlacement.BOTTOM) {
+                subTabBar()
             }
         }
     }

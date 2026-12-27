@@ -77,6 +77,34 @@ enum class NavigationLayoutMode {
     MENU_DRIVEN,
 }
 
+enum class EditorTabPlacement {
+    TOP,
+    BOTTOM,
+}
+
+fun resolveEditorTabPlacement(
+    layoutMode: NavigationLayoutMode,
+    previousNonMenuLayoutMode: NavigationLayoutMode,
+    windowWidthDp: Int,
+): EditorTabPlacement = when (layoutMode) {
+    NavigationLayoutMode.TOP_TABS -> EditorTabPlacement.TOP
+    NavigationLayoutMode.BOTTOM_BAR -> EditorTabPlacement.BOTTOM
+    NavigationLayoutMode.MENU_DRIVEN -> {
+        if (previousNonMenuLayoutMode == NavigationLayoutMode.TOP_TABS) {
+            EditorTabPlacement.TOP
+        } else {
+            EditorTabPlacement.BOTTOM
+        }
+    }
+    NavigationLayoutMode.ADAPTIVE -> {
+        if (windowWidthDp < 600) {
+            EditorTabPlacement.BOTTOM
+        } else {
+            EditorTabPlacement.TOP
+        }
+    }
+}
+
 @Serializable
 enum class DiagnosticOverlayMode {
     FEATHERED,
@@ -519,6 +547,8 @@ data class AppSettings(
     val lastPrompt: String = "",
     val lastNegativePrompt: String = "",
     val pinJobControlsToBottom: Boolean = false,
+    val editorTabbedLayout: Boolean = false,
+    val previousNonMenuLayoutMode: NavigationLayoutMode = NavigationLayoutMode.BOTTOM_BAR,
 ) {
     init {
         require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }
@@ -560,6 +590,18 @@ data class AppSettings(
                 lastNegativePrompt = mode.negativePrompt,
             )
         }
+    }
+
+    fun withNavigationLayoutMode(mode: NavigationLayoutMode): AppSettings {
+        val nextPrevious = if (mode == NavigationLayoutMode.TOP_TABS || mode == NavigationLayoutMode.BOTTOM_BAR) {
+            mode
+        } else {
+            previousNonMenuLayoutMode
+        }
+        return copy(
+            navigationLayoutMode = mode,
+            previousNonMenuLayoutMode = nextPrevious,
+        )
     }
 
     fun clearingRememberedEditorConfig(): AppSettings = copy(

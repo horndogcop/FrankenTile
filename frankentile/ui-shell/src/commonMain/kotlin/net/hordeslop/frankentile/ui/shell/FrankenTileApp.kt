@@ -147,17 +147,18 @@ fun FrankenTileApp(
             FrankenTileNavigationShell(
                 destination = controller.destination,
                 layoutMode = settings.navigationLayoutMode,
+                previousNonMenuLayoutMode = settings.previousNonMenuLayoutMode,
                 hasStoredApiKey = controller.hasStoredApiKey,
                 verifiedQuota = controller.settingsQuota,
                 isVerifyingApiKey = controller.settingsVerifying,
                 onSelectDestination = { controller.destination = it },
                 onSelectLayoutMode = { mode ->
                     scope.launch {
-                        container.settingsStore.update { it.copy(navigationLayoutMode = mode) }
+                        container.settingsStore.update { it.withNavigationLayoutMode(mode) }
                     }
                 },
                 onOpenApiKeyDialog = { controller.showApiKeyDialog = true },
-            ) {
+            ) { editorTabPlacement ->
                 Column(modifier = Modifier.fillMaxSize()) {
                     when (controller.destination) {
                         FrankenTileDestination.EDITOR -> EditorScreen(
@@ -170,6 +171,8 @@ fun FrankenTileApp(
                                 isLoadingModels = controller.isLoadingModels,
                                 dryRunEstimate = controller.dryRunEstimate,
                                 pinJobControlsToBottom = settings.pinJobControlsToBottom,
+                                editorTabbedLayout = settings.editorTabbedLayout,
+                                editorTabPlacement = editorTabPlacement,
                                 isBusy = controller.editorBusy,
                                 statusMessage = controller.editorStatus,
                                 errorMessage = controller.editorError,

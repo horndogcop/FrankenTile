@@ -202,7 +202,7 @@ fun SettingsScreen(
                 options = NavigationLayoutMode.entries,
                 selected = s.navigationLayoutMode,
                 optionLabel = NavigationLayoutMode::displayLabel,
-                onSelect = { mode -> onUpdateSettings { it.copy(navigationLayoutMode = mode) } },
+                onSelect = { mode -> onUpdateSettings { it.withNavigationLayoutMode(mode) } },
             )
             Text(
                 text = "Adaptive uses bottom navigation (<600dp), top tabs (600–839dp), and a left navigation rail (≥840dp). Shared across Web, Desktop, Android, and iOS.",
@@ -260,6 +260,14 @@ fun SettingsScreen(
                 checked = s.pinJobControlsToBottom,
                 onCheckedChange = { checked ->
                     onUpdateSettings { it.copy(pinJobControlsToBottom = checked) }
+                },
+            )
+            FtSwitchRow(
+                label = "Use tabbed Editor layout",
+                description = "Groups Preview & Tile Inspector, Upscale Mode, and Tiling & Stitching into three tabs synced with navigation mode.",
+                checked = s.editorTabbedLayout,
+                onCheckedChange = { checked ->
+                    onUpdateSettings { it.copy(editorTabbedLayout = checked) }
                 },
             )
             if (s.lastTileConfig != null || s.lastModeConfig != null || s.lastPrompt.isNotEmpty() || s.lastNegativePrompt.isNotEmpty()) {

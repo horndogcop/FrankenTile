@@ -53,7 +53,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import net.hordeslop.frankentile.core.model.EditorTabPlacement
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
+import net.hordeslop.frankentile.core.model.resolveEditorTabPlacement
 import net.hordeslop.frankentile.core.model.UserQuota
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatDecimal
@@ -69,16 +71,22 @@ private enum class EffectiveChromeMode {
 fun FrankenTileNavigationShell(
     destination: FrankenTileDestination,
     layoutMode: NavigationLayoutMode,
+    previousNonMenuLayoutMode: NavigationLayoutMode,
     hasStoredApiKey: Boolean,
     verifiedQuota: UserQuota?,
     isVerifyingApiKey: Boolean,
     onSelectDestination: (FrankenTileDestination) -> Unit,
     onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
     onOpenApiKeyDialog: () -> Unit,
-    content: @Composable () -> Unit,
+    content: @Composable (EditorTabPlacement) -> Unit,
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val showLayoutSwitcherInHeader = maxWidth >= 520.dp
+        val editorTabPlacement = resolveEditorTabPlacement(
+            layoutMode = layoutMode,
+            previousNonMenuLayoutMode = previousNonMenuLayoutMode,
+            windowWidthDp = maxWidth.value.toInt(),
+        )
         val effectiveMode = when (layoutMode) {
             NavigationLayoutMode.ADAPTIVE -> when {
                 maxWidth < 600.dp -> EffectiveChromeMode.BOTTOM_BAR
@@ -125,7 +133,7 @@ fun FrankenTileNavigationShell(
                     },
                 ) { innerPadding ->
                     Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                        content()
+                        content(editorTabPlacement)
                     }
                 }
             }
@@ -164,7 +172,7 @@ fun FrankenTileNavigationShell(
                     },
                 ) { innerPadding ->
                     Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                        content()
+                        content(editorTabPlacement)
                     }
                 }
             }
@@ -227,7 +235,7 @@ fun FrankenTileNavigationShell(
                                 onOpenApiKeyDialog = onOpenApiKeyDialog,
                             )
                             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                content()
+                                content(editorTabPlacement)
                             }
                         }
                     }
@@ -323,7 +331,7 @@ fun FrankenTileNavigationShell(
                         },
                     ) { innerPadding ->
                         Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                            content()
+                            content(editorTabPlacement)
                         }
                     }
                 }
