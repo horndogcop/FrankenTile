@@ -124,40 +124,79 @@ class KtorHordeClient(
                     parameter("type", "image")
                 }
                 val dtos: List<ModelStatusDto> = decodeSuccessOrThrow(response, contextModel = null)
-                val sorted = dtos
-                    .map { status ->
-                        val ref = referenceSnapshot.records[status.name]
-                        val baseline = ref?.baseline
-                        val inpaintingOnly = HordeModelCompatibility.isInpaintingOnly(
-                            modelName = status.name,
-                            inpaintingFlag = ref?.inpainting,
-                        )
-                        val supportsImg2Img = HordeModelCompatibility.isImg2ImgSupported(
-                            modelName = status.name,
-                            baseline = baseline,
-                            inpaintingFlag = ref?.inpainting,
-                        )
-                        val nativeRes = baseline?.let { referenceSnapshot.baselineNativeResolutions[it] }
-                        HordeModelInfo(
-                            name = status.name,
-                            workerCount = status.count,
-                            queued = status.queued,
-                            etaSeconds = status.eta,
-                            baseline = baseline,
-                            style = ref?.style,
-                            nsfw = ref?.nsfw == true,
-                            inpaintingOnly = inpaintingOnly,
-                            supportsImg2Img = supportsImg2Img,
-                            nativeResolution = nativeRes,
-                            requirements = HordeModelCompatibility.parseRequirements(ref?.requirements),
+                val knownNames = HashSet<String>(dtos.size + referenceSnapshot.records.size)
+                val merged = buildList(dtos.size + referenceSnapshot.records.size) {
+                    dtos.forEach { status ->
+                        knownNames += status.name
+                        add(
+                            toHordeModelInfo(
+                                name = status.name,
+                                workerCount = status.count,
+                                queued = status.queued,
+                                etaSeconds = status.eta,
+                                ref = referenceSnapshot.records[status.name],
+                                referenceSnapshot = referenceSnapshot,
+                            ),
                         )
                     }
-                    .sortedWith(compareByDescending<HordeModelInfo> { it.workerCount }.thenBy { it.name })
+                    referenceSnapshot.records.forEach { (keyName, ref) ->
+                        val modelName = ref.name.takeIf { it.isNotBlank() } ?: keyName
+                        if (knownNames.add(modelName)) {
+                            add(
+                                toHordeModelInfo(
+                                    name = modelName,
+                                    workerCount = 0,
+                                    queued = 0f,
+                                    etaSeconds = 0,
+                                    ref = ref,
+                                    referenceSnapshot = referenceSnapshot,
+                                ),
+                            )
+                        }
+                    }
+                }
+                val sorted = merged.sortedWith(
+                    compareByDescending<HordeModelInfo> { it.workerCount }.thenBy { it.name },
+                )
                 cachedModels = sorted
                 cachedModelsAtMs = nowEpochMillis()
                 sorted
             }
         }
+
+    private fun toHordeModelInfo(
+        name: String,
+        workerCount: Int,
+        queued: Float,
+        etaSeconds: Int,
+        ref: ModelReferenceRecordDto?,
+        referenceSnapshot: ModelReferenceSnapshot,
+    ): HordeModelInfo {
+        val baseline = ref?.baseline
+        val inpaintingOnly = HordeModelCompatibility.isInpaintingOnly(
+            modelName = name,
+            inpaintingFlag = ref?.inpainting,
+        )
+        val supportsImg2Img = HordeModelCompatibility.isImg2ImgSupported(
+            modelName = name,
+            baseline = baseline,
+            inpaintingFlag = ref?.inpainting,
+        )
+        val nativeRes = baseline?.let { referenceSnapshot.baselineNativeResolutions[it] }
+        return HordeModelInfo(
+            name = name,
+            workerCount = workerCount,
+            queued = queued,
+            etaSeconds = etaSeconds,
+            baseline = baseline,
+            style = ref?.style,
+            nsfw = ref?.nsfw == true,
+            inpaintingOnly = inpaintingOnly,
+            supportsImg2Img = supportsImg2Img,
+            nativeResolution = nativeRes,
+            requirements = HordeModelCompatibility.parseRequirements(ref?.requirements),
+        )
+    }
 
     private suspend fun fetchModelReferenceSnapshot(forceRefresh: Boolean): ModelReferenceSnapshot {
         val now = nowEpochMillis()

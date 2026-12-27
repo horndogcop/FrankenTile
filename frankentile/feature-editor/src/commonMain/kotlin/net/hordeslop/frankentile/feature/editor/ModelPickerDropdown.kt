@@ -151,13 +151,21 @@ internal fun SearchableI2iModelDropdown(
                         val baselineLabel = HordeModelCompatibility.formatBaselineLabel(selectedInfo.baseline)
                         val resLabel = selectedInfo.nativeResolution?.let { " · ${it}px" } ?: ""
                         val nsfwLabel = if (selectedInfo.nsfw) " · NSFW" else ""
+                        val workerLabel = if (selectedInfo.workerCount == 0) "0w (offline)" else "${selectedInfo.workerCount}w"
                         Text(
-                            text = "${selectedInfo.workerCount}w · $baselineLabel$resLabel$nsfwLabel",
+                            text = "$workerLabel · $baselineLabel$resLabel$nsfwLabel",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        if (selectedInfo.workerCount == 0) {
+                            Text(
+                                text = "No active workers online; jobs will wait until a worker supports this model.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
                 Text(
@@ -255,6 +263,7 @@ internal fun SearchableI2iModelDropdown(
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
+                        val isOffline = model.workerCount == 0
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -264,15 +273,23 @@ internal fun SearchableI2iModelDropdown(
                                 text = model.name,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                color = when {
+                                    isSelected -> MaterialTheme.colorScheme.primary
+                                    isOffline -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    else -> MaterialTheme.colorScheme.onSurface
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f).padding(end = 8.dp),
                             )
                             Text(
-                                text = "${model.workerCount}w",
+                                text = if (isOffline) "0w (offline)" else "${model.workerCount}w",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isOffline) {
+                                    MaterialTheme.colorScheme.outline
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
                         }
                         val meta = buildList {

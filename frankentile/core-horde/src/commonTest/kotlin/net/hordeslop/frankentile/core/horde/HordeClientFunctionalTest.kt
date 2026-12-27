@@ -587,6 +587,64 @@ class HordeClientFunctionalTest {
     }
 
     @Test
+    fun fetchImageModelsIncludesZeroWorkerReferenceModelsSortedAfterActiveOnes() = runTest {
+        val engine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/api/v2/status/models" -> respond(
+                    content = """[{"name":"Active Model","count":5,"queued":1.0,"eta":12}]""",
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders(),
+                )
+                request.url.encodedPath == "/model_references/v2/image_generation" -> respond(
+                    content = """
+                        {
+                          "Active Model": {"name":"Active Model","baseline":"stable_diffusion_xl","nsfw":false},
+                          "Offline Canonical Model": {"name":"Offline Canonical Model","baseline":"stable_diffusion_1","nsfw":false},
+                          "Offline Inpaint Only": {"name":"Offline Inpaint Only","baseline":"stable_diffusion_1","inpainting":true,"nsfw":false}
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders(),
+                )
+                request.url.encodedPath == "/model_references/v2/image_generation/pending" -> respond(
+                    content = """
+                        {
+                          "Offline Pending Model": {"name":"Offline Pending Model","baseline":"flux_1","nsfw":false}
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders(),
+                )
+                request.url.encodedPath == "/model_references/v2/image_generation/baselines/" -> respond(
+                    content = """{"items":[{"name":"stable_diffusion_1","native_resolution":512}]}""",
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders(),
+                )
+                else -> respond("""{"message":"unexpected"}""", HttpStatusCode.NotFound, jsonHeaders())
+            }
+        }
+
+        val client = createClient(engine)
+        val allModels = client.fetchImageModels().getOrThrow()
+        assertEquals(
+            listOf("Active Model", "Offline Canonical Model", "Offline Inpaint Only", "Offline Pending Model"),
+            allModels.map { it.name },
+        )
+
+        val offlineCanonical = allModels.first { it.name == "Offline Canonical Model" }
+        assertEquals(0, offlineCanonical.workerCount)
+        assertEquals(0f, offlineCanonical.queued)
+        assertEquals(0, offlineCanonical.etaSeconds)
+        assertEquals(512, offlineCanonical.nativeResolution)
+
+        val i2iOnly = HordeModelCompatibility.filterImg2ImgSupported(allModels)
+        assertEquals(
+            listOf("Active Model", "Offline Canonical Model", "Offline Pending Model"),
+            i2iOnly.map { it.name },
+        )
+    }
+
+    @Test
     fun composePrompt_formatsPromptAndNegativePromptCorrectlyIncludingBlankCases() = runTest {
         val recordedBodies = mutableListOf<String>()
         val engine = MockEngine { request ->
