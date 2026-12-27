@@ -84,6 +84,26 @@ class PersistenceFunctionalTest {
     fun settingsStorePersistsAcrossInstancesAndRecoversFromCorruptJson() = runTest {
         val disk = FakeAtomicTextStore()
         val store1 = LocalSettingsStore(disk)
+        val savedMode = UpscaleModeConfig.Img2Img(
+            model = "Juggernaut XL",
+            prompt = "highly detailed botanical print",
+            negativePrompt = "jpeg artifacts",
+            denoisingStrength = 0.3f,
+            steps = 24,
+            cfgScale = 6.0f,
+            inlineUpscaleFactor = 2.0,
+            hiresFix = true,
+            hiresFixDenoisingStrength = 0.45f,
+            inlineUpscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            nsfw = false,
+            censorNsfw = false,
+        )
+        val savedTile = TileConfig(
+            tileSize = 768,
+            overlap = 96,
+            scaleFactor = 2.0,
+            stripTransparentRgb = false,
+        )
         store1.update {
             it.copy(
                 trustedWorkers = true,
@@ -91,7 +111,7 @@ class PersistenceFunctionalTest {
                 themeMode = ThemeMode.DARK,
                 navigationLayoutMode = NavigationLayoutMode.MENU_DRIVEN,
                 hasInteractedWithApiKey = true,
-            )
+            ).rememberingEditorConfig(savedMode, savedTile)
         }
 
         // Fresh instance simulates app restart.
@@ -102,6 +122,10 @@ class PersistenceFunctionalTest {
         assertEquals(ThemeMode.DARK, loaded.themeMode)
         assertEquals(NavigationLayoutMode.MENU_DRIVEN, loaded.navigationLayoutMode)
         assertTrue(loaded.hasInteractedWithApiKey)
+        assertEquals(savedMode, loaded.lastModeConfig)
+        assertEquals(savedTile, loaded.lastTileConfig)
+        assertEquals("highly detailed botanical print", loaded.lastPrompt)
+        assertEquals("jpeg artifacts", loaded.lastNegativePrompt)
 
         // Corrupt JSON falls back cleanly to defaults and reports error.
         disk.write("settings.json", "{not valid json")
@@ -113,6 +137,9 @@ class PersistenceFunctionalTest {
         assertEquals(NavigationLayoutMode.ADAPTIVE, fallback.navigationLayoutMode)
         assertEquals(2, fallback.maxConcurrentTiles)
         assertEquals(false, fallback.hasInteractedWithApiKey)
+        assertNull(fallback.lastModeConfig)
+        assertNull(fallback.lastTileConfig)
+        assertEquals("", fallback.lastPrompt)
     }
 
     @Test

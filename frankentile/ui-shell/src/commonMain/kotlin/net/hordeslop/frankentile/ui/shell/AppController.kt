@@ -216,14 +216,26 @@ internal class AppController(
             val sourceKey = "job/${id.value}/source.bin"
             container.artifactCache.putBlob(sourceKey, bytes)
 
-            val mode = UpscaleModeConfig.Alchemist()
-            val tileConfig = settings.defaultTileConfig.copy(scaleFactor = mode.scaleFactor)
-            val plan = container.tilePlanner.plan(
-                sourceWidth = decoded.width,
-                sourceHeight = decoded.height,
-                config = tileConfig,
-                mode = mode,
-            )
+            val effectiveSettings = runSuspendCatching { container.settingsStore.get() }.getOrDefault(settings)
+            val initialMode = effectiveSettings.resolveInitialMode()
+            val initialTileConfig = effectiveSettings.resolveInitialTileConfig(initialMode)
+            val (mode, plan) = runCatching {
+                initialMode to container.tilePlanner.plan(
+                    sourceWidth = decoded.width,
+                    sourceHeight = decoded.height,
+                    config = initialTileConfig,
+                    mode = initialMode,
+                )
+            }.getOrElse {
+                val fallbackMode = UpscaleModeConfig.Alchemist()
+                val fallbackConfig = effectiveSettings.defaultTileConfig.copy(scaleFactor = fallbackMode.scaleFactor)
+                fallbackMode to container.tilePlanner.plan(
+                    sourceWidth = decoded.width,
+                    sourceHeight = decoded.height,
+                    config = fallbackConfig,
+                    mode = fallbackMode,
+                )
+            }
             val checkpoints = plan.tiles.associate { rect ->
                 rect.id.value to TileCheckpoint(tileId = rect.id)
             }
@@ -325,6 +337,7 @@ internal class AppController(
                     updatedAtEpochMs = container.clock.nowEpochMillis(),
                 )
                 container.jobRepository.upsert(updated)
+                container.settingsStore.update { it.rememberingEditorConfig(mode, safeConfig) }
                 dryRunEstimate = null
                 if (invalidated) {
                     refreshCacheBytes()

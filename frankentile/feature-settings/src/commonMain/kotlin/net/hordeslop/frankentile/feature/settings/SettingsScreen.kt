@@ -246,6 +246,20 @@ fun SettingsScreen(
                     onUpdateSettings { it.copy(defaultTileConfig = it.defaultTileConfig.copy(stripTransparentRgb = checked)) }
                 },
             )
+            FtSwitchRow(
+                label = "Remember editor tiling, mode & prompts across jobs",
+                description = "Restores your last-used tile settings, upscale pipeline, model, prompt, negative prompt, and upscaler when loading a new image.",
+                checked = s.rememberLastSettings,
+                onCheckedChange = { checked ->
+                    onUpdateSettings { it.copy(rememberLastSettings = checked) }
+                },
+            )
+            if (s.lastTileConfig != null || s.lastModeConfig != null || s.lastPrompt.isNotEmpty() || s.lastNegativePrompt.isNotEmpty()) {
+                FtOutlinedButton(
+                    label = "Clear Remembered Editor Defaults",
+                    onClick = { onUpdateSettings { it.clearingRememberedEditorConfig() } },
+                )
+            }
         }
 
         if (moveApiKeyToAdvanced) {

@@ -513,6 +513,11 @@ data class AppSettings(
     val defaultTileConfig: TileConfig = TileConfig(),
     val defaultExportConfig: ExportConfig = ExportConfig(),
     val hasInteractedWithApiKey: Boolean = false,
+    val rememberLastSettings: Boolean = true,
+    val lastTileConfig: TileConfig? = null,
+    val lastModeConfig: UpscaleModeConfig? = null,
+    val lastPrompt: String = "",
+    val lastNegativePrompt: String = "",
 ) {
     init {
         require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }
@@ -520,6 +525,48 @@ data class AppSettings(
         require(maxPollIntervalMs >= minPollIntervalMs) { "maxPollIntervalMs must be >= minPollIntervalMs" }
         require(autoRetryCount in 0..5) { "autoRetryCount must be in 0..5" }
     }
+
+    fun resolveInitialMode(): UpscaleModeConfig = if (rememberLastSettings) {
+        when (val saved = lastModeConfig) {
+            null -> UpscaleModeConfig.Alchemist()
+            is UpscaleModeConfig.Alchemist -> saved
+            is UpscaleModeConfig.Img2Img -> saved.copy(
+                prompt = saved.prompt.ifEmpty { lastPrompt },
+                negativePrompt = saved.negativePrompt.ifEmpty { lastNegativePrompt },
+            )
+        }
+    } else {
+        UpscaleModeConfig.Alchemist()
+    }
+
+    fun resolveInitialTileConfig(mode: UpscaleModeConfig = resolveInitialMode()): TileConfig {
+        val base = if (rememberLastSettings) (lastTileConfig ?: defaultTileConfig) else defaultTileConfig
+        return base.copy(scaleFactor = mode.scaleFactor)
+    }
+
+    fun rememberingEditorConfig(mode: UpscaleModeConfig, tileConfig: TileConfig): AppSettings {
+        if (!rememberLastSettings) return this
+        val safeTile = tileConfig.copy(scaleFactor = mode.scaleFactor)
+        return when (mode) {
+            is UpscaleModeConfig.Alchemist -> copy(
+                lastModeConfig = mode,
+                lastTileConfig = safeTile,
+            )
+            is UpscaleModeConfig.Img2Img -> copy(
+                lastModeConfig = mode,
+                lastTileConfig = safeTile,
+                lastPrompt = mode.prompt,
+                lastNegativePrompt = mode.negativePrompt,
+            )
+        }
+    }
+
+    fun clearingRememberedEditorConfig(): AppSettings = copy(
+        lastTileConfig = null,
+        lastModeConfig = null,
+        lastPrompt = "",
+        lastNegativePrompt = "",
+    )
 
     companion object {
         const val DEFAULT_HORDE_BASE_URL = "https://aihorde.net/api/v2"

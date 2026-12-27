@@ -219,4 +219,47 @@ class ModelContractsTest {
             UpscaleModeConfig.Img2Img(hiresFix = true, hiresFixDenoisingStrength = Float.NaN)
         }
     }
+
+    @Test
+    fun appSettingsRememberAndResolveInitialEditorConfig() {
+        val defaults = AppSettings()
+        assertTrue(defaults.resolveInitialMode() is UpscaleModeConfig.Alchemist)
+        assertEquals(4.0, defaults.resolveInitialTileConfig().scaleFactor)
+
+        val customMode = UpscaleModeConfig.Img2Img(
+            model = "EpicRealism",
+            prompt = "crisp texture",
+            negativePrompt = "blurry",
+            denoisingStrength = 0.25f,
+            steps = 28,
+            cfgScale = 6.5f,
+            inlineUpscaleFactor = 2.0,
+            hiresFix = true,
+            inlineUpscaler = AlchemistUpscaler.ANIME_SHARP_4X,
+        )
+        val customTile = TileConfig(
+            tileSize = 768,
+            overlap = 96,
+            scaleFactor = 2.0,
+            uploadFormat = UploadFormat.WEBP,
+            stripTransparentRgb = false,
+        )
+
+        val remembered = defaults.rememberingEditorConfig(customMode, customTile)
+        assertEquals(customMode, remembered.resolveInitialMode())
+        assertEquals(customTile, remembered.resolveInitialTileConfig())
+        assertEquals("crisp texture", remembered.lastPrompt)
+        assertEquals("blurry", remembered.lastNegativePrompt)
+
+        // Turning off rememberLastSettings preserves stored fields while resolving fresh defaults.
+        val disabled = remembered.copy(rememberLastSettings = false)
+        assertTrue(disabled.resolveInitialMode() is UpscaleModeConfig.Alchemist)
+        assertEquals(defaults.defaultTileConfig.copy(scaleFactor = 4.0), disabled.resolveInitialTileConfig())
+
+        val cleared = remembered.clearingRememberedEditorConfig()
+        assertNull(cleared.lastModeConfig)
+        assertNull(cleared.lastTileConfig)
+        assertEquals("", cleared.lastPrompt)
+        assertEquals("", cleared.lastNegativePrompt)
+    }
 }
