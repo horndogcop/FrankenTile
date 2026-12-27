@@ -19,7 +19,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,6 +73,10 @@ internal fun EditorPreviewCard(
     selectedTileId: TileId?,
     viewportState: PreviewViewportState,
     onViewportChange: (PreviewViewportState) -> Unit,
+    compareMode: CompareOverlayMode,
+    comparePosition: Float,
+    onSelectCompareMode: (CompareOverlayMode) -> Unit,
+    onComparePositionChange: (Float) -> Unit,
     onSelectLayer: (EditorPreviewLayer) -> Unit,
     onToggleGrid: (Boolean) -> Unit,
     onSelectTile: (TileId) -> Unit,
@@ -82,6 +89,7 @@ internal fun EditorPreviewCard(
     val latestContentSize by rememberUpdatedState(contentSize)
     val latestOuterSize by rememberUpdatedState(outerSize)
     val latestOnViewportChange by rememberUpdatedState(onViewportChange)
+    var isHoldingSource by remember(job.id, previewLayer, compareMode) { mutableStateOf(false) }
 
     FtSurfaceCard {
         Row(
@@ -103,9 +111,16 @@ internal fun EditorPreviewCard(
             }
         }
 
+        val layerOptions = remember(outputBitmap != null) {
+            if (outputBitmap != null) {
+                EditorPreviewLayer.entries
+            } else {
+                EditorPreviewLayer.entries.filter { it != EditorPreviewLayer.COMPARE }
+            }
+        }
         FtOptionRow(
             label = "Preview Layer",
-            options = EditorPreviewLayer.entries,
+            options = layerOptions,
             selected = previewLayer,
             optionLabel = { it.label },
             onSelect = onSelectLayer,
@@ -113,10 +128,12 @@ internal fun EditorPreviewCard(
 
         val aspect = (job.plan.sourceWidth.toFloat() / job.plan.sourceHeight.coerceAtLeast(1).toFloat())
             .coerceIn(0.45f, 2.4f)
+        val isCompareReady = previewLayer == EditorPreviewLayer.COMPARE && sourceBitmap != null && outputBitmap != null
         val bitmapToShow = when (previewLayer) {
             EditorPreviewLayer.SOURCE -> sourceBitmap
             EditorPreviewLayer.OUTPUT -> outputBitmap
             EditorPreviewLayer.HEATMAP -> heatmapBitmap
+            EditorPreviewLayer.COMPARE -> if (isCompareReady) outputBitmap else null
         }
 
         Box(
@@ -188,7 +205,7 @@ internal fun EditorPreviewCard(
             contentAlignment = Alignment.Center,
         ) {
             if (bitmapToShow != null) {
-                val isOutput = previewLayer == EditorPreviewLayer.OUTPUT
+                val isOutput = previewLayer == EditorPreviewLayer.OUTPUT || previewLayer == EditorPreviewLayer.COMPARE
                 Box(
                     modifier = Modifier
                         .aspectRatio(aspect, matchHeightConstraintsFirst = false)
@@ -206,8 +223,18 @@ internal fun EditorPreviewCard(
                             translationY = viewportState.offsetY
                             transformOrigin = TransformOrigin.Center
                         }
-                        .pointerInput(job.plan, isOutput) {
+                        .pointerInput(job.plan, isOutput, previewLayer, compareMode) {
                             detectTapGestures(
+                                onPress = {
+                                    if (previewLayer == EditorPreviewLayer.COMPARE && compareMode == CompareOverlayMode.HOLD_SOURCE) {
+                                        isHoldingSource = true
+                                        try {
+                                            tryAwaitRelease()
+                                        } finally {
+                                            isHoldingSource = false
+                                        }
+                                    }
+                                },
                                 onDoubleTap = { tapOffset ->
                                     val cSize = latestContentSize
                                     val cur = latestViewport
@@ -234,12 +261,70 @@ internal fun EditorPreviewCard(
                             )
                         },
                 ) {
-                    Image(
-                        bitmap = bitmapToShow,
-                        contentDescription = previewLayer.label,
-                        contentScale = ContentScale.FillBounds,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (isCompareReady && sourceBitmap != null && outputBitmap != null) {
+                        val safePos = comparePosition.coerceIn(0f, 1f)
+                        val invScale = 1f / viewportState.scale.coerceAtLeast(1f)
+                        Image(
+                            bitmap = sourceBitmap,
+                            contentDescription = "Source comparison base",
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        when (compareMode) {
+                            CompareOverlayMode.SPLIT_WIPE -> {
+                                Image(
+                                    bitmap = outputBitmap,
+                                    contentDescription = "Upscaled output split overlay",
+                                    contentScale = ContentScale.FillBounds,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .drawWithContent {
+                                            clipRect(left = size.width * safePos) {
+                                                this@drawWithContent.drawContent()
+                                            }
+                                            drawLine(
+                                                color = Color.Black.copy(alpha = 0.5f),
+                                                start = Offset(size.width * safePos, 0f),
+                                                end = Offset(size.width * safePos, size.height),
+                                                strokeWidth = 4.5f * invScale,
+                                            )
+                                            drawLine(
+                                                color = Color.White,
+                                                start = Offset(size.width * safePos, 0f),
+                                                end = Offset(size.width * safePos, size.height),
+                                                strokeWidth = 2f * invScale,
+                                            )
+                                        },
+                                )
+                            }
+                            CompareOverlayMode.OPACITY -> {
+                                Image(
+                                    bitmap = outputBitmap,
+                                    contentDescription = "Upscaled output opacity overlay",
+                                    contentScale = ContentScale.FillBounds,
+                                    alpha = safePos,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            CompareOverlayMode.HOLD_SOURCE -> {
+                                if (!isHoldingSource) {
+                                    Image(
+                                        bitmap = outputBitmap,
+                                        contentDescription = "Upscaled output (hold for source)",
+                                        contentScale = ContentScale.FillBounds,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Image(
+                            bitmap = bitmapToShow,
+                            contentDescription = previewLayer.label,
+                            contentScale = ContentScale.FillBounds,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                     if (showGrid) {
                         val accentColor = MaterialTheme.colorScheme.primary
                         val invScale = 1f / viewportState.scale.coerceAtLeast(1f)
@@ -270,6 +355,7 @@ internal fun EditorPreviewCard(
                 Text(
                     text = when (previewLayer) {
                         EditorPreviewLayer.OUTPUT -> "No stitched output yet. Complete tiles and run Re-Stitch Offline."
+                        EditorPreviewLayer.COMPARE -> "Both source and stitched output are required to compare."
                         else -> "Preview image unavailable."
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -307,6 +393,76 @@ internal fun EditorPreviewCard(
                 onClick = { onViewportChange(viewportState.reset()) },
                 enabled = viewportState.isZoomed,
             )
+        }
+
+        if (isCompareReady) {
+            FtOptionRow(
+                label = "Compare Mode",
+                options = CompareOverlayMode.entries,
+                selected = compareMode,
+                optionLabel = { it.label },
+                onSelect = onSelectCompareMode,
+            )
+            when (compareMode) {
+                CompareOverlayMode.SPLIT_WIPE -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Split Wipe: ${(comparePosition * 100f).roundToInt()}% (Left = Source · Right = Output)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Slider(
+                            value = comparePosition.coerceIn(0f, 1f),
+                            onValueChange = onComparePositionChange,
+                            valueRange = 0f..1f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = "Split wipe comparison position"
+                                    stateDescription = "${(comparePosition * 100f).roundToInt()} percent"
+                                },
+                        )
+                    }
+                }
+                CompareOverlayMode.OPACITY -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Output Opacity: ${(comparePosition * 100f).roundToInt()}% (0% Source · 100% Output)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Slider(
+                            value = comparePosition.coerceIn(0f, 1f),
+                            onValueChange = onComparePositionChange,
+                            valueRange = 0f..1f,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = "Output overlay opacity"
+                                    stateDescription = "${(comparePosition * 100f).roundToInt()} percent"
+                                },
+                        )
+                    }
+                }
+                CompareOverlayMode.HOLD_SOURCE -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = if (isHoldingSource) "Showing: Source" else "Showing: Output (press & hold viewport to peek Source)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        FtOutlinedButton(
+                            label = if (isHoldingSource) "Show Output" else "Show Source",
+                            onClick = { isHoldingSource = !isHoldingSource },
+                        )
+                    }
+                }
+            }
         }
 
         if (previewLayer == EditorPreviewLayer.HEATMAP) {

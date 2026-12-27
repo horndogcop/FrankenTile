@@ -49,6 +49,13 @@ enum class EditorPreviewLayer(val label: String) {
     SOURCE("Source"),
     OUTPUT("Output"),
     HEATMAP("Seam Heatmap"),
+    COMPARE("Compare"),
+}
+
+enum class CompareOverlayMode(val label: String) {
+    SPLIT_WIPE("Split Wipe"),
+    OPACITY("Opacity"),
+    HOLD_SOURCE("Hold Source"),
 }
 
 enum class EditorSectionTab(val label: String) {
@@ -110,6 +117,13 @@ fun EditorScreen(
     var showGrid by remember { mutableStateOf(true) }
     var selectedTileId by remember(job.id) { mutableStateOf(job.plan.tiles.firstOrNull()?.id) }
     var viewportState by remember(job.id) { mutableStateOf(PreviewViewportState()) }
+    var compareMode by remember(job.id) { mutableStateOf(CompareOverlayMode.SPLIT_WIPE) }
+    var comparePosition by remember(job.id) { mutableStateOf(0.5f) }
+    LaunchedEffect(state.outputPreview == null) {
+        if (state.outputPreview == null && previewLayer == EditorPreviewLayer.COMPARE) {
+            previewLayer = EditorPreviewLayer.SOURCE
+        }
+    }
     var activeSectionTab by remember(job.id) { mutableStateOf(EditorSectionTab.PREVIEW_AND_TILE) }
     var tileSizeDraft by remember(job.id) { mutableStateOf(job.plan.config.tileSize.toString()) }
     var overlapDraft by remember(job.id) { mutableStateOf(job.plan.config.overlap.toString()) }
@@ -177,6 +191,10 @@ fun EditorScreen(
                 selectedTileId = selectedTileId,
                 viewportState = viewportState,
                 onViewportChange = { viewportState = it },
+                compareMode = compareMode,
+                comparePosition = comparePosition,
+                onSelectCompareMode = { compareMode = it },
+                onComparePositionChange = { comparePosition = it.coerceIn(0f, 1f) },
                 onSelectLayer = { previewLayer = it },
                 onToggleGrid = { showGrid = it },
                 onSelectTile = { selectedTileId = it },
