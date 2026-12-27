@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="512" height="512">
+  <defs>
+    <linearGradient id="bg-sq" x1="0" y1="0" x2="0" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#19212E"/>
+      <stop offset="100%" stop-color="#0D121A"/>
+    </linearGradient>
+    <linearGradient id="tile-sq" x1="0" y1="15" x2="8" y2="8" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B7EE2"/>
+      <stop offset="100%" stop-color="#2B95F2"/>
+    </linearGradient>
+  </defs>
+  <rect width="16" height="16" fill="url(#bg-sq)"/>
+  <path fill="#F8FAFC" d="M4.5 1.45 H14.55 V11.5 H13.0 V3.0 H4.5 Z"/>
+  <path fill="#475569" d="M1.45 6.8 V1.45 H3.7 V3.0 H3.0 V6.8 Z"/>
+  <path fill="#475569" d="M14.55 12.3 V14.55 H9.2 V13.0 H13.0 V12.3 Z"/>
+  <rect x="1.45" y="8.0" width="6.55" height="6.55" fill="url(#tile-sq)"/>
+  <g transform="translate(10 6) scale(0.72) translate(-10 -6)">
+    <path fill="#F8FAFC" d="M8.5 4 H12 V7.5 L10.8 6.3 L9.1 8 L8 6.9 L9.7 5.2 Z"/>
+  </g>
+</svg>
