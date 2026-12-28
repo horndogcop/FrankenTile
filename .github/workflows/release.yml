@@ -24,11 +24,60 @@ jobs:
       - name: Build Android APKs (Debug & R8 Release)
         working-directory: frankentile
         run: gradle --configuration-cache :app-android:assembleDebug :app-android:assembleRelease
-      - name: Collect Android artifacts
+      - name: Sign, verify, and collect Android APKs
+        working-directory: frankentile
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEY_ALIAS: ${{ secrets.ANDROID_DEBUG_KEY_ALIAS }}
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
+          : "${ANDROID_DEBUG_KEY_ALIAS:?Missing ANDROID_DEBUG_KEY_ALIAS}"
+          : "${ANDROID_DEBUG_KEY_PASSWORD:?Missing ANDROID_DEBUG_KEY_PASSWORD}"
+
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          build_tools="$(find "${sdk}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          zipalign="${build_tools}/zipalign"
+          apksigner="${build_tools}/apksigner"
+
+          umask 077
+          ks="${RUNNER_TEMP}/frankentile-ci.p12"
+          trap 'rm -f "${ks}"' EXIT
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n' | base64 --decode > "${ks}"
+
+          sign_apk() {
+            local src="$1" dest="$2" alias="$3" key_pass_env="$4"
+            local input="${src}"
+            if ! "${zipalign}" -c -p 4 "${src}" >/dev/null 2>&1; then
+              "${zipalign}" -f -p 4 "${src}" "${src}.aligned"
+              input="${src}.aligned"
+            fi
+            "${apksigner}" sign \
+              --ks "${ks}" \
+              --ks-type PKCS12 \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --ks-key-alias "${alias}" \
+              --key-pass "env:${key_pass_env}" \
+              --out "${dest}" \
+              "${input}"
+            rm -f "${src}.aligned"
+            "${apksigner}" verify "${dest}"
+          }
+
+          debug_apk="$(find app-android/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          release_apk="$(find app-android/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          test -n "${debug_apk}" && test -n "${release_apk}"
+
           mkdir -p ../dist
-          cp app-android/build/outputs/apk/debug/*.apk "../dist/frankentile-${GITHUB_REF_NAME}-android-debug.apk"
-          cp app-android/build/outputs/apk/release/*.apk "../dist/frankentile-${GITHUB_REF_NAME}-android-release-unsigned.apk"
+          sign_apk "${debug_apk}" "../dist/frankentile-${GITHUB_REF_NAME}-android-debug.apk" "${ANDROID_DEBUG_KEY_ALIAS}" ANDROID_DEBUG_KEY_PASSWORD
+          sign_apk "${release_apk}" "../dist/frankentile-${GITHUB_REF_NAME}-android-release.apk" "${ANDROID_KEY_ALIAS}" ANDROID_KEY_PASSWORD
       - uses: actions/upload-artifact@v4
         with:
           name: android-apks

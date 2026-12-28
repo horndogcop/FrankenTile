@@ -280,6 +280,62 @@ jobs:
         working-directory: frankentile
         run: gradle --configuration-cache :app-android:assembleDebug :app-android:assembleRelease :app-android:lintDebug
 
+      - name: Sign and verify Android APKs (Debug & Release)
+        working-directory: frankentile
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_DEBUG_KEY_ALIAS: ${{ secrets.ANDROID_DEBUG_KEY_ALIAS }}
+          ANDROID_DEBUG_KEY_PASSWORD: ${{ secrets.ANDROID_DEBUG_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANDROID_KEYSTORE_BASE64}" ]; then
+            echo "ANDROID_KEYSTORE_BASE64 is not set; skipping APK signing."
+            exit 0
+          fi
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          : "${ANDROID_KEY_ALIAS:?Missing ANDROID_KEY_ALIAS}"
+          : "${ANDROID_KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD}"
+          : "${ANDROID_DEBUG_KEY_ALIAS:?Missing ANDROID_DEBUG_KEY_ALIAS}"
+          : "${ANDROID_DEBUG_KEY_PASSWORD:?Missing ANDROID_DEBUG_KEY_PASSWORD}"
+
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          build_tools="$(find "${sdk}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          zipalign="${build_tools}/zipalign"
+          apksigner="${build_tools}/apksigner"
+
+          umask 077
+          ks="${RUNNER_TEMP}/frankentile-ci.p12"
+          trap 'rm -f "${ks}"' EXIT
+          printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '\r\n' | base64 --decode > "${ks}"
+
+          sign_apk() {
+            local apk="$1" alias="$2" key_pass_env="$3"
+            if ! "${zipalign}" -c -p 4 "${apk}" >/dev/null 2>&1; then
+              "${zipalign}" -f -p 4 "${apk}" "${apk}.aligned"
+              mv "${apk}.aligned" "${apk}"
+            fi
+            "${apksigner}" sign \
+              --ks "${ks}" \
+              --ks-type PKCS12 \
+              --ks-pass env:ANDROID_KEYSTORE_PASSWORD \
+              --ks-key-alias "${alias}" \
+              --key-pass "env:${key_pass_env}" \
+              --out "${apk}.signed" \
+              "${apk}"
+            mv "${apk}.signed" "${apk}"
+            "${apksigner}" verify "${apk}"
+          }
+
+          debug_apk="$(find app-android/build/outputs/apk/debug -maxdepth 1 -name '*.apk' | head -n 1)"
+          release_apk="$(find app-android/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+          test -n "${debug_apk}" && test -n "${release_apk}"
+
+          sign_apk "${debug_apk}" "${ANDROID_DEBUG_KEY_ALIAS}" ANDROID_DEBUG_KEY_PASSWORD
+          sign_apk "${release_apk}" "${ANDROID_KEY_ALIAS}" ANDROID_KEY_PASSWORD
+
   verify-wasm:
     needs: prepare
     if: needs.prepare.outputs.run_wasm_job == 'true'
