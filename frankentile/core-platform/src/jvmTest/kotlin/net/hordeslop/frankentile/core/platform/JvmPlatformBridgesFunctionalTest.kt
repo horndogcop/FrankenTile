@@ -81,6 +81,29 @@ class JvmPlatformBridgesFunctionalTest {
             assertContentEquals(byteArrayOf(1, 2, 3, 4), blobs.get(safeKey))
             assertEquals(listOf(safeKey), blobs.keys("job/"))
             assertEquals(6L, blobs.totalBytes())
+
+            val longKey = "job/job-1798448800000-1/preupscale/tile-0001-0002/RealESRGAN_x4plus_anime_6B/CodeFormers,GFPGAN,GFPGANv1.3,RestoreFormer.bin"
+            val longBytes = byteArrayOf(10, 20, 30)
+            blobs.put(longKey, longBytes)
+            assertContentEquals(longBytes, blobs.get(longKey))
+            assertEquals(3L, blobs.sizeOf(longKey))
+            assertEquals(9L, blobs.totalBytes())
+            assertEquals(listOf(safeKey, longKey).sorted(), blobs.keys("job/"))
+            blobs.delete(longKey)
+            assertNull(blobs.get(longKey))
+            assertFalse(blobs.keys("job/").contains(longKey))
+            assertEquals(6L, blobs.totalBytes())
+
+            // Legacy un-hashed hex blob (longer than 40 bytes, <= 200 hex chars) remains readable
+            val legacyKey = "job/legacy-preupscale/RealESRGAN_x4plus/none.bin"
+            val legacyPath = tempDir.resolve("blobs").resolve(PlatformCodecHelpers.encodeLegacyHexStorageKey(legacyKey))
+            Files.write(legacyPath, byteArrayOf(7, 8, 9))
+            assertContentEquals(byteArrayOf(7, 8, 9), blobs.get(legacyKey))
+            assertEquals(3L, blobs.sizeOf(legacyKey))
+            assertTrue(blobs.keys("job/legacy-").contains(legacyKey))
+            blobs.delete(legacyKey)
+            assertNull(blobs.get(legacyKey))
+
             blobs.delete(safeKey)
             assertNull(blobs.get(safeKey))
 

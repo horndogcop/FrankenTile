@@ -358,50 +358,70 @@ internal class JvmSecureKeyStore(
 internal class JvmBlobStorage(
     private val rootDir: Path = resolveJvmAppDir().resolve("blobs"),
 ) : BlobStorage {
+    private val indexFile: Path = rootDir.resolve(BlobKeyIndexCodec.INDEX_FILE_NAME)
+    private val keyIndex = BoundedBlobKeyIndex(
+        readRaw = { if (Files.isRegularFile(indexFile)) Files.readString(indexFile, Charsets.UTF_8) else null },
+        writeRaw = { content -> writeBytesAtomically(indexFile, content.toByteArray(Charsets.UTF_8)) },
+    )
+
     init {
         Files.createDirectories(rootDir)
     }
 
+    private fun legacyTargetIfSafe(key: String, encoded: String): Path? {
+        if (!BlobKeyIndexCodec.isHashedStorageKey(encoded)) return null
+        val legacy = PlatformCodecHelpers.encodeLegacyHexStorageKey(key)
+        return if (legacy.length <= BlobKeyIndexCodec.MAX_LEGACY_HEX_CHARS) rootDir.resolve(legacy) else null
+    }
+
     override suspend fun put(key: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
-        val target = rootDir.resolve(PlatformCodecHelpers.encodeStorageKey(key))
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        val target = rootDir.resolve(encoded)
         writeBytesAtomically(target, bytes)
+        keyIndex.recordIfHashed(key, encoded)
+        legacyTargetIfSafe(key, encoded)?.let { Files.deleteIfExists(it) }
+        Unit
     }
 
     override suspend fun get(key: String): ByteArray? = withContext(Dispatchers.IO) {
-        val target = rootDir.resolve(PlatformCodecHelpers.encodeStorageKey(key))
-        if (!Files.isRegularFile(target)) return@withContext null
-        Files.readAllBytes(target)
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        val target = rootDir.resolve(encoded)
+        if (Files.isRegularFile(target)) return@withContext Files.readAllBytes(target)
+        val legacy = legacyTargetIfSafe(key, encoded) ?: return@withContext null
+        if (!Files.isRegularFile(legacy)) null else Files.readAllBytes(legacy)
     }
 
     override suspend fun sizeOf(key: String): Long? = withContext(Dispatchers.IO) {
-        val target = rootDir.resolve(PlatformCodecHelpers.encodeStorageKey(key))
-        if (!Files.isRegularFile(target)) null else Files.size(target)
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        val target = rootDir.resolve(encoded)
+        if (Files.isRegularFile(target)) return@withContext Files.size(target)
+        val legacy = legacyTargetIfSafe(key, encoded) ?: return@withContext null
+        if (!Files.isRegularFile(legacy)) null else Files.size(legacy)
     }
 
     override suspend fun delete(key: String) = withContext(Dispatchers.IO) {
-        val target = rootDir.resolve(PlatformCodecHelpers.encodeStorageKey(key))
-        Files.deleteIfExists(target)
-        Unit
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        Files.deleteIfExists(rootDir.resolve(encoded))
+        legacyTargetIfSafe(key, encoded)?.let { Files.deleteIfExists(it) }
+        keyIndex.removeIfHashed(encoded)
     }
 
     override suspend fun keys(prefix: String): List<String> = withContext(Dispatchers.IO) {
         if (!Files.isDirectory(rootDir)) return@withContext emptyList()
-        Files.list(rootDir).use { stream ->
+        val names = Files.list(rootDir).use { stream ->
             stream
                 .filter { Files.isRegularFile(it) }
                 .map { it.fileName.toString() }
                 .toList()
-                .mapNotNull { PlatformCodecHelpers.decodeStorageKey(it) }
-                .filter { it.startsWith(prefix) }
-                .sorted()
         }
+        BlobKeyIndexCodec.resolveKeys(names, keyIndex.snapshot(), prefix)
     }
 
     override suspend fun totalBytes(): Long = withContext(Dispatchers.IO) {
         if (!Files.isDirectory(rootDir)) return@withContext 0L
         Files.list(rootDir).use { stream ->
             stream
-                .filter { Files.isRegularFile(it) }
+                .filter { Files.isRegularFile(it) && !BlobKeyIndexCodec.isReservedIndexFile(it.fileName.toString()) }
                 .mapToLong { Files.size(it) }
                 .sum()
         }

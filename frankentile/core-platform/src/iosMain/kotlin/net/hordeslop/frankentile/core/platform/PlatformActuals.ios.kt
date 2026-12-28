@@ -435,42 +435,66 @@ private class IosSecureKeyStore : SecureKeyStore {
 
 private class IosBlobStorage : BlobStorage {
     private val dir: String get() = iosAppSubdir("blobs")
+    private val indexPath: String get() = "$dir/${BlobKeyIndexCodec.INDEX_FILE_NAME}"
+    private val keyIndex = BoundedBlobKeyIndex(
+        readRaw = { NSString.stringWithContentsOfFile(indexPath, encoding = NSUTF8StringEncoding, error = null) },
+        writeRaw = { content ->
+            val data = (content as NSString).dataUsingEncoding(NSUTF8StringEncoding) ?: return@BoundedBlobKeyIndex
+            data.writeToFile(indexPath, atomically = true)
+        },
+    )
+
+    private fun legacyPathIfSafe(key: String, encoded: String): String? {
+        if (!BlobKeyIndexCodec.isHashedStorageKey(encoded)) return null
+        val legacy = PlatformCodecHelpers.encodeLegacyHexStorageKey(key)
+        return if (legacy.length <= BlobKeyIndexCodec.MAX_LEGACY_HEX_CHARS) "$dir/$legacy" else null
+    }
 
     override suspend fun put(key: String, bytes: ByteArray) {
-        val path = "$dir/${PlatformCodecHelpers.encodeStorageKey(key)}"
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        val path = "$dir/$encoded"
         bytes.toNSData().writeToFile(path, atomically = true)
+        keyIndex.recordIfHashed(key, encoded)
+        legacyPathIfSafe(key, encoded)?.let { NSFileManager.defaultManager.removeItemAtPath(it, error = null) }
     }
 
     override suspend fun get(key: String): ByteArray? {
-        val path = "$dir/${PlatformCodecHelpers.encodeStorageKey(key)}"
-        return NSData.dataWithContentsOfFile(path)?.toByteArray()
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        val primary = NSData.dataWithContentsOfFile("$dir/$encoded")?.toByteArray()
+        if (primary != null) return primary
+        val legacy = legacyPathIfSafe(key, encoded) ?: return null
+        return NSData.dataWithContentsOfFile(legacy)?.toByteArray()
     }
 
-    override suspend fun sizeOf(key: String): Long? =
-        fileSizeAtPath("$dir/${PlatformCodecHelpers.encodeStorageKey(key)}")
+    override suspend fun sizeOf(key: String): Long? {
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        val primary = fileSizeAtPath("$dir/$encoded")
+        if (primary != null) return primary
+        val legacy = legacyPathIfSafe(key, encoded) ?: return null
+        return fileSizeAtPath(legacy)
+    }
 
     override suspend fun delete(key: String) {
-        val path = "$dir/${PlatformCodecHelpers.encodeStorageKey(key)}"
-        NSFileManager.defaultManager.removeItemAtPath(path, error = null)
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        NSFileManager.defaultManager.removeItemAtPath("$dir/$encoded", error = null)
+        legacyPathIfSafe(key, encoded)?.let { NSFileManager.defaultManager.removeItemAtPath(it, error = null) }
+        keyIndex.removeIfHashed(encoded)
     }
 
     override suspend fun keys(prefix: String): List<String> {
         val entries = NSFileManager.defaultManager.contentsOfDirectoryAtPath(dir, error = null)
             ?.mapNotNull { it as? String }
             .orEmpty()
-        return entries
-            .mapNotNull { PlatformCodecHelpers.decodeStorageKey(it) }
-            .filter { it.startsWith(prefix) }
-            .sorted()
+        return BlobKeyIndexCodec.resolveKeys(entries, keyIndex.snapshot(), prefix)
     }
 
     override suspend fun totalBytes(): Long {
         val entries = NSFileManager.defaultManager.contentsOfDirectoryAtPath(dir, error = null)
             ?.mapNotNull { it as? String }
             .orEmpty()
-        return entries.sumOf { name ->
-            fileSizeAtPath("$dir/$name") ?: 0L
-        }
+        return entries
+            .filterNot { BlobKeyIndexCodec.isReservedIndexFile(it) }
+            .sumOf { name -> fileSizeAtPath("$dir/$name") ?: 0L }
     }
 
     private fun fileSizeAtPath(path: String): Long? {

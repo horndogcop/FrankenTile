@@ -573,39 +573,68 @@ private class AndroidBlobStorage : BlobStorage {
         mkdirs()
     }
 
+    private val keyIndex = BoundedBlobKeyIndex(
+        readRaw = {
+            val f = File(dir(), BlobKeyIndexCodec.INDEX_FILE_NAME)
+            if (f.isFile) f.readText(Charsets.UTF_8) else null
+        },
+        writeRaw = { content ->
+            writeFileAtomically(File(dir(), BlobKeyIndexCodec.INDEX_FILE_NAME), content.toByteArray(Charsets.UTF_8))
+        },
+    )
+
+    private fun legacyFileIfSafe(key: String, encoded: String): File? {
+        if (!BlobKeyIndexCodec.isHashedStorageKey(encoded)) return null
+        val legacy = PlatformCodecHelpers.encodeLegacyHexStorageKey(key)
+        return if (legacy.length <= BlobKeyIndexCodec.MAX_LEGACY_HEX_CHARS) File(dir(), legacy) else null
+    }
+
     override suspend fun put(key: String, bytes: ByteArray) = withContext(Dispatchers.IO) {
-        writeFileAtomically(File(dir(), PlatformCodecHelpers.encodeStorageKey(key)), bytes)
-    }
-
-    override suspend fun get(key: String): ByteArray? = withContext(Dispatchers.IO) {
-        val file = File(dir(), PlatformCodecHelpers.encodeStorageKey(key))
-        if (!file.isFile) return@withContext null
-        file.readBytes()
-    }
-
-    override suspend fun sizeOf(key: String): Long? = withContext(Dispatchers.IO) {
-        val file = File(dir(), PlatformCodecHelpers.encodeStorageKey(key))
-        if (!file.isFile) null else file.length()
-    }
-
-    override suspend fun delete(key: String) = withContext(Dispatchers.IO) {
-        File(dir(), PlatformCodecHelpers.encodeStorageKey(key)).delete()
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        writeFileAtomically(File(dir(), encoded), bytes)
+        keyIndex.recordIfHashed(key, encoded)
+        legacyFileIfSafe(key, encoded)?.delete()
         Unit
     }
 
+    override suspend fun get(key: String): ByteArray? = withContext(Dispatchers.IO) {
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        val file = File(dir(), encoded)
+        if (file.isFile) return@withContext file.readBytes()
+        val legacy = legacyFileIfSafe(key, encoded) ?: return@withContext null
+        if (!legacy.isFile) null else legacy.readBytes()
+    }
+
+    override suspend fun sizeOf(key: String): Long? = withContext(Dispatchers.IO) {
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        val file = File(dir(), encoded)
+        if (file.isFile) return@withContext file.length()
+        val legacy = legacyFileIfSafe(key, encoded) ?: return@withContext null
+        if (!legacy.isFile) null else legacy.length()
+    }
+
+    override suspend fun delete(key: String) = withContext(Dispatchers.IO) {
+        val encoded = PlatformCodecHelpers.encodeStorageKey(key)
+        File(dir(), encoded).delete()
+        legacyFileIfSafe(key, encoded)?.delete()
+        keyIndex.removeIfHashed(encoded)
+    }
+
     override suspend fun keys(prefix: String): List<String> = withContext(Dispatchers.IO) {
-        dir().listFiles()
+        val names = dir().listFiles()
             ?.asSequence()
             ?.filter { it.isFile }
-            ?.mapNotNull { PlatformCodecHelpers.decodeStorageKey(it.name) }
-            ?.filter { it.startsWith(prefix) }
-            ?.sorted()
+            ?.map { it.name }
             ?.toList()
             .orEmpty()
+        BlobKeyIndexCodec.resolveKeys(names, keyIndex.snapshot(), prefix)
     }
 
     override suspend fun totalBytes(): Long = withContext(Dispatchers.IO) {
-        dir().listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        dir().listFiles()
+            ?.filter { it.isFile && !BlobKeyIndexCodec.isReservedIndexFile(it.name) }
+            ?.sumOf { it.length() }
+            ?: 0L
     }
 }
 

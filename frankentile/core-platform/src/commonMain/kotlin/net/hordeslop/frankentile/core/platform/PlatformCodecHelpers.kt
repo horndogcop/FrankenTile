@@ -95,11 +95,22 @@ object PlatformCodecHelpers {
     }
 
     /**
-     * Deterministically encodes any logical blob key as lowercase hex so it is immune to
-     * path traversal (`../`), special characters, and case-insensitive filesystem collisions.
+     * Deterministically encodes any logical blob key into a traversal-safe, case-collision-free
+     * storage filename strictly bounded below OS limits:
+     * - Keys <= 40 UTF-8 bytes use direct lowercase hex (<= 80 chars, directly decodable).
+     * - Longer keys use `h_<sha256>` (66 chars) mapped via [BoundedBlobKeyIndex].
      */
     fun encodeStorageKey(key: String): String {
         val bytes = key.encodeToByteArray()
+        if (bytes.size > BlobKeyIndexCodec.MAX_DIRECT_HEX_BYTES) {
+            return BlobKeyIndexCodec.HASHED_KEY_PREFIX + Sha256.hex(bytes)
+        }
+        return encodeHexLower(bytes)
+    }
+
+    internal fun encodeLegacyHexStorageKey(key: String): String = encodeHexLower(key.encodeToByteArray())
+
+    internal fun encodeHexLower(bytes: ByteArray): String {
         val hex = "0123456789abcdef"
         val chars = CharArray(bytes.size * 2)
         for (i in bytes.indices) {
@@ -112,6 +123,9 @@ object PlatformCodecHelpers {
 
     fun decodeStorageKey(encoded: String): String? {
         if (encoded.isEmpty() || encoded.length % 2 != 0) return null
+        if (BlobKeyIndexCodec.isReservedIndexFile(encoded) || BlobKeyIndexCodec.isHashedStorageKey(encoded)) {
+            return null
+        }
         val out = ByteArray(encoded.length / 2)
         for (i in out.indices) {
             val hi = hexVal(encoded[i * 2])

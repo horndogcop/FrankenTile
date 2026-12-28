@@ -102,4 +102,45 @@ class PlatformHelpersTest {
             runSuspendCatching { throw CancellationException("cancelled") }
         }
     }
+
+    @Test
+    fun sha256AndBoundedStorageKeysPreventOverlongFilenames() {
+        assertEquals(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            Sha256.hex(byteArrayOf()),
+        )
+        assertEquals(
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+            Sha256.hex("abc".encodeToByteArray()),
+        )
+
+        val longKey = "job/job-1798448800000-1/preupscale/tile-0001-0002/RealESRGAN_x4plus_anime_6B/CodeFormers,GFPGAN,GFPGANv1.3,RestoreFormer.bin"
+        val encodedLong = PlatformCodecHelpers.encodeStorageKey(longKey)
+        assertTrue(BlobKeyIndexCodec.isHashedStorageKey(encodedLong))
+        assertEquals(66, encodedLong.length)
+        assertFalse(encodedLong.contains('/'))
+        assertFalse(encodedLong.contains('.'))
+        assertNull(PlatformCodecHelpers.decodeStorageKey(encodedLong))
+        assertNull(PlatformCodecHelpers.decodeStorageKey(BlobKeyIndexCodec.INDEX_FILE_NAME))
+
+        // Identical extreme-length key maps deterministically without overflowing
+        val extremeKey = "job/" + "x".repeat(500) + "/tile.bin"
+        assertEquals(66, PlatformCodecHelpers.encodeStorageKey(extremeKey).length)
+
+        // Companion index round-trips tabs, unicode, and malformed lines safely
+        val serialized = BlobKeyIndexCodec.serialize(mapOf(encodedLong to longKey))
+        val parsed = BlobKeyIndexCodec.parse(serialized + "bad_line\nh_invalid\t!!!\n")
+        assertEquals(mapOf(encodedLong to longKey), parsed)
+        val shortKey = "job/1/a.bin"
+        val resolved = BlobKeyIndexCodec.resolveKeys(
+            physicalNames = listOf(
+                BlobKeyIndexCodec.INDEX_FILE_NAME,
+                PlatformCodecHelpers.encodeStorageKey(shortKey),
+                encodedLong,
+            ),
+            index = parsed,
+            prefix = "job/",
+        )
+        assertEquals(listOf(shortKey, longKey).sorted(), resolved)
+    }
 }

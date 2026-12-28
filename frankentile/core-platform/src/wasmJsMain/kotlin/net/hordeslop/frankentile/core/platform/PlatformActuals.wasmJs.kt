@@ -410,6 +410,32 @@ private class WasmSecureKeyStore : SecureKeyStore {
 private class WasmBlobStorage : BlobStorage {
     private val memoryFallback = LinkedHashMap<String, ByteArray>()
     private var useMemoryFallback = false
+    private val keyIndex = BoundedBlobKeyIndex(
+        readRaw = {
+            if (useMemoryFallback) {
+                memoryFallback[BlobKeyIndexCodec.INDEX_FILE_NAME]?.decodeToString()
+            } else {
+                withIdbFallback(
+                    fallback = { memoryFallback[BlobKeyIndexCodec.INDEX_FILE_NAME]?.decodeToString() },
+                    idbOp = { onErr, onFinish ->
+                        jsIdbExec("get", BlobKeyIndexCodec.INDEX_FILE_NAME, "", { found, b64, _ ->
+                            onFinish(if (found) PlatformCodecHelpers.base64Decode(b64).decodeToString() else null)
+                        }, onErr)
+                    },
+                )
+            }
+        },
+        writeRaw = { content ->
+            val bytes = content.encodeToByteArray()
+            val b64 = PlatformCodecHelpers.base64Encode(bytes)
+            withIdbFallback(
+                fallback = { memoryFallback[BlobKeyIndexCodec.INDEX_FILE_NAME] = bytes },
+                idbOp = { onErr, onFinish ->
+                    jsIdbExec("put", BlobKeyIndexCodec.INDEX_FILE_NAME, b64, { _, _, _ -> onFinish(Unit) }, onErr)
+                },
+            )
+        },
+    )
 
     private suspend fun <T> withIdbFallback(
         fallback: () -> T,
@@ -442,14 +468,27 @@ private class WasmBlobStorage : BlobStorage {
                 jsIdbExec("put", encodedKey, b64, { _, _, _ -> onFinish(Unit) }, onErr)
             },
         )
+        if (!useMemoryFallback) {
+            keyIndex.recordIfHashed(key, encodedKey)
+        }
     }
 
     override suspend fun get(key: String): ByteArray? {
         val encodedKey = PlatformCodecHelpers.encodeStorageKey(key)
-        return withIdbFallback(
+        val primary = withIdbFallback(
             fallback = { memoryFallback[key]?.copyOf() },
             idbOp = { onErr, onFinish ->
                 jsIdbExec("get", encodedKey, "", { found, b64, _ ->
+                    onFinish(if (found) PlatformCodecHelpers.base64Decode(b64) else null)
+                }, onErr)
+            },
+        )
+        if (primary != null || useMemoryFallback || !BlobKeyIndexCodec.isHashedStorageKey(encodedKey)) return primary
+        val legacyKey = PlatformCodecHelpers.encodeLegacyHexStorageKey(key)
+        return withIdbFallback(
+            fallback = { null },
+            idbOp = { onErr, onFinish ->
+                jsIdbExec("get", legacyKey, "", { found, b64, _ ->
                     onFinish(if (found) PlatformCodecHelpers.base64Decode(b64) else null)
                 }, onErr)
             },
@@ -458,10 +497,20 @@ private class WasmBlobStorage : BlobStorage {
 
     override suspend fun sizeOf(key: String): Long? {
         val encodedKey = PlatformCodecHelpers.encodeStorageKey(key)
-        return withIdbFallback(
+        val primary = withIdbFallback(
             fallback = { memoryFallback[key]?.size?.toLong() },
             idbOp = { onErr, onFinish ->
                 jsIdbExec("size", encodedKey, "", { found, _, bytes ->
+                    onFinish(if (found) bytes.toLong() else null)
+                }, onErr)
+            },
+        )
+        if (primary != null || useMemoryFallback || !BlobKeyIndexCodec.isHashedStorageKey(encodedKey)) return primary
+        val legacyKey = PlatformCodecHelpers.encodeLegacyHexStorageKey(key)
+        return withIdbFallback(
+            fallback = { null },
+            idbOp = { onErr, onFinish ->
+                jsIdbExec("size", legacyKey, "", { found, _, bytes ->
                     onFinish(if (found) bytes.toLong() else null)
                 }, onErr)
             },
@@ -479,31 +528,68 @@ private class WasmBlobStorage : BlobStorage {
                 jsIdbExec("delete", encodedKey, "", { _, _, _ -> onFinish(Unit) }, onErr)
             },
         )
+        if (!useMemoryFallback && BlobKeyIndexCodec.isHashedStorageKey(encodedKey)) {
+            val legacyKey = PlatformCodecHelpers.encodeLegacyHexStorageKey(key)
+            withIdbFallback(
+                fallback = { Unit },
+                idbOp = { onErr, onFinish ->
+                    jsIdbExec("delete", legacyKey, "", { _, _, _ -> onFinish(Unit) }, onErr)
+                },
+            )
+            keyIndex.removeIfHashed(encodedKey)
+        }
     }
 
-    override suspend fun keys(prefix: String): List<String> = withIdbFallback(
-        fallback = { memoryFallback.keys.filter { it.startsWith(prefix) }.sorted() },
-        idbOp = { onErr, onFinish ->
-            jsIdbExec("keys", "", "", { _, joined, _ ->
-                val decoded = if (joined.isEmpty()) {
-                    emptyList()
-                } else {
-                    joined.split('\n')
-                        .mapNotNull { PlatformCodecHelpers.decodeStorageKey(it) }
-                        .filter { it.startsWith(prefix) }
-                        .sorted()
-                }
-                onFinish(decoded)
-            }, onErr)
-        },
-    )
+    override suspend fun keys(prefix: String): List<String> {
+        if (useMemoryFallback) {
+            return memoryFallback.keys
+                .filter { !BlobKeyIndexCodec.isReservedIndexFile(it) && it.startsWith(prefix) }
+                .sorted()
+        }
+        val physicalNames = withIdbFallback(
+            fallback = { emptyList() },
+            idbOp = { onErr, onFinish ->
+                jsIdbExec("keys", "", "", { _, joined, _ ->
+                    onFinish(if (joined.isEmpty()) emptyList() else joined.split('\n'))
+                }, onErr)
+            },
+        )
+        return if (useMemoryFallback) {
+            memoryFallback.keys
+                .filter { !BlobKeyIndexCodec.isReservedIndexFile(it) && it.startsWith(prefix) }
+                .sorted()
+        } else {
+            BlobKeyIndexCodec.resolveKeys(physicalNames, keyIndex.snapshot(), prefix)
+        }
+    }
 
-    override suspend fun totalBytes(): Long = withIdbFallback(
-        fallback = { memoryFallback.values.sumOf { it.size.toLong() } },
-        idbOp = { onErr, onFinish ->
-            jsIdbExec("totalBytes", "", "", { _, _, bytes -> onFinish(bytes.toLong()) }, onErr)
-        },
-    )
+    override suspend fun totalBytes(): Long {
+        if (useMemoryFallback) {
+            return memoryFallback.entries
+                .filterNot { BlobKeyIndexCodec.isReservedIndexFile(it.key) }
+                .sumOf { it.value.size.toLong() }
+        }
+        val total = withIdbFallback(
+            fallback = {
+                memoryFallback.entries
+                    .filterNot { BlobKeyIndexCodec.isReservedIndexFile(it.key) }
+                    .sumOf { it.value.size.toLong() }
+            },
+            idbOp = { onErr, onFinish ->
+                jsIdbExec("totalBytes", "", "", { _, _, bytes -> onFinish(bytes.toLong()) }, onErr)
+            },
+        )
+        if (useMemoryFallback) return total
+        val indexSize = withIdbFallback(
+            fallback = { 0L },
+            idbOp = { onErr, onFinish ->
+                jsIdbExec("size", BlobKeyIndexCodec.INDEX_FILE_NAME, "", { found, _, bytes ->
+                    onFinish(if (found) bytes.toLong() else 0L)
+                }, onErr)
+            },
+        )
+        return (total - indexSize).coerceAtLeast(0L)
+    }
 
     private companion object {
         const val IDB_UNAVAILABLE = "IDB_UNAVAILABLE"
