@@ -15,6 +15,7 @@ import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
 import net.hordeslop.frankentile.core.imaging.LocalResampler
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.DryRunEstimate
+import net.hordeslop.frankentile.core.model.ExportMetadata
 import net.hordeslop.frankentile.core.model.HordeModelInfo
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
@@ -28,6 +29,7 @@ import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.model.buildExportSettingsJson
 import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.orchestrator.DefaultJobOrchestrator
 import net.hordeslop.frankentile.core.persistence.JobRecord
@@ -621,7 +623,18 @@ internal class AppController(
     ): Pair<String, EncodedImage> {
         val exportCfg = settings.defaultExportConfig
         val sourceFmt = current.plan.config.uploadFormat
-        val encoded = container.imageCodec.encodeExport(preview, exportCfg, sourceFmt)
+        val metadata = ExportMetadata(
+            software = ExportMetadata.DEFAULT_SOFTWARE,
+            originalFileName = current.displayOriginalFileName,
+            jobTitle = current.title,
+            settingsJson = buildExportSettingsJson(
+                mode = current.mode,
+                tileConfig = current.plan.config,
+                originalFileName = current.displayOriginalFileName,
+                jobTitle = current.title,
+            ),
+        )
+        val encoded = container.imageCodec.encodeExport(preview, exportCfg, sourceFmt, metadata)
         val base = current.title.substringBeforeLast('.').ifBlank { "frankentile" }
         return "$base-upscaled.${encoded.extension}" to encoded
     }

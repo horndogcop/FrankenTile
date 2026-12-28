@@ -3,6 +3,7 @@
 package net.hordeslop.frankentile.core.platform
 
 import net.hordeslop.frankentile.core.model.ExportConfig
+import net.hordeslop.frankentile.core.model.ExportMetadata
 import net.hordeslop.frankentile.core.model.ImageMetadata
 import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.UploadFormat
@@ -61,6 +62,18 @@ interface ImageCodec {
     suspend fun decodeRgba(bytes: ByteArray): RawPixelImage
     suspend fun encode(image: RawPixelImage, format: UploadFormat, quality: Int): ByteArray
     suspend fun encodeExport(image: RawPixelImage, config: ExportConfig, sourceFormat: UploadFormat): EncodedImage
+    suspend fun encodeExport(
+        image: RawPixelImage,
+        config: ExportConfig,
+        sourceFormat: UploadFormat,
+        metadata: ExportMetadata?,
+    ): EncodedImage {
+        val encoded = encodeExport(image, config, sourceFormat)
+        if (metadata == null) return encoded
+        return encoded.copy(
+            bytes = ExportMetadataEmbedder.embed(encoded.bytes, encoded.format, metadata),
+        )
+    }
 }
 
 interface FileBridge {
