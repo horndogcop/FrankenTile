@@ -9,14 +9,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -96,56 +97,66 @@ fun HistoryScreen(
     onDuplicateJob: (JobId) -> Unit = {},
     onRenameJob: (JobId, String) -> Unit = { _, _ -> },
     onToggleShowThumbnails: (Boolean) -> Unit = {},
-    onLoadThumbnail: suspend (blobKey: String) -> RawPixelImage? = { null },
+    onLoadThumbnail: suspend (job: JobRecord) -> RawPixelImage? = { null },
     modifier: Modifier = Modifier,
 ) {
     var pendingDeleteJob by remember { mutableStateOf<JobRecord?>(null) }
     var pendingRenameJob by remember { mutableStateOf<JobRecord?>(null) }
     val thumbnailCache = remember { HistoryThumbnailCache(maxEntries = 32) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "Job History & Active Requests",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
-        )
+        item(key = "header") {
+            Text(
+                text = "Job History & Active Requests",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
 
-        AccountActiveRequestsCard(
-            quota = state.activeQuota,
-            isRefreshing = state.isRefreshingAccount,
-            onRefresh = onRefreshAccount,
-        )
+        item(key = "account") {
+            AccountActiveRequestsCard(
+                quota = state.activeQuota,
+                isRefreshing = state.isRefreshingAccount,
+                onRefresh = onRefreshAccount,
+            )
+        }
 
         if (!state.statusMessage.isNullOrBlank()) {
-            FtBanner(message = state.statusMessage)
+            item(key = "status") {
+                FtBanner(message = state.statusMessage)
+            }
         }
         if (!state.errorMessage.isNullOrBlank()) {
-            FtBanner(message = state.errorMessage, isError = true)
+            item(key = "error") {
+                FtBanner(message = state.errorMessage, isError = true)
+            }
         }
 
         if (state.jobs.isEmpty()) {
-            FtSurfaceCard {
-                FtSectionHeader(
-                    title = "No saved jobs yet",
-                    subtitle = "Pick an image or load the synthetic sample in the Editor to create a local job checkpoint.",
-                )
+            item(key = "empty") {
+                FtSurfaceCard {
+                    FtSectionHeader(
+                        title = "No saved jobs yet",
+                        subtitle = "Pick an image or load the synthetic sample in the Editor to create a local job checkpoint.",
+                    )
+                }
             }
         } else {
-            FtSurfaceCard {
-                FtSwitchRow(
-                    label = "Show Preview Thumbnails",
-                    description = "Disable for compact text-only job cards.",
-                    checked = state.showThumbnails,
-                    onCheckedChange = onToggleShowThumbnails,
-                )
+            item(key = "thumb-toggle") {
+                FtSurfaceCard {
+                    FtSwitchRow(
+                        label = "Show Preview Thumbnails",
+                        description = "Disable for compact text-only job cards.",
+                        checked = state.showThumbnails,
+                        onCheckedChange = onToggleShowThumbnails,
+                    )
+                }
             }
-            state.jobs.forEach { job ->
+            items(state.jobs, key = { it.id.value }) { job ->
                 HistoryJobCard(
                     job = job,
                     showThumbnail = state.showThumbnails,
@@ -235,7 +246,7 @@ private fun HistoryJobCard(
     job: JobRecord,
     showThumbnail: Boolean,
     thumbnailCache: HistoryThumbnailCache,
-    onLoadThumbnail: suspend (blobKey: String) -> RawPixelImage?,
+    onLoadThumbnail: suspend (job: JobRecord) -> RawPixelImage?,
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
@@ -253,29 +264,35 @@ private fun HistoryJobCard(
         is UpscaleModeConfig.Img2Img -> "Img2Img · ${m.model} (${formatScaleFactor(m.scaleFactor)})"
     }
     val originalName = job.originalFileName?.takeIf { it.isNotBlank() && it != job.title }
-    val thumbKey = job.thumbnailBlobKey
-    var thumbBitmap by remember(thumbKey, showThumbnail) {
-        mutableStateOf(if (showThumbnail && thumbKey != null) thumbnailCache.get(thumbKey) else null)
+    val cacheKey = job.thumbnailBlobKey ?: job.sourceBlobKey
+    var thumbBitmap by remember(cacheKey, showThumbnail) {
+        mutableStateOf(if (showThumbnail) thumbnailCache.get(cacheKey) else null)
     }
-
-    LaunchedEffect(thumbKey, showThumbnail) {
-        if (!showThumbnail || thumbKey == null) {
+    var loadCompleted by remember(cacheKey, showThumbnail) {
+        mutableStateOf(showThumbnail && thumbnailCache.get(cacheKey) != null)
+    }
+    LaunchedEffect(cacheKey, showThumbnail) {
+        if (!showThumbnail) {
             thumbBitmap = null
+            loadCompleted = false
             return@LaunchedEffect
         }
-        val hit = thumbnailCache.get(thumbKey)
+        val hit = thumbnailCache.get(cacheKey)
         if (hit != null) {
             thumbBitmap = hit
+            loadCompleted = true
             return@LaunchedEffect
         }
-        val loaded = runSuspendCatching { onLoadThumbnail(thumbKey) }.getOrNull()
+        loadCompleted = false
+        val loaded = runSuspendCatching { onLoadThumbnail(job) }.getOrNull()
         if (loaded != null && loaded.width > 0 && loaded.height > 0) {
             val bitmap = rawRgbaToImageBitmap(loaded.width, loaded.height, loaded.rgba)
-            thumbnailCache.put(thumbKey, bitmap)
+            thumbnailCache.put(cacheKey, bitmap)
             thumbBitmap = bitmap
         } else {
             thumbBitmap = null
         }
+        loadCompleted = true
     }
 
     FtSurfaceCard {
@@ -284,7 +301,7 @@ private fun HistoryJobCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top,
         ) {
-            if (showThumbnail && thumbKey != null) {
+            if (showThumbnail) {
                 Box(
                     modifier = Modifier
                         .size(72.dp)
@@ -303,7 +320,7 @@ private fun HistoryJobCard(
                         )
                     } else {
                         Text(
-                            text = "…",
+                            text = if (loadCompleted) "—" else "…",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -113,26 +113,46 @@ internal class AppController(
         }
     }
 
+    private fun downscaleForThumbnail(image: RawPixelImage): RawPixelImage {
+        if (image.width <= 0 || image.height <= 0) return image
+        val longest = max(image.width, image.height)
+        if (longest <= HISTORY_THUMB_MAX_SIDE) return image
+        val factor = HISTORY_THUMB_MAX_SIDE.toDouble() / longest.toDouble()
+        val w = (image.width * factor).roundToInt().coerceAtLeast(1)
+        val h = (image.height * factor).roundToInt().coerceAtLeast(1)
+        return LocalResampler.resize(image, w, h, LocalResizeFilter.BILINEAR)
+    }
+
     private suspend fun generateAndStoreThumbnail(
         jobId: JobId,
         image: RawPixelImage,
         suffix: String = "src",
     ): String? = runSuspendCatching {
         if (image.width <= 0 || image.height <= 0) return@runSuspendCatching null
-        val longest = max(image.width, image.height)
-        val thumb = if (longest <= HISTORY_THUMB_MAX_SIDE) {
-            image
-        } else {
-            val factor = HISTORY_THUMB_MAX_SIDE.toDouble() / longest.toDouble()
-            val w = (image.width * factor).roundToInt().coerceAtLeast(1)
-            val h = (image.height * factor).roundToInt().coerceAtLeast(1)
-            LocalResampler.resize(image, w, h, LocalResizeFilter.BILINEAR)
-        }
+        val thumb = downscaleForThumbnail(image)
         val bytes = container.imageCodec.encode(thumb, UploadFormat.PNG, quality = 90)
         val key = "job/${jobId.value}/thumb-$suffix.bin"
         container.artifactCache.putBlob(key, bytes)
         key
     }.getOrNull()
+
+    suspend fun loadHistoryThumbnail(job: JobRecord): RawPixelImage? {
+        val thumbKey = job.thumbnailBlobKey
+        if (thumbKey != null) {
+            val cached = runSuspendCatching {
+                container.artifactCache.getBlob(thumbKey)?.let { container.imageCodec.decodeRgba(it) }
+            }.getOrNull()
+            if (cached != null) return cached
+        }
+        val fallbackBytes = runSuspendCatching {
+            container.artifactCache.getBlob(DefaultJobOrchestrator.jobOutputBlobKey(job.id))
+                ?: container.artifactCache.getBlob(job.sourceBlobKey)
+        }.getOrNull() ?: return null
+        return runSuspendCatching {
+            val decoded = container.imageCodec.decodeRgba(fallbackBytes)
+            downscaleForThumbnail(decoded)
+        }.getOrNull()
+    }
 
     private suspend fun refreshThumbnailFromOutput(jobId: JobId) {
         runSuspendCatching {

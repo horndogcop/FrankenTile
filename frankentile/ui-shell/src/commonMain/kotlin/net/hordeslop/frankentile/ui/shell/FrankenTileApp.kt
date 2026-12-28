@@ -270,9 +270,7 @@ fun FrankenTileApp(
                                     container.settingsStore.update { it.copy(showHistoryThumbnails = enabled) }
                                 }
                             },
-                            onLoadThumbnail = { blobKey ->
-                                container.artifactCache.getBlob(blobKey)?.let { container.imageCodec.decodeRgba(it) }
-                            },
+                            onLoadThumbnail = controller::loadHistoryThumbnail,
                         )
 
                         FrankenTileDestination.SETTINGS -> SettingsScreen(
