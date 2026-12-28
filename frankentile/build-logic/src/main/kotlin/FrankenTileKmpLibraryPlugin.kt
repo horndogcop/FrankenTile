@@ -46,6 +46,7 @@ class FrankenTileKmpLibraryPlugin : Plugin<Project> {
                     testTask {
                         useKarma {
                             useChromeHeadlessNoSandbox()
+                            useConfigDirectory(rootProject.file("gradle/karma.config.d"))
                         }
                     }
                 }
