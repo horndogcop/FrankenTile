@@ -246,11 +246,12 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Verify license headers, common tests, and Desktop compilation
+      - name: Verify license headers, version sync, common tests, and Desktop compilation
         working-directory: frankentile
         run: |
           gradle --configuration-cache \
             checkLicenseHeaders \
+            checkVersionSync \
             :core-model:jvmTest \
             :core-platform:jvmTest \
             :core-imaging:jvmTest \

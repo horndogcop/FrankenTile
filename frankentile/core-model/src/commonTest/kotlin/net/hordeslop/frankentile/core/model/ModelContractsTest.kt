@@ -376,4 +376,16 @@ class ModelContractsTest {
         val bottomAfterAdaptive = adaptiveAfterMenu.withNavigationLayoutMode(NavigationLayoutMode.BOTTOM_BAR)
         assertEquals(NavigationLayoutMode.BOTTOM_BAR, bottomAfterAdaptive.previousNonMenuLayoutMode)
     }
+
+    @Test
+    fun versionConstantsUseCanonicalBuildInfoWithoutStaleDrift() {
+        val version = FrankenTileBuildInfo.APP_VERSION
+        assertTrue(version.isNotBlank())
+        assertNotEquals("0.1.0", version)
+        assertEquals("FrankenTile $version", ExportMetadata.DEFAULT_SOFTWARE)
+        assertEquals(
+            "FrankenTile:$version:https://github.com/horndogcop/frankentile",
+            AppSettings.DEFAULT_CLIENT_AGENT,
+        )
+    }
 }

@@ -40,3 +40,29 @@ tasks.register("checkLicenseHeaders") {
         }
     }
 }
+
+tasks.register("checkVersionSync") {
+    group = "verification"
+    description = "Verifies iosApp/Info.plist CFBundleShortVersionString matches frankentile.versionName."
+
+    val canonicalVersion = providers.gradleProperty("frankentile.versionName")
+    val infoPlist = layout.projectDirectory.file("iosApp/Info.plist")
+    inputs.property("canonicalVersion", canonicalVersion)
+    inputs.file(infoPlist)
+
+    doLast {
+        val expected = canonicalVersion.get().trim()
+        val plistText = infoPlist.asFile.readText(Charsets.UTF_8)
+        val match = Regex(
+            """<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>""",
+        ).find(plistText)
+            ?: throw GradleException("Could not find CFBundleShortVersionString in iosApp/Info.plist")
+        val actual = match.groupValues[1].trim()
+        if (actual != expected) {
+            throw GradleException(
+                "iosApp/Info.plist CFBundleShortVersionString ('$actual') does not match " +
+                    "frankentile.versionName ('$expected') in gradle.properties.",
+            )
+        }
+    }
+}

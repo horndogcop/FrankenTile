@@ -495,7 +495,7 @@ data class ExportMetadata(
         }
 
     companion object {
-        const val DEFAULT_SOFTWARE = "FrankenTile 0.1.0"
+        const val DEFAULT_SOFTWARE = "FrankenTile ${FrankenTileBuildInfo.APP_VERSION}"
     }
 }
 
@@ -744,7 +744,7 @@ data class AppSettings(
     companion object {
         const val DEFAULT_HORDE_BASE_URL = "https://aihorde.net/api/v2"
         const val DEFAULT_MODEL_REFERENCE_URL = "https://models.aihorde.net"
-        const val DEFAULT_CLIENT_AGENT = "FrankenTile:0.1.0:https://github.com/horndogcop/frankentile"
+        const val DEFAULT_CLIENT_AGENT = "FrankenTile:${FrankenTileBuildInfo.APP_VERSION}:https://github.com/horndogcop/frankentile"
         const val ANONYMOUS_API_KEY = "0000000000"
         const val I2I_DIMENSION_MULTIPLE = 64
         const val ALCHEMIST_SERVER_TILE_SIZE = 512
