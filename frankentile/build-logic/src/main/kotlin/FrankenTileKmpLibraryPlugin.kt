@@ -42,7 +42,13 @@ class FrankenTileKmpLibraryPlugin : Plugin<Project> {
             iosSimulatorArm64()
 
             wasmJs {
-                browser()
+                browser {
+                    testTask {
+                        useKarma {
+                            useChromeHeadlessNoSandbox()
+                        }
+                    }
+                }
             }
 
             compilerOptions {
@@ -56,6 +62,9 @@ class FrankenTileKmpLibraryPlugin : Plugin<Project> {
                     version = release(compileSdkVersion) {
                         minorApiLevel = compileSdkMinorVersion
                     }
+                }
+                if (path.startsWith(":core-")) {
+                    withHostTest {}
                 }
             }
         }

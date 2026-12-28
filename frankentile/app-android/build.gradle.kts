@@ -44,4 +44,5 @@ dependencies {
     implementation(compose.foundation)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    testImplementation(libs.kotlin.test)
 }

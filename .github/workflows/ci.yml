@@ -277,9 +277,20 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Assemble Android Debug, Release (R8) and Lint
+      - name: Assemble Android Debug, Release (R8), Lint, and Unit Tests
         working-directory: frankentile
-        run: gradle --configuration-cache :app-android:assembleDebug :app-android:assembleRelease :app-android:lintDebug
+        run: |
+          gradle --configuration-cache \
+            :app-android:assembleDebug \
+            :app-android:assembleRelease \
+            :app-android:lintDebug \
+            :app-android:testDebugUnitTest \
+            :core-model:testAndroidHostTest \
+            :core-platform:testAndroidHostTest \
+            :core-imaging:testAndroidHostTest \
+            :core-horde:testAndroidHostTest \
+            :core-persistence:testAndroidHostTest \
+            :core-orchestrator:testAndroidHostTest
 
       - name: Sign and verify Android APKs (Debug & Release)
         working-directory: frankentile
@@ -379,11 +390,22 @@ jobs:
         if: steps.wasm_state.outputs.restored != 'true'
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build Wasm production distribution
+      - name: Test Wasm modules and build production distribution
         if: steps.wasm_state.outputs.restored != 'true'
         working-directory: frankentile
         run: |
-          gradle --configuration-cache :app-wasm:wasmJsBrowserDistribution
+          set -euo pipefail
+          CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome || command -v chromium-browser || command -v chromium || true)}"
+          test -n "${CHROME_BIN}" || { echo "Chrome binary not found for Wasm Karma tests."; exit 1; }
+          export CHROME_BIN
+          gradle --configuration-cache \
+            :core-model:wasmJsBrowserTest \
+            :core-platform:wasmJsBrowserTest \
+            :core-imaging:wasmJsBrowserTest \
+            :core-horde:wasmJsBrowserTest \
+            :core-persistence:wasmJsBrowserTest \
+            :core-orchestrator:wasmJsBrowserTest \
+            :app-wasm:wasmJsBrowserDistribution
           touch app-wasm/build/dist/wasmJs/productionExecutable/.nojekyll
 
       - name: Upload Wasm distribution artifact for reuse
@@ -434,6 +456,16 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Compile iOS Simulator framework (best-effort)
+      - name: Build iOS Simulator framework and verify iosApp Swift & plist
         working-directory: frankentile
-        run: gradle --configuration-cache :composeApp:compileKotlinIosSimulatorArm64
+        run: |
+          set -euo pipefail
+          gradle --configuration-cache :composeApp:linkDebugFrameworkIosSimulatorArm64
+          plutil -lint iosApp/Info.plist
+          xcrun --sdk iphonesimulator swiftc \
+            -typecheck \
+            -parse-as-library \
+            -target arm64-apple-ios16.0-simulator \
+            -F composeApp/build/bin/iosSimulatorArm64/debugFramework \
+            iosApp/FrankenTileApp.swift \
+            iosApp/ContentView.swift
