@@ -284,9 +284,9 @@ fun EditorScreen(
             onUpdateTileConfig = { nextConfig ->
                 onUpdateJobConfig(job.mode, nextConfig)
             },
-            tileSizeDraftState = tileSizeDraft,
+            tileSizeDraft = tileSizeDraft,
             onTileSizeDraftChange = { tileSizeDraft = it },
-            overlapDraftState = overlapDraft,
+            overlapDraft = overlapDraft,
             onOverlapDraftChange = { overlapDraft = it },
         )
     }

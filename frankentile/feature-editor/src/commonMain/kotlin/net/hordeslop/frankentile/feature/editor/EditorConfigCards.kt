@@ -17,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -181,11 +182,44 @@ internal fun ModeConfigCard(
             }
 
             is UpscaleModeConfig.Img2Img -> {
-                var prompt by remember(job.id, mode.prompt) { mutableStateOf(mode.prompt) }
-                var negPrompt by remember(job.id, mode.negativePrompt) { mutableStateOf(mode.negativePrompt) }
-                var sharedSeed by remember(job.id, mode.sharedSeed) { mutableStateOf(mode.sharedSeed) }
-                var stepsText by remember(job.id, mode.steps) { mutableStateOf(mode.steps.toString()) }
-                var cfgText by remember(job.id, mode.cfgScale) { mutableStateOf(formatDecimal(mode.cfgScale.toDouble(), 1)) }
+                var prompt by remember(job.id) { mutableStateOf(mode.prompt) }
+                var negPrompt by remember(job.id) { mutableStateOf(mode.negativePrompt) }
+                var sharedSeed by remember(job.id) { mutableStateOf(mode.sharedSeed) }
+                var stepsText by remember(job.id) { mutableStateOf(mode.steps.toString()) }
+                var cfgText by remember(job.id) { mutableStateOf(formatDecimal(mode.cfgScale.toDouble(), 1)) }
+
+                var promptFocused by remember(job.id) { mutableStateOf(false) }
+                var negPromptFocused by remember(job.id) { mutableStateOf(false) }
+                var sharedSeedFocused by remember(job.id) { mutableStateOf(false) }
+                var stepsFocused by remember(job.id) { mutableStateOf(false) }
+                var cfgFocused by remember(job.id) { mutableStateOf(false) }
+
+                LaunchedEffect(mode.prompt, promptFocused) {
+                    if (!promptFocused && prompt != mode.prompt) {
+                        prompt = mode.prompt
+                    }
+                }
+                LaunchedEffect(mode.negativePrompt, negPromptFocused) {
+                    if (!negPromptFocused && negPrompt != mode.negativePrompt) {
+                        negPrompt = mode.negativePrompt
+                    }
+                }
+                LaunchedEffect(mode.sharedSeed, sharedSeedFocused) {
+                    if (!sharedSeedFocused && sharedSeed.trim() != mode.sharedSeed) {
+                        sharedSeed = mode.sharedSeed
+                    }
+                }
+                LaunchedEffect(mode.steps, stepsFocused) {
+                    if (!stepsFocused && stepsText.trim().toIntOrNull() != mode.steps) {
+                        stepsText = mode.steps.toString()
+                    }
+                }
+                LaunchedEffect(mode.cfgScale, cfgFocused) {
+                    val parsedCfg = cfgText.trim().toFloatOrNull()
+                    if (!cfgFocused && (parsedCfg == null || abs(parsedCfg - mode.cfgScale) >= 1e-4f)) {
+                        cfgText = formatDecimal(mode.cfgScale.toDouble(), 1)
+                    }
+                }
 
                 val selectedModelInfo = remember(availableModels, mode.model) {
                     availableModels.firstOrNull { it.name == mode.model }
@@ -233,7 +267,10 @@ internal fun ModeConfigCard(
                         FtOutlinedButton(
                             label = "Apply Model Limits",
                             onClick = {
-                                onUpdateMode(HordeModelCompatibility.clampToModelRequirements(mode, selectedModelInfo))
+                                val clamped = HordeModelCompatibility.clampToModelRequirements(mode, selectedModelInfo)
+                                stepsText = clamped.steps.toString()
+                                cfgText = formatDecimal(clamped.cfgScale.toDouble(), 1)
+                                onUpdateMode(clamped)
                             },
                         )
                     }
@@ -248,6 +285,7 @@ internal fun ModeConfigCard(
                     },
                     placeholder = "high detail, sharp focus, faithful texture",
                     singleLine = false,
+                    modifier = Modifier.onFocusChanged { promptFocused = it.hasFocus },
                 )
                 if (prompt.isBlank()) {
                     Text(
@@ -265,6 +303,7 @@ internal fun ModeConfigCard(
                     },
                     placeholder = "blur, haze, low quality (appended after '###')",
                     singleLine = false,
+                    modifier = Modifier.onFocusChanged { negPromptFocused = it.hasFocus },
                 )
 
                 Text(
@@ -304,7 +343,9 @@ internal fun ModeConfigCard(
                         keyboardType = KeyboardType.Number,
                         isError = stepsInvalid,
                         supportingText = if (stepsInvalid) "1–150" else null,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { stepsFocused = it.hasFocus },
                     )
                     FtLabeledField(
                         label = "CFG Scale",
@@ -319,7 +360,9 @@ internal fun ModeConfigCard(
                         keyboardType = KeyboardType.Decimal,
                         isError = cfgInvalid,
                         supportingText = if (cfgInvalid) "1.0–30.0" else null,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .onFocusChanged { cfgFocused = it.hasFocus },
                     )
                 }
 
@@ -459,6 +502,7 @@ internal fun ModeConfigCard(
                             onUpdateMode(mode.copy(sharedSeed = it.trim()))
                         },
                         keyboardType = KeyboardType.Number,
+                        modifier = Modifier.onFocusChanged { sharedSeedFocused = it.hasFocus },
                     )
                 }
 
@@ -493,10 +537,10 @@ internal fun ModeConfigCard(
 internal fun TilingConfigCard(
     job: JobRecord,
     onUpdateTileConfig: (TileConfig) -> Unit,
-    tileSizeDraftState: String? = null,
-    onTileSizeDraftChange: ((String) -> Unit)? = null,
-    overlapDraftState: String? = null,
-    onOverlapDraftChange: ((String) -> Unit)? = null,
+    tileSizeDraft: String,
+    onTileSizeDraftChange: (String) -> Unit,
+    overlapDraft: String,
+    onOverlapDraftChange: (String) -> Unit,
 ) {
     val cfg = job.plan.config
     val sampleTile = job.plan.tiles.firstOrNull()
@@ -512,17 +556,6 @@ internal fun TilingConfigCard(
             subtitle = "${job.plan.cols} × ${job.plan.rows} = ${job.plan.totalTiles} tile(s)$actualTileLabel · overlap ${cfg.overlap} px",
         )
 
-        var localTileSizeDraft by remember(job.id) { mutableStateOf(cfg.tileSize.toString()) }
-        val tileSizeDraft = tileSizeDraftState ?: localTileSizeDraft
-        val setTileSizeDraft: (String) -> Unit = { next ->
-            localTileSizeDraft = next
-            onTileSizeDraftChange?.invoke(next)
-        }
-        LaunchedEffect(cfg.tileSize) {
-            if (tileSizeDraft.trim().toIntOrNull() != cfg.tileSize && tileSizeDraftState == null) {
-                setTileSizeDraft(cfg.tileSize.toString())
-            }
-        }
         val tileSliderMin = 256.coerceAtMost(maxPlannableTileSize(job.mode))
         val tileSliderMax = maxPlannableTileSize(job.mode).coerceAtLeast(tileSliderMin)
         val tilePresets = remember(tileSliderMax) {
@@ -530,17 +563,6 @@ internal fun TilingConfigCard(
         }
         val tileSizeFeedback = validateTileSizeInput(tileSizeDraft, job.mode)
 
-        var localOverlapDraft by remember(job.id) { mutableStateOf(cfg.overlap.toString()) }
-        val overlapDraft = overlapDraftState ?: localOverlapDraft
-        val setOverlapDraft: (String) -> Unit = { next ->
-            localOverlapDraft = next
-            onOverlapDraftChange?.invoke(next)
-        }
-        LaunchedEffect(cfg.overlap) {
-            if (overlapDraft.trim().toIntOrNull() != cfg.overlap && overlapDraftState == null) {
-                setOverlapDraft(cfg.overlap.toString())
-            }
-        }
         val overlapSliderMax = min(256, (cfg.tileSize / 2) - 1).coerceAtLeast(0)
         val overlapPresets = remember(cfg.tileSize) {
             listOf(0, 32, 64, 96, 128, 256).filter { it < cfg.tileSize / 2 }
@@ -549,7 +571,7 @@ internal fun TilingConfigCard(
 
         val applyTileSize = { size: Int ->
             val safeOverlap = min(cfg.overlap, (size / 2) - 1).coerceAtLeast(0)
-            setOverlapDraft(safeOverlap.toString())
+            onOverlapDraftChange(safeOverlap.toString())
             onUpdateTileConfig(cfg.copy(tileSize = size, overlap = safeOverlap, featherWidthPx = safeOverlap))
         }
 
@@ -557,7 +579,7 @@ internal fun TilingConfigCard(
             label = "Max Tile Size (px)",
             valueText = tileSizeDraft,
             onValueTextChange = { raw ->
-                setTileSizeDraft(raw)
+                onTileSizeDraftChange(raw)
                 val check = validateTileSizeInput(raw, job.mode)
                 val parsedTileSize = check.parsedValue
                 if (check.isApplicable && parsedTileSize != null) {
@@ -568,7 +590,7 @@ internal fun TilingConfigCard(
             sliderRange = tileSliderMin.toFloat()..tileSliderMax.toFloat(),
             onSliderValueChange = { raw ->
                 val snapped = (((raw / 64f).roundToInt()) * 64).coerceIn(tileSliderMin, tileSliderMax)
-                setTileSizeDraft(snapped.toString())
+                onTileSizeDraftChange(snapped.toString())
                 applyTileSize(snapped)
             },
             feedbackSeverity = tileSizeFeedback.severity,
@@ -576,7 +598,7 @@ internal fun TilingConfigCard(
             quickPresets = tilePresets,
             selectedPreset = cfg.tileSize,
             onSelectPreset = { size ->
-                setTileSizeDraft(size.toString())
+                onTileSizeDraftChange(size.toString())
                 applyTileSize(size)
             },
         )
@@ -585,7 +607,7 @@ internal fun TilingConfigCard(
             label = "Overlap (px)",
             valueText = overlapDraft,
             onValueTextChange = { raw ->
-                setOverlapDraft(raw)
+                onOverlapDraftChange(raw)
                 val check = validateOverlapInput(raw, cfg.tileSize)
                 val parsedOverlap = check.parsedValue
                 if (check.isApplicable && parsedOverlap != null) {
@@ -601,7 +623,7 @@ internal fun TilingConfigCard(
             sliderRange = 0f..overlapSliderMax.toFloat(),
             onSliderValueChange = { raw ->
                 val snapped = (((raw / 16f).roundToInt()) * 16).coerceIn(0, overlapSliderMax)
-                setOverlapDraft(snapped.toString())
+                onOverlapDraftChange(snapped.toString())
                 onUpdateTileConfig(cfg.copy(overlap = snapped, featherWidthPx = snapped))
             },
             feedbackSeverity = overlapFeedback.severity,
@@ -609,7 +631,7 @@ internal fun TilingConfigCard(
             quickPresets = overlapPresets,
             selectedPreset = cfg.overlap,
             onSelectPreset = { overlap ->
-                setOverlapDraft(overlap.toString())
+                onOverlapDraftChange(overlap.toString())
                 onUpdateTileConfig(cfg.copy(overlap = overlap, featherWidthPx = overlap))
             },
         )
