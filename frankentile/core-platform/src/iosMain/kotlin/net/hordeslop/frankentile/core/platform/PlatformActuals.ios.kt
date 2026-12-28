@@ -48,6 +48,7 @@ import platform.Foundation.NSFileSize
 import platform.Foundation.NSNumber
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
+import platform.Foundation.NSThread
 import platform.Foundation.NSURL
 import platform.Foundation.NSUTF8StringEncoding
 import platform.Foundation.NSUserDomainMask
@@ -87,8 +88,14 @@ import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.UIImagePNGRepresentation
 import platform.UIKit.UIPasteboard
+import platform.UIKit.UISceneActivationStateForegroundActive
+import platform.UIKit.UISceneActivationStateForegroundInactive
 import platform.UIKit.UIViewController
+import platform.UIKit.UIWindow
+import platform.UIKit.UIWindowScene
 import platform.UIKit.popoverPresentationController
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 import platform.posix.memcpy
 
 private fun iosAppSubdir(relative: String): String {
@@ -359,8 +366,20 @@ private class IosFileBridge : FileBridge {
         return NSURL.fileURLWithPath(path)
     }
 
+    private fun activeIosKeyWindow(): UIWindow? {
+        val scenes = UIApplication.sharedApplication.connectedScenes
+            .mapNotNull { it as? UIWindowScene }
+        val activeScene = scenes.firstOrNull { it.activationState == UISceneActivationStateForegroundActive }
+            ?: scenes.firstOrNull { it.activationState == UISceneActivationStateForegroundInactive }
+            ?: scenes.firstOrNull()
+        val sceneWindows = activeScene?.windows?.mapNotNull { it as? UIWindow }.orEmpty()
+        return sceneWindows.firstOrNull { it.keyWindow }
+            ?: sceneWindows.firstOrNull { !it.hidden }
+            ?: sceneWindows.firstOrNull()
+    }
+
     private fun topIosViewController(): UIViewController? {
-        var controller = UIApplication.sharedApplication.keyWindow?.rootViewController
+        var controller = activeIosKeyWindow()?.rootViewController
         while (controller?.presentedViewController != null) {
             controller = controller.presentedViewController
         }
@@ -504,8 +523,11 @@ private class IosBlobStorage : BlobStorage {
     private val keyIndex = BoundedBlobKeyIndex(
         readRaw = { NSString.stringWithContentsOfFile(indexPath, encoding = NSUTF8StringEncoding, error = null) },
         writeRaw = { content ->
-            val data = (content as NSString).dataUsingEncoding(NSUTF8StringEncoding) ?: return@BoundedBlobKeyIndex
-            data.writeToFile(indexPath, atomically = true)
+            val data = (content as NSString).dataUsingEncoding(NSUTF8StringEncoding)
+                ?: error("Failed to encode blob key index as UTF-8.")
+            check(data.writeToFile(indexPath, atomically = true)) {
+                "Failed to write blob key index to $indexPath"
+            }
         },
     )
 
@@ -515,49 +537,52 @@ private class IosBlobStorage : BlobStorage {
         return if (legacy.length <= BlobKeyIndexCodec.MAX_LEGACY_HEX_CHARS) "$dir/$legacy" else null
     }
 
-    override suspend fun put(key: String, bytes: ByteArray) {
+    override suspend fun put(key: String, bytes: ByteArray) = withContext(Dispatchers.Default) {
         val encoded = PlatformCodecHelpers.encodeStorageKey(key)
         val path = "$dir/$encoded"
-        bytes.toNSData().writeToFile(path, atomically = true)
+        check(bytes.toNSData().writeToFile(path, atomically = true)) {
+            "Failed to write blob to $path"
+        }
         keyIndex.recordIfHashed(key, encoded)
         legacyPathIfSafe(key, encoded)?.let { NSFileManager.defaultManager.removeItemAtPath(it, error = null) }
+        Unit
     }
 
-    override suspend fun get(key: String): ByteArray? {
+    override suspend fun get(key: String): ByteArray? = withContext(Dispatchers.Default) {
         val encoded = PlatformCodecHelpers.encodeStorageKey(key)
         val primary = NSData.dataWithContentsOfFile("$dir/$encoded")?.toByteArray()
-        if (primary != null) return primary
-        val legacy = legacyPathIfSafe(key, encoded) ?: return null
-        return NSData.dataWithContentsOfFile(legacy)?.toByteArray()
+        if (primary != null) return@withContext primary
+        val legacy = legacyPathIfSafe(key, encoded) ?: return@withContext null
+        NSData.dataWithContentsOfFile(legacy)?.toByteArray()
     }
 
-    override suspend fun sizeOf(key: String): Long? {
+    override suspend fun sizeOf(key: String): Long? = withContext(Dispatchers.Default) {
         val encoded = PlatformCodecHelpers.encodeStorageKey(key)
         val primary = fileSizeAtPath("$dir/$encoded")
-        if (primary != null) return primary
-        val legacy = legacyPathIfSafe(key, encoded) ?: return null
-        return fileSizeAtPath(legacy)
+        if (primary != null) return@withContext primary
+        val legacy = legacyPathIfSafe(key, encoded) ?: return@withContext null
+        fileSizeAtPath(legacy)
     }
 
-    override suspend fun delete(key: String) {
+    override suspend fun delete(key: String) = withContext(Dispatchers.Default) {
         val encoded = PlatformCodecHelpers.encodeStorageKey(key)
         NSFileManager.defaultManager.removeItemAtPath("$dir/$encoded", error = null)
         legacyPathIfSafe(key, encoded)?.let { NSFileManager.defaultManager.removeItemAtPath(it, error = null) }
         keyIndex.removeIfHashed(encoded)
     }
 
-    override suspend fun keys(prefix: String): List<String> {
+    override suspend fun keys(prefix: String): List<String> = withContext(Dispatchers.Default) {
         val entries = NSFileManager.defaultManager.contentsOfDirectoryAtPath(dir, error = null)
             ?.mapNotNull { it as? String }
             .orEmpty()
-        return BlobKeyIndexCodec.resolveKeys(entries, keyIndex.snapshot(), prefix)
+        BlobKeyIndexCodec.resolveKeys(entries, keyIndex.snapshot(), prefix)
     }
 
-    override suspend fun totalBytes(): Long {
+    override suspend fun totalBytes(): Long = withContext(Dispatchers.Default) {
         val entries = NSFileManager.defaultManager.contentsOfDirectoryAtPath(dir, error = null)
             ?.mapNotNull { it as? String }
             .orEmpty()
-        return entries
+        entries
             .filterNot { BlobKeyIndexCodec.isReservedIndexFile(it) }
             .sumOf { name -> fileSizeAtPath("$dir/$name") ?: 0L }
     }
@@ -572,22 +597,34 @@ private class IosAtomicTextStore : AtomicTextStore {
     private fun pathFor(name: String): String =
         "${iosAppSubdir("state")}/${PlatformCodecHelpers.sanitizeFileName(name, fallback = "state.json")}"
 
-    override suspend fun read(name: String): String? =
+    override suspend fun read(name: String): String? = withContext(Dispatchers.Default) {
         NSString.stringWithContentsOfFile(pathFor(name), encoding = NSUTF8StringEncoding, error = null)
-
-    override suspend fun write(name: String, content: String) {
-        val data = (content as NSString).dataUsingEncoding(NSUTF8StringEncoding) ?: return
-        data.writeToFile(pathFor(name), atomically = true)
     }
 
-    override suspend fun delete(name: String) {
+    override suspend fun write(name: String, content: String) = withContext(Dispatchers.Default) {
+        val path = pathFor(name)
+        val data = (content as NSString).dataUsingEncoding(NSUTF8StringEncoding)
+            ?: error("Failed to encode state file $path as UTF-8.")
+        check(data.writeToFile(path, atomically = true)) {
+            "Failed to write state file to $path"
+        }
+    }
+
+    override suspend fun delete(name: String) = withContext(Dispatchers.Default) {
         NSFileManager.defaultManager.removeItemAtPath(pathFor(name), error = null)
+        Unit
     }
 }
 
 private object IosKeepAwake : KeepAwake {
     override fun setEnabled(enabled: Boolean) {
-        UIApplication.sharedApplication.idleTimerDisabled = enabled
+        if (NSThread.isMainThread) {
+            UIApplication.sharedApplication.idleTimerDisabled = enabled
+        } else {
+            dispatch_async(dispatch_get_main_queue()) {
+                UIApplication.sharedApplication.idleTimerDisabled = enabled
+            }
+        }
     }
 }
 
