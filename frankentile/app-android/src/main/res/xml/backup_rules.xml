@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 OR Unlicense -->
+<full-backup-content>
+    <!-- Device-bound Android Keystore keys cannot be restored across devices. -->
+    <exclude domain="sharedpref" path="frankentile_secure_prefs.xml" />
+    <!-- Large cached tile/source/output blobs can exhaust Auto Backup quotas. -->
+    <exclude domain="file" path="frankentile/blobs/" />
+</full-backup-content>
