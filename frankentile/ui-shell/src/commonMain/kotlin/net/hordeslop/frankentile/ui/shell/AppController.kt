@@ -310,7 +310,7 @@ internal class AppController(
             val effectiveSettings = runSuspendCatching { container.settingsStore.get() }.getOrDefault(settings)
             val initialMode = effectiveSettings.resolveInitialMode()
             val initialTileConfig = effectiveSettings.resolveInitialTileConfig(initialMode)
-            val (mode, plan) = runCatching {
+            val (mode, plan) = runSuspendCatching {
                 initialMode to container.tilePlanner.plan(
                     sourceWidth = decoded.width,
                     sourceHeight = decoded.height,

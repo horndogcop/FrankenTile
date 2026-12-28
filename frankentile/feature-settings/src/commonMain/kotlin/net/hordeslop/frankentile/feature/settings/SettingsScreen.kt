@@ -419,14 +419,22 @@ fun SettingsScreen(
             FtKeyValueRow("License", "Apache-2.0 OR Unlicense")
             FtKeyValueRow("Client-Agent", AppSettings.DEFAULT_CLIENT_AGENT)
             val uriHandler = LocalUriHandler.current
+            var linkError by remember { mutableStateOf<String?>(null) }
             FtLinkRow(
                 label = "Source",
                 value = "github.com/horndogcop/frankentile",
                 contentDescription = "Open FrankenTile GitHub repository",
                 onClick = {
                     runCatching { uriHandler.openUri("https://github.com/horndogcop/frankentile") }
+                        .onSuccess { linkError = null }
+                        .onFailure {
+                            linkError = "Could not open browser link; visit https://github.com/horndogcop/frankentile manually."
+                        }
                 },
             )
+            linkError?.let { msg ->
+                FtBanner(message = msg, isError = true)
+            }
             Text(
                 text = "No telemetry, no analytics, no accounts, and no backend proxy servers.",
                 style = MaterialTheme.typography.bodySmall,
