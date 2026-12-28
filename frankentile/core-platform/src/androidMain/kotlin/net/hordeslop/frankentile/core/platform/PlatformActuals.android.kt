@@ -23,6 +23,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import android.view.WindowManager
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -307,12 +308,10 @@ private class AndroidFileBridge : FileBridge {
             when (saveLocation) {
                 SaveLocationMode.PRIVATE_APP_DATA -> {
                     val dir = File(context.filesDir, "exports").apply { mkdirs() }
-                    if (createNoMedia) {
-                        ensureLocalNoMedia(dir)
-                    }
+                    val noMediaWarning = if (createNoMedia) ensureLocalNoMedia(dir) else null
                     val target = File(dir, safeName)
                     writeFileAtomically(target, bytes)
-                    target.absolutePath
+                    appendNoMediaWarning(target.absolutePath, noMediaWarning)
                 }
                 SaveLocationMode.SAF_CUSTOM -> {
                     val rawUri = customDirectoryUri?.trim()?.takeIf { it.isNotEmpty() }
@@ -327,8 +326,10 @@ private class AndroidFileBridge : FileBridge {
                     }
                     val treeDocId = DocumentsContract.getTreeDocumentId(treeUri)
                     val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, treeDocId)
-                    if (createNoMedia) {
-                        runCatching { ensureSafNoMedia(resolver, treeUri, treeDocId, parentDocUri) }
+                    val noMediaWarning = if (createNoMedia) {
+                        ensureSafNoMedia(resolver, treeUri, treeDocId, parentDocUri)
+                    } else {
+                        null
                     }
                     val docUri = DocumentsContract.createDocument(resolver, parentDocUri, mimeType, safeName)
                         ?: error("Could not create file in the selected folder. Please pick another folder in Settings.")
@@ -339,7 +340,7 @@ private class AndroidFileBridge : FileBridge {
                         runCatching { DocumentsContract.deleteDocument(resolver, docUri) }
                         throw t
                     }
-                    docUri.toString()
+                    appendNoMediaWarning(docUri.toString(), noMediaWarning)
                 }
                 SaveLocationMode.DOWNLOADS_SUBDIR -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -367,24 +368,34 @@ private class AndroidFileBridge : FileBridge {
                     } else {
                         val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "FrankenTile")
                         dir.mkdirs()
-                        if (createNoMedia) {
-                            ensureLocalNoMedia(dir)
-                        }
+                        val noMediaWarning = if (createNoMedia) ensureLocalNoMedia(dir) else null
                         val target = File(dir, safeName)
                         writeFileAtomically(target, bytes)
-                        target.absolutePath
+                        appendNoMediaWarning(target.absolutePath, noMediaWarning)
                     }
                 }
             }
         }
     }
 
-    private fun ensureLocalNoMedia(dir: File) {
-        runCatching {
-            val noMedia = File(dir, ".nomedia")
-            if (!noMedia.exists()) {
-                noMedia.createNewFile()
-            }
+    private fun appendNoMediaWarning(savedAt: String, warning: String?): String =
+        if (warning == null) savedAt else "$savedAt (Warning: $warning)"
+
+    private fun ensureLocalNoMedia(dir: File): String? = try {
+        val noMedia = File(dir, ".nomedia")
+        if (noMedia.exists() || noMedia.createNewFile()) {
+            null
+        } else {
+            "could not create .nomedia in this folder."
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val detail = e.message?.takeIf { it.isNotBlank() }
+        if (detail != null) {
+            "could not create .nomedia ($detail)."
+        } else {
+            "could not create .nomedia in this folder."
         }
     }
 
@@ -393,7 +404,7 @@ private class AndroidFileBridge : FileBridge {
         treeUri: Uri,
         treeDocId: String,
         parentDocUri: Uri,
-    ) {
+    ): String? = try {
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, treeDocId)
         val exists = resolver.query(
             childrenUri,
@@ -413,16 +424,30 @@ private class AndroidFileBridge : FileBridge {
             }
             found
         } ?: false
-        if (!exists) {
+        if (exists) {
+            null
+        } else {
             val created = DocumentsContract.createDocument(
                 resolver,
                 parentDocUri,
                 "application/octet-stream",
                 ".nomedia",
             )
-            if (created != null) {
-                runCatching { resolver.openOutputStream(created)?.use { } }
+            if (created == null) {
+                "this folder provider did not allow creating .nomedia."
+            } else {
+                resolver.openOutputStream(created)?.use { }
+                null
             }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        val detail = e.message?.takeIf { it.isNotBlank() }
+        if (detail != null) {
+            "this folder provider did not allow creating .nomedia ($detail)."
+        } else {
+            "this folder provider did not allow creating .nomedia."
         }
     }
 
