@@ -78,12 +78,15 @@ import platform.Security.kSecMatchLimit
 import platform.Security.kSecMatchLimitOne
 import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
+import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDocumentInteractionController
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.UIImagePNGRepresentation
 import platform.UIKit.UIPasteboard
+import platform.UIKit.UIViewController
+import platform.UIKit.popoverPresentationController
 import platform.posix.memcpy
 
 private fun iosAppSubdir(relative: String): String {
@@ -303,22 +306,33 @@ private class IosFileBridge : FileBridge {
         bytes: ByteArray,
         suggestedName: String,
         mimeType: String,
-    ): Result<Unit> = saveImage(bytes, suggestedName, mimeType).map { }
+    ): Result<Unit> = runSuspendCatching {
+        val url = writeIosViewerTempUrl(bytes, suggestedName)
+        val presented = withContext(Dispatchers.Main) {
+            val presenter = topIosViewController() ?: return@withContext false
+            val activity = UIActivityViewController(
+                activityItems = listOf(url),
+                applicationActivities = null,
+            )
+            activity.popoverPresentationController?.apply {
+                sourceView = presenter.view
+                sourceRect = presenter.view.bounds
+            }
+            presenter.presentViewController(activity, animated = true, completion = null)
+            true
+        }
+        check(presented) { "No active view controller available to share image." }
+    }
 
     override suspend fun openImage(
         bytes: ByteArray,
         suggestedName: String,
         mimeType: String,
     ): Result<Unit> = runSuspendCatching {
-        val dir = iosAppSubdir("viewer")
-        pruneIosViewerFiles(dir, maxFiles = 6)
-        val path = "$dir/${PlatformCodecHelpers.sanitizeFileName(suggestedName)}"
-        check(bytes.toNSData().writeToFile(path, atomically = true)) {
-            "Failed to write preview image to $path"
-        }
-        val controller = UIDocumentInteractionController.interactionControllerWithURL(NSURL.fileURLWithPath(path))
+        val url = writeIosViewerTempUrl(bytes, suggestedName)
+        val controller = UIDocumentInteractionController.interactionControllerWithURL(url)
         val opened = withContext(Dispatchers.Main) {
-            val rootView = UIApplication.sharedApplication.keyWindow?.rootViewController?.view
+            val rootView = topIosViewController()?.view
             if (rootView != null) {
                 activeIosDocController = controller
                 controller.presentOptionsMenuFromRect(
@@ -331,6 +345,24 @@ private class IosFileBridge : FileBridge {
             }
         }
         check(opened) { "No active view controller available to open image." }
+    }
+
+    private fun writeIosViewerTempUrl(bytes: ByteArray, suggestedName: String): NSURL {
+        val dir = iosAppSubdir("viewer")
+        pruneIosViewerFiles(dir, maxFiles = 6)
+        val path = "$dir/${PlatformCodecHelpers.sanitizeFileName(suggestedName)}"
+        check(bytes.toNSData().writeToFile(path, atomically = true)) {
+            "Failed to write preview image to $path"
+        }
+        return NSURL.fileURLWithPath(path)
+    }
+
+    private fun topIosViewController(): UIViewController? {
+        var controller = UIApplication.sharedApplication.keyWindow?.rootViewController
+        while (controller?.presentedViewController != null) {
+            controller = controller.presentedViewController
+        }
+        return controller
     }
 
     private fun pruneIosViewerFiles(dir: String, maxFiles: Int) {
