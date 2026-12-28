@@ -205,12 +205,12 @@ internal class JvmImageCodec : ImageCodec {
 }
 
 internal class JvmFileBridge(
+    private val privateDirProvider: () -> Path = {
+        resolveJvmAppDir().resolve("exports")
+    },
     private val exportDirProvider: () -> Path = {
         val home = System.getProperty("user.home", ".")
         Paths.get(home, "Downloads", "FrankenTile")
-    },
-    private val privateDirProvider: () -> Path = {
-        resolveJvmAppDir().resolve("exports")
     },
 ) : FileBridge {
     override suspend fun saveImage(

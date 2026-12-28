@@ -5,6 +5,7 @@ package net.hordeslop.frankentile.core.platform
 import kotlinx.coroutines.test.runTest
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ExportFormat
+import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import java.nio.file.Files
 import kotlin.test.Test
@@ -91,11 +92,31 @@ class JvmPlatformBridgesFunctionalTest {
             keys.clearApiKey()
             assertNull(keys.readApiKey())
 
-            val exporter = JvmFileBridge { tempDir.resolve("exports") }
+            val downloadsDir = tempDir.resolve("exports")
+            val privateDir = tempDir.resolve("private-exports")
+            val exporter = JvmFileBridge(
+                privateDirProvider = { privateDir },
+                exportDirProvider = { downloadsDir },
+            )
             val p1 = exporter.saveImage(byteArrayOf(9, 8), "../../out.png", "image/png").getOrThrow()
             val p2 = exporter.saveImage(byteArrayOf(7, 6), "../../out.png", "image/png").getOrThrow()
             assertTrue(p1 != p2, "Duplicate save names must not overwrite existing files")
-            assertTrue(p1.startsWith(tempDir.resolve("exports").toAbsolutePath().toString()))
+            assertTrue(p1.startsWith(downloadsDir.toAbsolutePath().toString()))
+            val pPrivate = exporter.saveImage(
+                byteArrayOf(5, 4),
+                "priv.png",
+                "image/png",
+                SaveLocationMode.PRIVATE_APP_DATA,
+            ).getOrThrow()
+            assertTrue(pPrivate.startsWith(privateDir.toAbsolutePath().toString()))
+            assertTrue(
+                exporter.saveImage(
+                    byteArrayOf(1),
+                    "saf.png",
+                    "image/png",
+                    SaveLocationMode.SAF_CUSTOM,
+                ).isFailure,
+            )
         } finally {
             tempDir.toFile().deleteRecursively()
         }
