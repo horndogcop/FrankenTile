@@ -3,37 +3,20 @@
 package net.hordeslop.frankentile.core.horde
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
-import io.ktor.client.request.setBody
-import io.ktor.client.statement.HttpResponse
-import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
-import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import net.hordeslop.frankentile.core.model.ActiveGenerations
+import net.hordeslop.frankentile.core.horde.HordeRequestBuilders.applyHordeHeaders
+import net.hordeslop.frankentile.core.horde.HordeRequestBuilders.setJsonBody
 import net.hordeslop.frankentile.core.model.AlchemistExtraForm
 import net.hordeslop.frankentile.core.model.AlchemistUpscaler
 import net.hordeslop.frankentile.core.model.AppSettings
@@ -69,22 +52,28 @@ class KtorHordeClient(
     private val log: (String) -> Unit = {},
 ) : HordeClient {
 
-    private data class ModelReferenceSnapshot(
-        val records: Map<String, ModelReferenceRecordDto> = emptyMap(),
-        val baselineNativeResolutions: Map<String, Int> = emptyMap(),
-    )
-
     private val noRedirectClient: HttpClient = httpClient.config {
         followRedirects = false
     }
 
-    override val rateLimitState: StateFlow<RateLimitState> = pacer.state
+    private val responseMapper = HordeResponseMapper(
+        pacer = pacer,
+        nowEpochMillis = nowEpochMillis,
+        json = json,
+        log = log,
+    )
 
-    private val modelCacheMutex = Mutex()
-    private var cachedModels: List<HordeModelInfo>? = null
-    private var cachedModelsAtMs: Long = Long.MIN_VALUE
-    private var cachedReference: ModelReferenceSnapshot? = null
-    private var cachedReferenceAtMs: Long = Long.MIN_VALUE
+    private val modelCache = HordeModelReferenceCache(
+        httpClient = httpClient,
+        modelReferenceBaseUrlProvider = modelReferenceBaseUrlProvider,
+        endpointValidator = endpointValidator,
+        nowEpochMillis = nowEpochMillis,
+        modelCacheTtlMs = modelCacheTtlMs,
+        modelReferenceCacheTtlMs = modelReferenceCacheTtlMs,
+        json = json,
+    )
+
+    override val rateLimitState: StateFlow<RateLimitState> = pacer.state
 
     override suspend fun findUser(
         apiKey: String,
@@ -95,193 +84,24 @@ class KtorHordeClient(
             throw HordeCallException(FrankenTileError.InvalidApiKey)
         }
         val response = httpClient.get("$baseUrl/find_user") {
-            applyHordeHeaders(apiKey = cleanKey)
+            applyHordeHeaders(clientAgent, apiKey = cleanKey)
             if (!fieldsOnly.isNullOrBlank()) {
                 header("X-Fields", fieldsOnly.trim())
             }
         }
-        val dto: FindUserDto = decodeSuccessOrThrow(response, contextModel = null)
-        UserQuota(
-            username = dto.username,
-            kudos = dto.kudos,
-            evaluatingKudos = dto.evaluatingKudos,
-            concurrency = dto.concurrency,
-            sharedKeyIds = dto.sharedKeyIds,
-            activeGenerations = ActiveGenerations(
-                text = dto.activeGenerations.text,
-                image = dto.activeGenerations.image,
-                alchemy = dto.activeGenerations.alchemy,
-            ),
-        )
+        responseMapper.decodeSuccessOrThrow<FindUserDto>(response, contextModel = null).toDomain()
     }
 
     override suspend fun fetchImageModels(forceRefresh: Boolean): Result<List<HordeModelInfo>> =
-        modelCacheMutex.withLock {
-            val now = nowEpochMillis()
-            val cached = cachedModels
-            if (!forceRefresh && cached != null && (now - cachedModelsAtMs) < modelCacheTtlMs) {
-                return@withLock Result.success(cached)
-            }
-            val referenceSnapshot = fetchModelReferenceSnapshot(forceRefresh = forceRefresh)
+        modelCache.getOrFetch(forceRefresh = forceRefresh) {
             runApiCall(pace = true) { baseUrl ->
                 val response = httpClient.get("$baseUrl/status/models") {
-                    applyHordeHeaders(apiKey = null)
+                    applyHordeHeaders(clientAgent, apiKey = null)
                     parameter("type", "image")
                 }
-                val dtos: List<ModelStatusDto> = decodeSuccessOrThrow(response, contextModel = null)
-                val knownNames = HashSet<String>(dtos.size + referenceSnapshot.records.size)
-                val merged = buildList(dtos.size + referenceSnapshot.records.size) {
-                    dtos.forEach { status ->
-                        knownNames += status.name
-                        add(
-                            toHordeModelInfo(
-                                name = status.name,
-                                workerCount = status.count,
-                                queued = status.queued,
-                                etaSeconds = status.eta,
-                                ref = referenceSnapshot.records[status.name],
-                                referenceSnapshot = referenceSnapshot,
-                            ),
-                        )
-                    }
-                    referenceSnapshot.records.forEach { (keyName, ref) ->
-                        val modelName = ref.name.takeIf { it.isNotBlank() } ?: keyName
-                        if (knownNames.add(modelName)) {
-                            add(
-                                toHordeModelInfo(
-                                    name = modelName,
-                                    workerCount = 0,
-                                    queued = 0f,
-                                    etaSeconds = 0,
-                                    ref = ref,
-                                    referenceSnapshot = referenceSnapshot,
-                                ),
-                            )
-                        }
-                    }
-                }
-                val sorted = merged.sortedWith(
-                    compareByDescending<HordeModelInfo> { it.workerCount }.thenBy { it.name },
-                )
-                cachedModels = sorted
-                cachedModelsAtMs = nowEpochMillis()
-                sorted
+                responseMapper.decodeSuccessOrThrow(response, contextModel = null)
             }
         }
-
-    private fun toHordeModelInfo(
-        name: String,
-        workerCount: Int,
-        queued: Float,
-        etaSeconds: Int,
-        ref: ModelReferenceRecordDto?,
-        referenceSnapshot: ModelReferenceSnapshot,
-    ): HordeModelInfo {
-        val baseline = ref?.baseline
-        val inpaintingOnly = HordeModelCompatibility.isInpaintingOnly(
-            modelName = name,
-            inpaintingFlag = ref?.inpainting,
-        )
-        val supportsImg2Img = HordeModelCompatibility.isImg2ImgSupported(
-            modelName = name,
-            baseline = baseline,
-            inpaintingFlag = ref?.inpainting,
-        )
-        val nativeRes = baseline?.let { referenceSnapshot.baselineNativeResolutions[it] }
-        return HordeModelInfo(
-            name = name,
-            workerCount = workerCount,
-            queued = queued,
-            etaSeconds = etaSeconds,
-            baseline = baseline,
-            style = ref?.style,
-            nsfw = ref?.nsfw == true,
-            inpaintingOnly = inpaintingOnly,
-            supportsImg2Img = supportsImg2Img,
-            nativeResolution = nativeRes,
-            requirements = HordeModelCompatibility.parseRequirements(ref?.requirements),
-        )
-    }
-
-    private suspend fun fetchModelReferenceSnapshot(forceRefresh: Boolean): ModelReferenceSnapshot {
-        val now = nowEpochMillis()
-        val cached = cachedReference
-        if (!forceRefresh && cached != null && (now - cachedReferenceAtMs) < modelReferenceCacheTtlMs) {
-            return cached
-        }
-        val validatedRefBase = endpointValidator.validate(modelReferenceBaseUrlProvider()).getOrNull()
-            ?: return cached ?: ModelReferenceSnapshot()
-
-        val fetched = coroutineScope {
-            val canonicalDeferred = async {
-                fetchOptionalJson<Map<String, ModelReferenceRecordDto>>(
-                    url = "$validatedRefBase/model_references/v2/image_generation",
-                    apiKeyHeader = null,
-                )
-            }
-            val pendingDeferred = async {
-                fetchOptionalJson<Map<String, ModelReferenceRecordDto>>(
-                    url = "$validatedRefBase/model_references/v2/image_generation/pending",
-                    apiKeyHeader = AppSettings.ANONYMOUS_API_KEY,
-                )
-            }
-            val baselinesDeferred = async {
-                fetchOptionalJson<ImageBaselinesResponseDto>(
-                    url = "$validatedRefBase/model_references/v2/image_generation/baselines/",
-                    apiKeyHeader = null,
-                )
-            }
-
-            val canonical = canonicalDeferred.await().orEmpty()
-            val pending = pendingDeferred.await().orEmpty()
-            val baselines = baselinesDeferred.await()?.items.orEmpty()
-
-            if (canonical.isEmpty() && pending.isEmpty() && baselines.isEmpty()) {
-                return@coroutineScope null
-            }
-            val mergedRecords = LinkedHashMap<String, ModelReferenceRecordDto>(canonical.size + pending.size).apply {
-                putAll(canonical)
-                // Pending (beta) models override/supplement canonical records cleanly, matching AI Horde server semantics.
-                putAll(pending)
-            }
-            val nativeResMap = baselines.mapNotNull { rec ->
-                rec.nativeResolution?.let { rec.name to it }
-            }.toMap()
-            ModelReferenceSnapshot(
-                records = mergedRecords,
-                baselineNativeResolutions = nativeResMap,
-            )
-        }
-
-        return if (fetched != null) {
-            cachedReference = fetched
-            cachedReferenceAtMs = nowEpochMillis()
-            fetched
-        } else {
-            cached ?: ModelReferenceSnapshot()
-        }
-    }
-
-    private suspend inline fun <reified T> fetchOptionalJson(
-        url: String,
-        apiKeyHeader: String?,
-    ): T? = try {
-        val response = httpClient.get(url) {
-            header(HttpHeaders.Accept, ContentType.Application.Json.toString())
-            if (!apiKeyHeader.isNullOrBlank()) {
-                header("apikey", apiKeyHeader)
-            }
-        }
-        if (!response.status.isSuccess()) {
-            null
-        } else {
-            json.decodeFromString<T>(response.bodyAsText())
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Throwable) {
-        null
-    }
 
     override suspend fun estimateI2iCost(
         apiKey: String,
@@ -289,8 +109,8 @@ class KtorHordeClient(
         height: Int,
         mode: UpscaleModeConfig.Img2Img,
     ): Result<DryRunEstimate> = runApiCall(pace = true) { baseUrl ->
-        validateI2iDimensions(width, height)
-        val payload = buildI2iRequest(
+        HordeRequestBuilders.validateI2iDimensions(width, height)
+        val payload = HordeRequestBuilders.buildI2iRequest(
             width = width,
             height = height,
             mode = mode,
@@ -301,16 +121,10 @@ class KtorHordeClient(
             normalizedSourceImage = null,
         )
         val response = httpClient.post("$baseUrl/generate/async") {
-            applyHordeHeaders(apiKey = apiKey.trim())
-            setJsonBody(payload)
+            applyHordeHeaders(clientAgent, apiKey = apiKey.trim())
+            setJsonBody(json, payload)
         }
-        val dto: DryRunResponseDto = decodeSuccessOrThrow(response, contextModel = mode.model)
-        DryRunEstimate(
-            kudos = dto.kudos,
-            resolvedModel = dto.resolved?.models?.firstOrNull(),
-            resolvedWidth = dto.resolved?.params?.width,
-            resolvedHeight = dto.resolved?.params?.height,
-        )
+        responseMapper.decodeSuccessOrThrow<DryRunResponseDto>(response, contextModel = mode.model).toDomain()
     }
 
     override suspend fun submitAlchemist(
@@ -353,28 +167,30 @@ class KtorHordeClient(
     override suspend fun getInterrogationStatus(id: HordeTaskId): Result<InterrogationResult> =
         runApiCall(pace = true) { baseUrl ->
             val response = httpClient.get("$baseUrl/interrogate/status/${id.value}") {
-                applyHordeHeaders(apiKey = null)
+                applyHordeHeaders(clientAgent, apiKey = null)
             }
-            val dto: InterrogationStatusDto = decodeSuccessOrThrow(response, contextModel = null, isTaskEndpoint = true)
-            dto.toDomain(id)
+            responseMapper.decodeSuccessOrThrow<InterrogationStatusDto>(
+                response = response,
+                contextModel = null,
+                isTaskEndpoint = true,
+            ).toDomain(id)
         }
 
     override suspend fun cancelInterrogation(id: HordeTaskId): Result<InterrogationResult> =
         runApiCall(pace = false) { baseUrl ->
             val response = httpClient.delete("$baseUrl/interrogate/status/${id.value}") {
-                applyHordeHeaders(apiKey = null)
+                applyHordeHeaders(clientAgent, apiKey = null)
             }
-            recordRateLimitHeaders(response)
+            responseMapper.recordRateLimitHeaders(response)
             if (response.status == HttpStatusCode.NotFound || response.status == HttpStatusCode.MethodNotAllowed) {
                 return@runApiCall InterrogationResult(id = id, state = InterrogationState.CANCELLED)
             }
-            val dto: InterrogationStatusDto = decodeSuccessOrThrow(
+            responseMapper.decodeSuccessOrThrow<InterrogationStatusDto>(
                 response = response,
                 contextModel = null,
                 headersAlreadyRecorded = true,
                 isTaskEndpoint = true,
-            )
-            dto.toDomain(id)
+            ).toDomain(id)
         }
 
     override suspend fun submitImg2Img(
@@ -387,12 +203,12 @@ class KtorHordeClient(
         trustedWorkers: Boolean,
         slowWorkers: Boolean,
     ): Result<HordeTaskId> = runApiCall(pace = true) { baseUrl ->
-        validateI2iDimensions(width, height)
+        HordeRequestBuilders.validateI2iDimensions(width, height)
         val normalized = normalizeRawBase64(rawBase64Image)
         if (normalized.isEmpty()) {
             throw HordeCallException(FrankenTileError.InvalidDimensions("Source image payload is empty."))
         }
-        val payload = buildI2iRequest(
+        val payload = HordeRequestBuilders.buildI2iRequest(
             width = width,
             height = height,
             mode = mode,
@@ -403,68 +219,52 @@ class KtorHordeClient(
             normalizedSourceImage = normalized,
         )
         val response = httpClient.post("$baseUrl/generate/async") {
-            applyHordeHeaders(apiKey = apiKey.trim())
-            setJsonBody(payload)
+            applyHordeHeaders(clientAgent, apiKey = apiKey.trim())
+            setJsonBody(json, payload)
         }
-        val accepted: AsyncAcceptedDto = decodeSuccessOrThrow(response, contextModel = mode.model)
+        val accepted: AsyncAcceptedDto = responseMapper.decodeSuccessOrThrow(response, contextModel = mode.model)
         HordeTaskId(accepted.id)
     }
 
     override suspend fun checkGeneration(id: HordeTaskId): Result<GenerationCheckResult> =
         runApiCall(pace = true) { baseUrl ->
             val response = httpClient.get("$baseUrl/generate/check/${id.value}") {
-                applyHordeHeaders(apiKey = null)
+                applyHordeHeaders(clientAgent, apiKey = null)
             }
-            val dto: GenerationCheckDto = decodeSuccessOrThrow(response, contextModel = null, isTaskEndpoint = true)
-            GenerationCheckResult(
-                done = dto.done,
-                faulted = dto.faulted,
-                waitTimeSeconds = dto.waitTime,
-                queuePosition = dto.queuePosition,
-                finished = dto.finished,
-                processing = dto.processing,
-            )
+            responseMapper.decodeSuccessOrThrow<GenerationCheckDto>(
+                response = response,
+                contextModel = null,
+                isTaskEndpoint = true,
+            ).toDomain()
         }
 
     override suspend fun getGenerationStatus(id: HordeTaskId): Result<List<GenerationImageResult>> =
         runApiCall(pace = true) { baseUrl ->
             val response = httpClient.get("$baseUrl/generate/status/${id.value}") {
-                applyHordeHeaders(apiKey = null)
+                applyHordeHeaders(clientAgent, apiKey = null)
             }
-            val dto: GenerationStatusDto = decodeSuccessOrThrow(response, contextModel = null, isTaskEndpoint = true)
-            dto.generations.map {
-                GenerationImageResult(
-                    imageUrlOrBase64 = it.img,
-                    workerName = it.worker,
-                    seed = it.seed,
-                    censored = it.censored,
-                )
-            }
+            responseMapper.decodeSuccessOrThrow<GenerationStatusDto>(
+                response = response,
+                contextModel = null,
+                isTaskEndpoint = true,
+            ).toDomain()
         }
 
     override suspend fun cancelGeneration(id: HordeTaskId): Result<List<GenerationImageResult>> =
         runApiCall(pace = false) { baseUrl ->
             val response = httpClient.delete("$baseUrl/generate/status/${id.value}") {
-                applyHordeHeaders(apiKey = null)
+                applyHordeHeaders(clientAgent, apiKey = null)
             }
-            recordRateLimitHeaders(response)
+            responseMapper.recordRateLimitHeaders(response)
             if (response.status == HttpStatusCode.NotFound || response.status == HttpStatusCode.MethodNotAllowed) {
                 return@runApiCall emptyList()
             }
-            val dto: GenerationStatusDto = decodeSuccessOrThrow(
+            responseMapper.decodeSuccessOrThrow<GenerationStatusDto>(
                 response = response,
                 contextModel = null,
                 headersAlreadyRecorded = true,
                 isTaskEndpoint = true,
-            )
-            dto.generations.map {
-                GenerationImageResult(
-                    imageUrlOrBase64 = it.img,
-                    workerName = it.worker,
-                    seed = it.seed,
-                    censored = it.censored,
-                )
-            }
+            ).toDomain()
         }
 
     override suspend fun downloadBytes(url: String): Result<ByteArray> {
@@ -539,53 +339,19 @@ class KtorHordeClient(
         if (normalized.isEmpty()) {
             throw HordeCallException(FrankenTileError.InvalidDimensions("Source image payload is empty."))
         }
-        val payload = InterrogationSubmitRequestDto(
-            forms = formNames.map { InterrogationFormDto(name = it) },
-            sourceImage = normalized,
+        val payload = HordeRequestBuilders.buildInterrogationRequest(
+            formNames = formNames,
+            normalizedSourceImage = normalized,
             trustedWorkers = trustedWorkers,
             slowWorkers = slowWorkers,
         )
         val response = httpClient.post("$baseUrl/interrogate/async") {
-            applyHordeHeaders(apiKey = apiKey.trim())
-            setJsonBody(payload)
+            applyHordeHeaders(clientAgent, apiKey = apiKey.trim())
+            setJsonBody(json, payload)
         }
-        val accepted: AsyncAcceptedDto = decodeSuccessOrThrow(response, contextModel = contextModel)
+        val accepted: AsyncAcceptedDto = responseMapper.decodeSuccessOrThrow(response, contextModel = contextModel)
         HordeTaskId(accepted.id)
     }
-
-    private fun buildI2iRequest(
-        width: Int,
-        height: Int,
-        mode: UpscaleModeConfig.Img2Img,
-        seed: String?,
-        trustedWorkers: Boolean,
-        slowWorkers: Boolean,
-        dryRun: Boolean,
-        normalizedSourceImage: String?,
-    ): GenerationSubmitRequestDto = GenerationSubmitRequestDto(
-        prompt = composePrompt(mode.prompt, mode.negativePrompt),
-        params = GenerationParamsDto(
-            width = width,
-            height = height,
-            steps = mode.steps,
-            cfgScale = mode.cfgScale,
-            denoisingStrength = mode.denoisingStrength,
-            seed = seed,
-            n = 1,
-            postProcessing = mode.effectivePostProcessing(),
-            hiresFix = mode.hiresFix,
-            hiresFixDenoisingStrength = mode.hiresFixDenoisingStrength.takeIf { mode.hiresFix },
-        ),
-        models = listOf(mode.model),
-        nsfw = mode.nsfw,
-        censorNsfw = mode.censorNsfw,
-        trustedWorkers = trustedWorkers,
-        slowWorkers = slowWorkers,
-        r2 = true,
-        dryRun = dryRun,
-        sourceImage = normalizedSourceImage,
-        sourceProcessing = "img2img",
-    )
 
     private suspend fun <T> runApiCall(
         pace: Boolean,
@@ -607,234 +373,11 @@ class KtorHordeClient(
         Result.failure(HordeCallException(FrankenTileError.Network(e.message ?: "Network request failed."), e))
     }
 
-    private fun HttpRequestBuilder.applyHordeHeaders(apiKey: String?) {
-        header("Client-Agent", clientAgent)
-        header(HttpHeaders.Accept, ContentType.Application.Json.toString())
-        if (!apiKey.isNullOrBlank()) {
-            header("apikey", apiKey)
-        }
-    }
-
-    private inline fun <reified T> HttpRequestBuilder.setJsonBody(payload: T) {
-        contentType(ContentType.Application.Json)
-        setBody(json.encodeToString(payload))
-    }
-
-    private suspend inline fun <reified T> decodeSuccessOrThrow(
-        response: HttpResponse,
-        contextModel: String?,
-        headersAlreadyRecorded: Boolean = false,
-        isTaskEndpoint: Boolean = false,
-    ): T {
-        if (!headersAlreadyRecorded) {
-            recordRateLimitHeaders(response)
-        }
-        val bodyText = response.bodyAsText()
-        log("HTTP ${response.status.value} ${response.call.request.method.value} ${response.call.request.url.encodedPath}")
-        if (!response.status.isSuccess()) {
-            throw HordeCallException(mapHttpError(response, bodyText, contextModel, isTaskEndpoint))
-        }
-        return try {
-            json.decodeFromString<T>(bodyText)
-        } catch (e: SerializationException) {
-            throw HordeCallException(
-                FrankenTileError.Network("Failed to parse server response: ${e.message ?: "invalid JSON"}"),
-                e,
-            )
-        } catch (e: IllegalArgumentException) {
-            throw HordeCallException(
-                FrankenTileError.Network("Failed to parse server response: ${e.message ?: "invalid JSON"}"),
-                e,
-            )
-        }
-    }
-
-    private fun recordRateLimitHeaders(response: HttpResponse) {
-        val limit = response.headers["X-RateLimit-Limit"]?.toIntOrNull()
-        val headerRemaining = response.headers["X-RateLimit-Remaining"]?.toIntOrNull()
-        val remaining = if (response.status == HttpStatusCode.TooManyRequests) 0 else headerRemaining
-        val resetEpochSeconds = response.headers["X-RateLimit-Reset"]?.toLongOrNull()
-        val retryAfterSeconds = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull()
-        if (limit != null || remaining != null || resetEpochSeconds != null || retryAfterSeconds != null) {
-            pacer.recordHeaders(
-                limit = limit,
-                remaining = remaining,
-                resetEpochSeconds = resetEpochSeconds,
-                retryAfterSeconds = retryAfterSeconds,
-            )
-        }
-    }
-
-    private fun mapHttpError(
-        response: HttpResponse,
-        bodyText: String,
-        contextModel: String?,
-        isTaskEndpoint: Boolean,
-    ): FrankenTileError {
-        val errorBody = try {
-            if (bodyText.isNotBlank()) json.decodeFromString<HordeErrorBodyDto>(bodyText) else null
-        } catch (_: SerializationException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-        val rc = errorBody?.rc
-        val fallbackBody = bodyText.trim().take(240).takeIf { it.isNotEmpty() }
-        val message = errorBody?.message?.takeIf { it.isNotBlank() }
-            ?: fallbackBody
-            ?: "HTTP ${response.status.value}"
-        val fieldErrors = extractFieldErrors(errorBody?.errors)
-
-        if (rc.equals("InvalidAPIKey", ignoreCase = true) || rc.equals("UserNotFound", ignoreCase = true)) {
-            return FrankenTileError.InvalidApiKey
-        }
-        if (rc.equals("KudosUpfront", ignoreCase = true) || rc.equals("InsufficientKudos", ignoreCase = true)) {
-            return FrankenTileError.InsufficientKudos
-        }
-        if (rc.equals("NoActiveWorkers", ignoreCase = true)) {
-            return FrankenTileError.NoActiveWorkers(contextModel ?: "unknown")
-        }
-        if (rc.equals("TooManyPrompts", ignoreCase = true)) {
-            return FrankenTileError.RateLimited(computeRetryAfterMs(response))
-        }
-
-        return when (response.status.value) {
-            400, 422 -> FrankenTileError.BadRequest(message = message, fieldErrors = fieldErrors)
-            401, 403 -> FrankenTileError.InvalidApiKey
-            402 -> FrankenTileError.InsufficientKudos
-            404 -> if (isTaskEndpoint) {
-                FrankenTileError.TaskExpired
-            } else {
-                FrankenTileError.Network("HTTP 404: $message")
-            }
-            429 -> FrankenTileError.RateLimited(computeRetryAfterMs(response))
-            else -> FrankenTileError.Network("HTTP ${response.status.value}: $message")
-        }
-    }
-
-    private fun extractFieldErrors(errors: JsonObject?): Map<String, String> {
-        if (errors == null || errors.isEmpty()) return emptyMap()
-        val parsed = linkedMapOf<String, String>()
-        for ((field, element) in errors) {
-            val detail = formatErrorElement(element)
-            if (detail.isNotBlank()) {
-                parsed[field] = detail
-            }
-        }
-        return parsed
-    }
-
-    private fun formatErrorElement(element: JsonElement): String = when (element) {
-        is JsonPrimitive -> element.contentOrNull?.trim().orEmpty()
-        is JsonArray -> element.joinToString("; ") { formatErrorElement(it) }.trim()
-        is JsonObject -> element.entries.joinToString(", ") { (k, v) -> "$k: ${formatErrorElement(v)}" }.trim()
-    }
-
-    private fun computeRetryAfterMs(response: HttpResponse): Long {
-        val retryAfterSec = response.headers[HttpHeaders.RetryAfter]?.toLongOrNull()
-        if (retryAfterSec != null && retryAfterSec > 0L) {
-            return retryAfterSec * 1_000L
-        }
-        val resetEpochSec = response.headers["X-RateLimit-Reset"]?.toLongOrNull()
-        if (resetEpochSec != null) {
-            val deltaMs = resetEpochSec * 1_000L - nowEpochMillis()
-            if (deltaMs > 0L) return deltaMs
-        }
-        return DEFAULT_RATE_LIMIT_RETRY_MS
-    }
-
-    private fun validateI2iDimensions(outputWidth: Int, outputHeight: Int) {
-        if (outputWidth <= 0 || outputHeight <= 0) {
-            throw HordeCallException(FrankenTileError.InvalidDimensions("Output dimensions must be positive."))
-        }
-        if (outputWidth % 64 != 0 || outputHeight % 64 != 0) {
-            throw HordeCallException(
-                FrankenTileError.InvalidDimensions(
-                    "i2i output ${outputWidth}x${outputHeight} must be multiples of 64.",
-                ),
-            )
-        }
-        if (outputWidth > AppSettings.MAX_I2I_OUTPUT_DIMENSION || outputHeight > AppSettings.MAX_I2I_OUTPUT_DIMENSION) {
-            throw HordeCallException(
-                FrankenTileError.InvalidDimensions(
-                    "i2i output ${outputWidth}x${outputHeight} exceeds ${AppSettings.MAX_I2I_OUTPUT_DIMENSION}x${AppSettings.MAX_I2I_OUTPUT_DIMENSION}.",
-                ),
-            )
-        }
-    }
-
-    internal fun composePrompt(positive: String, negative: String): String {
-        val pos = positive.trim()
-        val neg = negative.trim()
-        return when {
-            pos.isEmpty() && neg.isEmpty() -> "###"
-            neg.isEmpty() -> pos
-            pos.isEmpty() -> "### $neg"
-            else -> "$pos ### $neg"
-        }
-    }
-
-    private fun InterrogationStatusDto.toDomain(id: HordeTaskId): InterrogationResult {
-        val results = linkedMapOf<String, String>()
-        var caption: String? = null
-        for (formResult in forms) {
-            val element = formResult.result ?: continue
-            val isCaptionForm = formResult.form.equals("caption", ignoreCase = true)
-            when (element) {
-                is JsonPrimitive -> {
-                    val value = element.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
-                    if (isCaptionForm) {
-                        caption = value
-                    } else {
-                        results[formResult.form] = value
-                    }
-                }
-                is JsonObject -> {
-                    if (isCaptionForm) {
-                        val cap = (element["caption"] as? JsonPrimitive)?.contentOrNull
-                            ?: (element[formResult.form] as? JsonPrimitive)?.contentOrNull
-                        if (!cap.isNullOrBlank()) caption = cap
-                    } else {
-                        for ((key, value) in element) {
-                            val str = (value as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: continue
-                            if (key.equals("caption", ignoreCase = true)) {
-                                caption = str
-                            } else {
-                                val mappedKey = if (key == "url" || key == "img" || key == "image") {
-                                    formResult.form
-                                } else {
-                                    key
-                                }
-                                results[mappedKey] = str
-                            }
-                        }
-                    }
-                }
-                else -> Unit
-            }
-        }
-        return InterrogationResult(
-            id = id,
-            state = parseInterrogationState(state),
-            resultImageUrlsOrBase64 = results,
-            caption = caption,
-        )
-    }
-
-    private fun parseInterrogationState(raw: String): InterrogationState =
-        when (raw.trim().lowercase()) {
-            "waiting" -> InterrogationState.WAITING
-            "processing" -> InterrogationState.PROCESSING
-            "done" -> InterrogationState.DONE
-            "cancelled", "canceled" -> InterrogationState.CANCELLED
-            "faulted" -> InterrogationState.FAULTED
-            "partial" -> InterrogationState.PARTIAL
-            else -> InterrogationState.PROCESSING
-        }
+    internal fun composePrompt(positive: String, negative: String): String =
+        HordeRequestBuilders.composePrompt(positive, negative)
 
     companion object {
         const val DEFAULT_CLIENT_AGENT = AppSettings.DEFAULT_CLIENT_AGENT
-        private const val DEFAULT_RATE_LIMIT_RETRY_MS = 5_000L
         private const val MAX_DOWNLOAD_REDIRECTS = 5
         private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
 
