@@ -67,6 +67,8 @@ import platform.Photos.PHPhotoLibrary
 import platform.Security.SecItemAdd
 import platform.Security.SecItemCopyMatching
 import platform.Security.SecItemDelete
+import platform.Security.SecItemUpdate
+import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccessible
 import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
@@ -427,24 +429,52 @@ private class IosSecureKeyStore : SecureKeyStore {
     }
 
     override suspend fun writeApiKey(key: String) {
-        clearApiKey()
         val data = key.trim().encodeToByteArray().toNSData()
-        val attrs = CFDictionaryCreateMutable(null, 5, null, null) ?: return
+        val query = CFDictionaryCreateMutable(null, 3, null, null)
+            ?: error("Failed to allocate Keychain query dictionary.")
+        val updateAttrs = CFDictionaryCreateMutable(null, 2, null, null)
+        if (updateAttrs == null) {
+            CFRelease(query)
+            error("Failed to allocate Keychain update dictionary.")
+        }
         val cfService = CFBridgingRetain(service)
         val cfAccount = CFBridgingRetain(account)
         val cfData = CFBridgingRetain(data)
         try {
-            CFDictionaryAddValue(attrs, kSecClass, kSecClassGenericPassword)
-            CFDictionaryAddValue(attrs, kSecAttrService, cfService)
-            CFDictionaryAddValue(attrs, kSecAttrAccount, cfAccount)
-            CFDictionaryAddValue(attrs, kSecValueData, cfData)
-            CFDictionaryAddValue(attrs, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
-            SecItemAdd(attrs, null)
+            CFDictionaryAddValue(query, kSecClass, kSecClassGenericPassword)
+            CFDictionaryAddValue(query, kSecAttrService, cfService)
+            CFDictionaryAddValue(query, kSecAttrAccount, cfAccount)
+            CFDictionaryAddValue(updateAttrs, kSecValueData, cfData)
+            CFDictionaryAddValue(updateAttrs, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+
+            val updateStatus = SecItemUpdate(query, updateAttrs)
+            when (updateStatus) {
+                errSecSuccess -> return
+                errSecItemNotFound -> {
+                    val addAttrs = CFDictionaryCreateMutable(null, 5, null, null)
+                        ?: error("Failed to allocate Keychain add dictionary.")
+                    try {
+                        CFDictionaryAddValue(addAttrs, kSecClass, kSecClassGenericPassword)
+                        CFDictionaryAddValue(addAttrs, kSecAttrService, cfService)
+                        CFDictionaryAddValue(addAttrs, kSecAttrAccount, cfAccount)
+                        CFDictionaryAddValue(addAttrs, kSecValueData, cfData)
+                        CFDictionaryAddValue(addAttrs, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
+                        val addStatus = SecItemAdd(addAttrs, null)
+                        check(addStatus == errSecSuccess) {
+                            "Failed to save API key to iOS Keychain (OSStatus $addStatus)."
+                        }
+                    } finally {
+                        CFRelease(addAttrs)
+                    }
+                }
+                else -> error("Failed to update API key in iOS Keychain (OSStatus $updateStatus).")
+            }
         } finally {
             cfService?.let { CFRelease(it) }
             cfAccount?.let { CFRelease(it) }
             cfData?.let { CFRelease(it) }
-            CFRelease(attrs)
+            CFRelease(updateAttrs)
+            CFRelease(query)
         }
     }
 
@@ -456,7 +486,10 @@ private class IosSecureKeyStore : SecureKeyStore {
             CFDictionaryAddValue(query, kSecClass, kSecClassGenericPassword)
             CFDictionaryAddValue(query, kSecAttrService, cfService)
             CFDictionaryAddValue(query, kSecAttrAccount, cfAccount)
-            SecItemDelete(query)
+            val status = SecItemDelete(query)
+            check(status == errSecSuccess || status == errSecItemNotFound) {
+                "Failed to clear API key from iOS Keychain (OSStatus $status)."
+            }
         } finally {
             cfService?.let { CFRelease(it) }
             cfAccount?.let { CFRelease(it) }
