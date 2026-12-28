@@ -433,14 +433,15 @@ private class AndroidFileBridge : FileBridge {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runSuspendCatching {
             val context = AndroidPlatformContext.requireAppContext()
-            val saved = saveImage(bytes, suggestedName, mimeType).getOrThrow()
+            val uri = writeViewerCacheUri(context, bytes, suggestedName)
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = mimeType
-                putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(saved))
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newUri(context.contentResolver, suggestedName, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             val chooser = Intent.createChooser(shareIntent, suggestedName).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(chooser)
         }
@@ -453,16 +454,7 @@ private class AndroidFileBridge : FileBridge {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runSuspendCatching {
             val context = AndroidPlatformContext.requireAppContext()
-            val viewerDir = File(context.cacheDir, "viewer").apply { mkdirs() }
-            pruneViewerFiles(viewerDir, maxFiles = 6)
-            val safeName = PlatformCodecHelpers.sanitizeFileName(suggestedName)
-            val target = File(viewerDir, safeName)
-            writeFileAtomically(target, bytes)
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                target,
-            )
+            val uri = writeViewerCacheUri(context, bytes, suggestedName)
             val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mimeType)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -470,13 +462,30 @@ private class AndroidFileBridge : FileBridge {
             context.startActivity(viewIntent)
         }
     }
+}
 
-    private fun pruneViewerFiles(dir: File, maxFiles: Int) {
-        val existing = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: return
-        val excess = (existing.size - (maxFiles - 1)).coerceAtLeast(0)
-        for (i in 0 until excess) {
-            existing[i].delete()
-        }
+private fun writeViewerCacheUri(
+    context: Context,
+    bytes: ByteArray,
+    suggestedName: String,
+): Uri {
+    val viewerDir = File(context.cacheDir, "viewer").apply { mkdirs() }
+    pruneViewerFiles(viewerDir, maxFiles = 6)
+    val safeName = PlatformCodecHelpers.sanitizeFileName(suggestedName)
+    val target = File(viewerDir, safeName)
+    writeFileAtomically(target, bytes)
+    return FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        target,
+    )
+}
+
+private fun pruneViewerFiles(dir: File, maxFiles: Int) {
+    val existing = dir.listFiles()?.filter { it.isFile }?.sortedBy { it.lastModified() } ?: return
+    val excess = (existing.size - (maxFiles - 1)).coerceAtLeast(0)
+    for (i in 0 until excess) {
+        existing[i].delete()
     }
 }
 
@@ -494,12 +503,16 @@ private class AndroidClipboardBridge : ClipboardBridge {
 
     override suspend fun writeImage(bytes: ByteArray, mimeType: String): Boolean = withContext(Dispatchers.IO) {
         runSuspendCatching {
-            val saved = AndroidFileBridge().saveImage(bytes, "frankentile-clipboard.png", mimeType).getOrNull()
-                ?: return@runSuspendCatching false
             val context = AndroidPlatformContext.requireAppContext()
+            val ext = when (mimeType.lowercase()) {
+                "image/jpeg" -> "jpg"
+                "image/webp" -> "webp"
+                else -> "png"
+            }
+            val uri = writeViewerCacheUri(context, bytes, "frankentile-clipboard.$ext")
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                 ?: return@runSuspendCatching false
-            val clip = ClipData.newUri(context.contentResolver, "FrankenTile Image", android.net.Uri.parse(saved))
+            val clip = ClipData.newUri(context.contentResolver, "FrankenTile Image", uri)
             cm.setPrimaryClip(clip)
             true
         }.getOrDefault(false)
