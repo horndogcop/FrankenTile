@@ -394,7 +394,9 @@ private class WasmSecureKeyStore : SecureKeyStore {
     private val keyName = "frankentile:api_key"
     override suspend fun readApiKey(): String? = jsLocalStorageGet(keyName)?.trim()?.ifEmpty { null }
     override suspend fun writeApiKey(key: String) {
-        jsLocalStorageSet(keyName, key.trim())
+        check(jsLocalStorageSet(keyName, key.trim())) {
+            "Failed to save API key to browser localStorage (quota exceeded or storage blocked)."
+        }
     }
     override suspend fun clearApiKey() {
         jsLocalStorageRemove(keyName)

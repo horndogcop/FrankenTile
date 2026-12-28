@@ -227,14 +227,25 @@ internal class AppController(
                     settingsQuota = quota
                     historyQuota = quota
                     if (saveIfValid) {
-                        if (trimmed.isEmpty()) {
-                            container.secureKeyStore.clearApiKey()
-                            storedApiKey = ""
-                            hasStoredApiKey = false
-                        } else {
-                            container.secureKeyStore.writeApiKey(trimmed)
-                            storedApiKey = trimmed
-                            hasStoredApiKey = true
+                        try {
+                            if (trimmed.isEmpty()) {
+                                container.secureKeyStore.clearApiKey()
+                                storedApiKey = ""
+                                hasStoredApiKey = false
+                            } else {
+                                container.secureKeyStore.writeApiKey(trimmed)
+                                storedApiKey = trimmed
+                                hasStoredApiKey = true
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            val msg = "API key validated, but could not be saved: ${t.message ?: "storage error"}"
+                            apiKeyStatus = null
+                            settingsStatus = null
+                            apiKeyError = msg
+                            settingsError = msg
+                            return@onSuccess
                         }
                     }
                     val name = quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0"
@@ -842,22 +853,32 @@ internal class AppController(
             apiKeyError = null
             markApiKeyInteracted()
             val trimmed = rawKey.trim()
-            if (trimmed.isEmpty()) {
-                container.secureKeyStore.clearApiKey()
-                storedApiKey = ""
-                hasStoredApiKey = false
-                settingsQuota = null
-                val msg = "Cleared API key. Using anonymous access (0000000000)."
-                apiKeyStatus = msg
-                settingsStatus = msg
-            } else {
-                container.secureKeyStore.writeApiKey(trimmed)
-                storedApiKey = trimmed
-                hasStoredApiKey = true
-                settingsQuota = null
-                val msg = "Saved API key locally (not yet validated)."
-                apiKeyStatus = msg
-                settingsStatus = msg
+            try {
+                if (trimmed.isEmpty()) {
+                    container.secureKeyStore.clearApiKey()
+                    storedApiKey = ""
+                    hasStoredApiKey = false
+                    settingsQuota = null
+                    val msg = "Cleared API key. Using anonymous access (0000000000)."
+                    apiKeyStatus = msg
+                    settingsStatus = msg
+                } else {
+                    container.secureKeyStore.writeApiKey(trimmed)
+                    storedApiKey = trimmed
+                    hasStoredApiKey = true
+                    settingsQuota = null
+                    val msg = "Saved API key locally (not yet validated)."
+                    apiKeyStatus = msg
+                    settingsStatus = msg
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val msg = "Could not save API key: ${t.message ?: "storage error"}"
+                apiKeyStatus = null
+                settingsStatus = null
+                apiKeyError = msg
+                settingsError = msg
             }
         }
     }
