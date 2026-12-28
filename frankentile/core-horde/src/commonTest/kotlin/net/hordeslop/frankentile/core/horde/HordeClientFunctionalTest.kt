@@ -787,4 +787,91 @@ class HordeClientFunctionalTest {
         assertEquals(false, disabledParams["hires_fix"]!!.jsonPrimitive.boolean)
         assertNull(disabledParams["hires_fix_denoising_strength"])
     }
+
+    @Test
+    fun downloadBytesRejectsDisallowedRedirectsAndStopsLoops() = runTest {
+        val seenHosts = mutableListOf<String>()
+        val expectedBytes = byteArrayOf(1, 2, 3, 4)
+
+        val engine = MockEngine { request ->
+            seenHosts += request.url.host
+            assertNull(request.headers["apikey"], "apikey must never be sent on CDN downloads or redirects")
+            when (request.url.encodedPath) {
+                "/to-http" -> respond(
+                    content = "",
+                    status = HttpStatusCode.Found,
+                    headers = headersOf(HttpHeaders.Location, "http://evil.example/payload.webp"),
+                )
+                "/to-ftp" -> respond(
+                    content = "",
+                    status = HttpStatusCode.MovedPermanently,
+                    headers = headersOf(HttpHeaders.Location, "ftp://evil.example/payload.webp"),
+                )
+                "/to-creds" -> respond(
+                    content = "",
+                    status = HttpStatusCode.TemporaryRedirect,
+                    headers = headersOf(HttpHeaders.Location, "https://user:pass@evil.example/payload.webp"),
+                )
+                "/to-proto-rel-creds" -> respond(
+                    content = "",
+                    status = HttpStatusCode.Found,
+                    headers = headersOf(HttpHeaders.Location, "//user:pass@evil.example/payload.webp"),
+                )
+                "/to-javascript" -> respond(
+                    content = "",
+                    status = HttpStatusCode.Found,
+                    headers = headersOf(HttpHeaders.Location, "javascript:alert(1)"),
+                )
+                "/to-https-relative" -> respond(
+                    content = "",
+                    status = HttpStatusCode.Found,
+                    headers = headersOf(HttpHeaders.Location, "/final.webp"),
+                )
+                "/final.webp" -> respond(
+                    content = expectedBytes,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "image/webp"),
+                )
+                "/loop" -> respond(
+                    content = "",
+                    status = HttpStatusCode.Found,
+                    headers = headersOf(HttpHeaders.Location, "https://r2.example.com/loop"),
+                )
+                else -> respond("missing", HttpStatusCode.NotFound)
+            }
+        }
+        val client = createClient(engine)
+
+        val rejectedPaths = listOf("/to-http", "/to-ftp", "/to-creds", "/to-proto-rel-creds", "/to-javascript")
+        for (path in rejectedPaths) {
+            val res = client.downloadBytes("https://r2.example.com$path")
+            val err = assertIs<HordeCallException>(res.exceptionOrNull()).error
+            assertIs<FrankenTileError.InvalidEndpointUrl>(err, "Expected InvalidEndpointUrl for $path")
+        }
+        assertTrue("evil.example" !in seenHosts, "Disallowed redirect host must never be fetched")
+
+        val ok = client.downloadBytes("https://r2.example.com/to-https-relative").getOrThrow()
+        assertContentEquals(expectedBytes, ok)
+
+        seenHosts.clear()
+        val loopRes = client.downloadBytes("https://r2.example.com/loop")
+        val loopErr = assertIs<HordeCallException>(loopRes.exceptionOrNull()).error
+        assertIs<FrankenTileError.Network>(loopErr)
+        assertEquals(6, seenHosts.size, "Expected initial request plus 5 redirect hops")
+    }
+
+    @Test
+    fun malformedJsonResponseMapsToNetworkError() = runTest {
+        val engine = MockEngine {
+            respond(
+                content = "{not-valid-json",
+                status = HttpStatusCode.OK,
+                headers = jsonHeaders(),
+            )
+        }
+        val client = createClient(engine)
+        val err = assertIs<HordeCallException>(client.findUser("key").exceptionOrNull()).error
+        val net = assertIs<FrankenTileError.Network>(err)
+        assertTrue(net.message.startsWith("Failed to parse server response:"))
+    }
 }

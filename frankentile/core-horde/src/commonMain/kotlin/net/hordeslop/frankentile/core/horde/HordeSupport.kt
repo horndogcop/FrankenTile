@@ -52,10 +52,39 @@ internal fun parseUrlSchemeAndHost(rawUrl: String): ParsedUrlHost? {
     return ParsedUrlHost(scheme = scheme, authority = authority, host = host, isLoopback = isLoopback)
 }
 
+private val SCHEME_PREFIX_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
+
 internal fun isAllowedSchemeAndHost(rawUrl: String): Boolean {
-    val parsed = parseUrlSchemeAndHost(rawUrl.trim()) ?: return false
+    val trimmed = rawUrl.trim()
+    if (trimmed.any { it.isWhitespace() }) return false
+    val parsed = parseUrlSchemeAndHost(trimmed) ?: return false
     if ('@' in parsed.authority) return false
     return parsed.scheme == "https" || (parsed.scheme == "http" && parsed.isLoopback)
+}
+
+internal fun resolveRedirectUrl(baseUrl: String, location: String): String? {
+    val trimmedBase = baseUrl.trim()
+    val trimmedLocation = location.trim()
+    if (trimmedLocation.isEmpty() || trimmedLocation.any { it.isWhitespace() }) return null
+    // Preserve explicit schemes (e.g. http://, ftp://, javascript:, data:) so caller validates strictly.
+    if (SCHEME_PREFIX_REGEX.containsMatchIn(trimmedLocation)) return trimmedLocation
+    val base = parseUrlSchemeAndHost(trimmedBase) ?: return null
+    return when {
+        trimmedLocation.startsWith("//") -> "${base.scheme}:$trimmedLocation"
+        trimmedLocation.startsWith("/") -> "${base.scheme}://${base.authority}$trimmedLocation"
+        trimmedLocation.startsWith("?") -> "${trimmedBase.substringBefore('#').substringBefore('?')}$trimmedLocation"
+        else -> {
+            val withoutQuery = trimmedBase.substringBefore('#').substringBefore('?')
+            val afterSchemeIdx = withoutQuery.indexOf("://") + 3
+            val pathStartIdx = withoutQuery.indexOf('/', startIndex = afterSchemeIdx)
+            val prefix = if (pathStartIdx == -1) {
+                "$withoutQuery/"
+            } else {
+                withoutQuery.substring(0, withoutQuery.lastIndexOf('/') + 1)
+            }
+            "$prefix$trimmedLocation"
+        }
+    }
 }
 
 /**

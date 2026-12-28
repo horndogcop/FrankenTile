@@ -24,6 +24,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -72,6 +73,10 @@ class KtorHordeClient(
         val records: Map<String, ModelReferenceRecordDto> = emptyMap(),
         val baselineNativeResolutions: Map<String, Int> = emptyMap(),
     )
+
+    private val noRedirectClient: HttpClient = httpClient.config {
+        followRedirects = false
+    }
 
     override val rateLimitState: StateFlow<RateLimitState> = pacer.state
 
@@ -462,34 +467,64 @@ class KtorHordeClient(
             }
         }
 
-    override suspend fun downloadBytes(url: String): Result<ByteArray> = try {
-        val trimmed = url.trim()
-        // Validate download scheme/host without rejecting signed R2 query strings, and never send apikey.
-        if (!isAllowedSchemeAndHost(trimmed)) {
-            Result.failure(
-                HordeCallException(
-                    FrankenTileError.InvalidEndpointUrl("Download URL must use https:// (or loopback http://)."),
-                ),
-            )
-        } else {
-            // Deliberately omit apikey and custom headers to avoid leaking credentials or triggering R2 CORS issues.
-            val response = httpClient.get(trimmed)
-            if (!response.status.isSuccess()) {
-                Result.failure(
-                    HordeCallException(
-                        FrankenTileError.Network("Asset download failed with HTTP ${response.status.value}."),
-                    ),
-                )
-            } else {
-                Result.success(response.readRawBytes())
+    override suspend fun downloadBytes(url: String): Result<ByteArray> {
+        try {
+            var currentUrl = url.trim()
+            var redirectsFollowed = 0
+            while (true) {
+                // Validate download scheme/host on every hop without rejecting signed R2 query strings, and never send apikey.
+                if (!isAllowedSchemeAndHost(currentUrl)) {
+                    return Result.failure(
+                        HordeCallException(
+                            FrankenTileError.InvalidEndpointUrl("Download URL must use https:// (or loopback http://) without embedded credentials."),
+                        ),
+                    )
+                }
+                // Deliberately omit apikey and custom headers to avoid leaking credentials or triggering R2 CORS issues.
+                val response = noRedirectClient.get(currentUrl)
+                if (response.status.value in REDIRECT_STATUS_CODES) {
+                    if (redirectsFollowed >= MAX_DOWNLOAD_REDIRECTS) {
+                        return Result.failure(
+                            HordeCallException(
+                                FrankenTileError.Network("Asset download exceeded maximum redirect limit ($MAX_DOWNLOAD_REDIRECTS)."),
+                            ),
+                        )
+                    }
+                    val location = response.headers[HttpHeaders.Location]?.trim()
+                    if (location.isNullOrEmpty()) {
+                        return Result.failure(
+                            HordeCallException(
+                                FrankenTileError.Network("Asset download received HTTP ${response.status.value} without a Location header."),
+                            ),
+                        )
+                    }
+                    val nextUrl = resolveRedirectUrl(currentUrl, location)
+                        ?: return Result.failure(
+                            HordeCallException(
+                                FrankenTileError.InvalidEndpointUrl("Download redirect URL is invalid."),
+                            ),
+                        )
+                    currentUrl = nextUrl
+                    redirectsFollowed++
+                    continue
+                }
+                return if (!response.status.isSuccess()) {
+                    Result.failure(
+                        HordeCallException(
+                            FrankenTileError.Network("Asset download failed with HTTP ${response.status.value}."),
+                        ),
+                    )
+                } else {
+                    Result.success(response.readRawBytes())
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HordeCallException) {
+            return Result.failure(e)
+        } catch (e: Throwable) {
+            return Result.failure(HordeCallException(FrankenTileError.Network(e.message ?: "Download failed."), e))
         }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: HordeCallException) {
-        Result.failure(e)
-    } catch (e: Throwable) {
-        Result.failure(HordeCallException(FrankenTileError.Network(e.message ?: "Download failed."), e))
     }
 
     private suspend fun submitInterrogation(
@@ -601,7 +636,12 @@ class KtorHordeClient(
         }
         return try {
             json.decodeFromString<T>(bodyText)
-        } catch (e: Throwable) {
+        } catch (e: SerializationException) {
+            throw HordeCallException(
+                FrankenTileError.Network("Failed to parse server response: ${e.message ?: "invalid JSON"}"),
+                e,
+            )
+        } catch (e: IllegalArgumentException) {
             throw HordeCallException(
                 FrankenTileError.Network("Failed to parse server response: ${e.message ?: "invalid JSON"}"),
                 e,
@@ -633,7 +673,9 @@ class KtorHordeClient(
     ): FrankenTileError {
         val errorBody = try {
             if (bodyText.isNotBlank()) json.decodeFromString<HordeErrorBodyDto>(bodyText) else null
-        } catch (_: Throwable) {
+        } catch (_: SerializationException) {
+            null
+        } catch (_: IllegalArgumentException) {
             null
         }
         val rc = errorBody?.rc
@@ -793,6 +835,8 @@ class KtorHordeClient(
     companion object {
         const val DEFAULT_CLIENT_AGENT = AppSettings.DEFAULT_CLIENT_AGENT
         private const val DEFAULT_RATE_LIMIT_RETRY_MS = 5_000L
+        private const val MAX_DOWNLOAD_REDIRECTS = 5
+        private val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
 
         val DEFAULT_HORDE_JSON: Json = Json {
             ignoreUnknownKeys = true
