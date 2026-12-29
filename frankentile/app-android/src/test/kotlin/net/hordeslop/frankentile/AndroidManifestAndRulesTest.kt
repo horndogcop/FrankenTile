@@ -71,6 +71,11 @@ class AndroidManifestAndRulesTest {
         val pathsMeta = elements(fileProvider, "meta-data")
             .single { it.getAttribute("android:name") == "android.support.FILE_PROVIDER_PATHS" }
         assertEquals("@xml/frankentile_file_paths", pathsMeta.getAttribute("android:resource"))
+
+        val service = elements(app, "service")
+            .single { it.getAttribute("android:name") == "net.hordeslop.frankentile.core.platform.UpscaleForegroundService" }
+        assertEquals("false", service.getAttribute("android:exported"))
+        assertEquals("dataSync", service.getAttribute("android:foregroundServiceType"))
     }
 
     @Test

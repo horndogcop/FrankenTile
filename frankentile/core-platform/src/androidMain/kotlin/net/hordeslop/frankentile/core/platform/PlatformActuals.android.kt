@@ -125,6 +125,8 @@ object AndroidPlatformContext {
         }
     }
 
+    internal fun appContextOrNull(): Context? = appContext
+
     internal fun requireAppContext(): Context =
         checkNotNull(appContext) { "AndroidPlatformContext.init(context) must be called in Application.onCreate()." }
 
@@ -719,7 +721,7 @@ actual fun createPlatformClipboardBridge(): ClipboardBridge = AndroidClipboardBr
 actual fun createPlatformSecureKeyStore(): SecureKeyStore = AndroidSecureKeyStore()
 actual fun createPlatformBlobStorage(): BlobStorage = AndroidBlobStorage()
 actual fun createPlatformAtomicTextStore(): AtomicTextStore = AndroidAtomicTextStore()
-actual fun createPlatformBackgroundGuard(): BackgroundGuard = NoOpBackgroundGuard
+actual fun createPlatformBackgroundGuard(): BackgroundGuard = AndroidBackgroundGuard
 actual fun createPlatformKeepAwake(): KeepAwake = AndroidKeepAwake
 actual fun createPlatformClock(): PlatformClock = object : PlatformClock {
     override fun nowEpochMillis(): Long = System.currentTimeMillis()

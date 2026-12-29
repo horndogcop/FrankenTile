@@ -39,5 +39,9 @@
         android:name="android.support.FILE_PROVIDER_PATHS"
         android:resource="@xml/frankentile_file_paths" />
     </provider>
+    <service
+      android:name="net.hordeslop.frankentile.core.platform.UpscaleForegroundService"
+      android:exported="false"
+      android:foregroundServiceType="dataSync" />
   </application>
 </manifest>
