@@ -57,11 +57,13 @@ tasks.register("checkVersionSync") {
             },
         )
     val infoPlist = layout.projectDirectory.file("iosApp/Info.plist")
+    val iosXcodeProj = layout.projectDirectory.file("iosApp/FrankenTile.xcodeproj/project.pbxproj")
     val androidGradle = layout.projectDirectory.file("app-android/build.gradle.kts")
     val desktopGradle = layout.projectDirectory.file("app-desktop/build.gradle.kts")
     inputs.property("canonicalVersion", canonicalVersion)
     inputs.property("resolvedVersionCode", resolvedVersionCode)
     inputs.file(infoPlist)
+    inputs.file(iosXcodeProj)
     inputs.file(androidGradle)
     inputs.file(desktopGradle)
 
@@ -96,6 +98,16 @@ tasks.register("checkVersionSync") {
             ?: throw GradleException("iosApp/Info.plist CFBundleVersion must be a positive integer.")
         if (actualBundleVersion <= 0) {
             throw GradleException("iosApp/Info.plist CFBundleVersion must be > 0, got $actualBundleVersion.")
+        }
+        if (!plistText.contains("<key>CFBundleExecutable</key>") ||
+            !plistText.contains("<key>CFBundlePackageType</key>")
+        ) {
+            throw GradleException(
+                "iosApp/Info.plist must define CFBundleExecutable and CFBundlePackageType for .app/.ipa packaging.",
+            )
+        }
+        if (!iosXcodeProj.asFile.isFile) {
+            throw GradleException("Missing Xcode project at iosApp/FrankenTile.xcodeproj/project.pbxproj.")
         }
 
         val androidText = androidGradle.asFile.readText(Charsets.UTF_8)

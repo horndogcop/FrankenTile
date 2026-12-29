@@ -474,14 +474,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Build iOS Simulator framework and verify iosApp Swift & plist
+      - name: Build iOS Simulator & Device frameworks and package unsigned AltStore IPA
         working-directory: frankentile
         env:
           GITHUB_ACTOR: ${{ github.actor }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gradle --configuration-cache :composeApp:linkDebugFrameworkIosSimulatorArm64
+          gradle --configuration-cache :composeApp:linkDebugFrameworkIosSimulatorArm64 :composeApp:linkReleaseFrameworkIosArm64
           plutil -lint iosApp/Info.plist
           xcrun --sdk iphonesimulator swiftc \
             -typecheck \
@@ -490,3 +490,4 @@ jobs:
             -F composeApp/build/bin/iosSimulatorArm64/debugFramework \
             iosApp/FrankenTileApp.swift \
             iosApp/ContentView.swift
+          ./iosApp/package-ipa.sh "iosApp/build/frankentile-ci-ios-unsigned.ipa"
