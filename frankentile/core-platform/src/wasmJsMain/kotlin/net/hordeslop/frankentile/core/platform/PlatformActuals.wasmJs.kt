@@ -12,6 +12,7 @@ import net.hordeslop.frankentile.core.model.UploadFormat
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.js.ExperimentalWasmJsInterop
+import kotlin.js.JsAny
 
 private fun jsNowMillis(): Double = js("Date.now()")
 
@@ -30,13 +31,10 @@ private fun jsGetDocumentTitle(): String =
 private fun jsSetDocumentTitle(title: String): Unit =
     js("(() => { try { document.title = title; } catch (_) {} })()")
 
-private fun jsTriggerDownload(base64: String, fileName: String, mimeType: String): Boolean =
+private fun jsTriggerDownload(bytes: JsAny, fileName: String, mimeType: String): Boolean =
     js(
         """(() => {
             try {
-                const bin = atob(base64);
-                const bytes = new Uint8Array(bin.length);
-                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
                 const blob = new Blob([bytes], { type: mimeType });
                 const url = URL.createObjectURL(blob);
                 const a = document.createElement('a');
@@ -72,32 +70,31 @@ private fun jsSetWakeLock(enabled: Boolean): Unit =
     )
 
 private fun jsDecodeImageToRgba(
-    base64: String,
+    bytes: JsAny,
     mimeType: String,
-    onOk: (Int, Int, String) -> Unit,
+    onOk: (Int, Int, JsAny) -> Unit,
     onErr: (String) -> Unit,
 ): Unit = js(
     """(() => {
         try {
-            const bin = atob(base64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
             const blob = new Blob([bytes], { type: mimeType });
             createImageBitmap(blob, { imageOrientation: 'from-image' }).then(bmp => {
+                const width = bmp.width;
+                const height = bmp.height;
                 const canvas = document.createElement('canvas');
-                canvas.width = bmp.width;
-                canvas.height = bmp.height;
+                canvas.width = width;
+                canvas.height = height;
                 const ctx = canvas.getContext('2d');
-                ctx.drawImage(bmp, 0, 0);
-                const data = ctx.getImageData(0, 0, bmp.width, bmp.height).data;
-                let str = '';
-                const chunk = 0x8000;
-                for (let i = 0; i < data.length; i += chunk) {
-                    str += String.fromCharCode.apply(null, data.subarray(i, i + chunk));
+                if (!ctx) {
+                    if (bmp.close) bmp.close();
+                    onErr('2D canvas context unavailable');
+                    return;
                 }
-                const outB64 = btoa(str);
+                ctx.drawImage(bmp, 0, 0);
                 if (bmp.close) bmp.close();
-                onOk(canvas.width, canvas.height, outB64);
+                const data = ctx.getImageData(0, 0, width, height).data;
+                const rgba = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+                onOk(width, height, rgba);
             }).catch(err => onErr(String(err && err.message ? err.message : err)));
         } catch (err) {
             onErr(String(err && err.message ? err.message : err));
@@ -106,16 +103,13 @@ private fun jsDecodeImageToRgba(
 )
 
 private fun jsProbeImageMetadata(
-    base64: String,
+    bytes: JsAny,
     mimeType: String,
     onOk: (Int, Int) -> Unit,
     onErr: (String) -> Unit,
 ): Unit = js(
     """(() => {
         try {
-            const bin = atob(base64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
             const blob = new Blob([bytes], { type: mimeType });
             createImageBitmap(blob, { imageOrientation: 'from-image' }).then(bmp => {
                 const w = bmp.width;
@@ -132,21 +126,23 @@ private fun jsProbeImageMetadata(
 private fun jsEncodeRgba(
     width: Int,
     height: Int,
-    rgbaBase64: String,
+    rgbaBytes: JsAny,
     mimeType: String,
     quality: Double,
-    onOk: (String) -> Unit,
+    onOk: (JsAny) -> Unit,
     onErr: (String) -> Unit,
 ): Unit = js(
     """(() => {
         try {
-            const bin = atob(rgbaBase64);
-            const rgba = new Uint8ClampedArray(bin.length);
-            for (let i = 0; i < bin.length; i++) rgba[i] = bin.charCodeAt(i);
+            const rgba = new Uint8ClampedArray(rgbaBytes.buffer, rgbaBytes.byteOffset, rgbaBytes.byteLength);
             const canvas = document.createElement('canvas');
             canvas.width = width;
             canvas.height = height;
             const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                onErr('2D canvas context unavailable');
+                return;
+            }
             ctx.putImageData(new ImageData(rgba, width, height), 0, 0);
             canvas.toBlob(blob => {
                 if (!blob) {
@@ -154,13 +150,7 @@ private fun jsEncodeRgba(
                     return;
                 }
                 blob.arrayBuffer().then(buf => {
-                    const bytes = new Uint8Array(buf);
-                    let str = '';
-                    const chunk = 0x8000;
-                    for (let i = 0; i < bytes.length; i += chunk) {
-                        str += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-                    }
-                    onOk(btoa(str));
+                    onOk(new Uint8Array(buf));
                 }).catch(err => onErr(String(err && err.message ? err.message : err)));
             }, mimeType, quality);
         } catch (err) {
@@ -172,24 +162,23 @@ private fun jsEncodeRgba(
 private fun jsIdbExec(
     op: String,
     encodedKey: String,
-    base64: String,
-    onOk: (Boolean, String, Double) -> Unit,
+    payload: JsAny?,
+    onOk: (Boolean, String, JsAny?, Double) -> Unit,
     onErr: (String) -> Unit,
 ): Unit = js(
     """(() => {
-        const bytesToBase64 = (bytes) => {
-            let str = '';
-            const chunk = 0x8000;
-            for (let i = 0; i < bytes.length; i += chunk) {
-                str += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
-            }
-            return btoa(str);
+        const legacyBase64Size = (s) => {
+            const len = s.length;
+            if (len === 0) return 0;
+            const pad = s.endsWith('==') ? 2 : (s.endsWith('=') ? 1 : 0);
+            return Math.max(0, Math.floor((len * 3) / 4) - pad);
         };
-        const base64ToBytes = (b64) => {
-            const bin = atob(b64);
-            const bytes = new Uint8Array(bin.length);
-            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-            return bytes;
+        const valueByteSize = (val) => {
+            if (val == null) return null;
+            if (typeof val.byteLength === 'number') return val.byteLength;
+            if (typeof Blob !== 'undefined' && val instanceof Blob) return val.size;
+            if (typeof val === 'string') return legacyBase64Size(val);
+            return null;
         };
         try {
             if (typeof indexedDB === 'undefined') { onErr('IDB_UNAVAILABLE'); return; }
@@ -211,31 +200,56 @@ private fun jsIdbExec(
                     const tx = db.transaction('blobs', mode);
                     const store = tx.objectStore('blobs');
                     if (op === 'put') {
-                        store.put(base64ToBytes(base64), encodedKey);
-                        tx.oncomplete = () => { db.close(); onOk(true, '', 0); };
+                        if (!payload) { fail(null, 'missing blob payload'); return; }
+                        store.put(payload, encodedKey);
+                        tx.oncomplete = () => { db.close(); onOk(true, '', null, 0); };
                         tx.onerror = () => fail(tx.error, 'write failed');
                         tx.onabort = () => fail(tx.error, 'write aborted');
                     } else if (op === 'delete') {
                         store.delete(encodedKey);
-                        tx.oncomplete = () => { db.close(); onOk(true, '', 0); };
+                        tx.oncomplete = () => { db.close(); onOk(true, '', null, 0); };
                         tx.onerror = () => fail(tx.error, 'delete failed');
                     } else if (op === 'get') {
                         const getReq = store.get(encodedKey);
                         getReq.onsuccess = () => {
                             const val = getReq.result;
-                            if (val == null) { db.close(); onOk(false, '', 0); return; }
-                            const bytes = val instanceof Uint8Array ? val : new Uint8Array(val);
-                            db.close();
-                            onOk(true, bytesToBase64(bytes), bytes.byteLength);
+                            if (val == null) { db.close(); onOk(false, '', null, 0); return; }
+                            if (val instanceof Uint8Array) {
+                                db.close();
+                                onOk(true, '', val, val.byteLength);
+                            } else if (val instanceof ArrayBuffer) {
+                                const bytes = new Uint8Array(val);
+                                db.close();
+                                onOk(true, '', bytes, bytes.byteLength);
+                            } else if (ArrayBuffer.isView(val)) {
+                                const bytes = new Uint8Array(val.buffer, val.byteOffset, val.byteLength);
+                                db.close();
+                                onOk(true, '', bytes, bytes.byteLength);
+                            } else if (typeof Blob !== 'undefined' && val instanceof Blob) {
+                                val.arrayBuffer().then(buf => {
+                                    const bytes = new Uint8Array(buf);
+                                    db.close();
+                                    onOk(true, '', bytes, bytes.byteLength);
+                                }).catch(err => fail(err, 'read blob failed'));
+                            } else if (typeof val === 'string') {
+                                // Backward compatibility with legacy base64-encoded entries.
+                                const bin = atob(val);
+                                const bytes = new Uint8Array(bin.length);
+                                for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+                                db.close();
+                                onOk(true, '', bytes, bytes.byteLength);
+                            } else {
+                                fail(null, 'Unsupported IndexedDB value type');
+                            }
                         };
                         getReq.onerror = () => fail(getReq.error, 'read failed');
                     } else if (op === 'size') {
                         const getReq = store.get(encodedKey);
                         getReq.onsuccess = () => {
-                            const val = getReq.result;
+                            const sz = valueByteSize(getReq.result);
                             db.close();
-                            if (val == null || typeof val.byteLength !== 'number') { onOk(false, '', 0); return; }
-                            onOk(true, '', val.byteLength);
+                            if (sz == null) { onOk(false, '', null, 0); return; }
+                            onOk(true, '', null, sz);
                         };
                         getReq.onerror = () => fail(getReq.error, 'size failed');
                     } else if (op === 'keys') {
@@ -243,7 +257,7 @@ private fun jsIdbExec(
                         kReq.onsuccess = () => {
                             const list = (kReq.result || []).map(String);
                             db.close();
-                            onOk(true, list.join('\n'), list.length);
+                            onOk(true, list.join('\n'), null, list.length);
                         };
                         kReq.onerror = () => fail(kReq.error, 'keys failed');
                     } else if (op === 'totalBytes') {
@@ -252,12 +266,12 @@ private fun jsIdbExec(
                         cursorReq.onsuccess = () => {
                             const cursor = cursorReq.result;
                             if (cursor) {
-                                const val = cursor.value;
-                                if (val && typeof val.byteLength === 'number') total += val.byteLength;
+                                const sz = valueByteSize(cursor.value);
+                                if (sz != null) total += sz;
                                 cursor.continue();
                             } else {
                                 db.close();
-                                onOk(true, '', total);
+                                onOk(true, '', null, total);
                             }
                         };
                         cursorReq.onerror = () => fail(cursorReq.error, 'size failed');
@@ -275,10 +289,10 @@ private class WasmImageCodec : ImageCodec {
     override suspend fun decodeMetadata(bytes: ByteArray, fileName: String?): ImageMetadata {
         val format = PlatformCodecHelpers.detectUploadFormat(bytes)
         val mime = PlatformCodecHelpers.mimeTypeFor(format)
-        val b64 = PlatformCodecHelpers.base64Encode(bytes)
+        val jsBytes = bytes.toJsUint8Array()
         val (width, height) = suspendCancellableCoroutine<Pair<Int, Int>> { cont ->
             jsProbeImageMetadata(
-                base64 = b64,
+                bytes = jsBytes,
                 mimeType = mime,
                 onOk = { w, h ->
                     if (cont.isActive) cont.resume(w to h)
@@ -300,13 +314,13 @@ private class WasmImageCodec : ImageCodec {
     override suspend fun decodeRgba(bytes: ByteArray): RawPixelImage {
         val format = PlatformCodecHelpers.detectUploadFormat(bytes)
         val mime = PlatformCodecHelpers.mimeTypeFor(format)
-        val b64 = PlatformCodecHelpers.base64Encode(bytes)
+        val jsBytes = bytes.toJsUint8Array()
         return suspendCancellableCoroutine { cont ->
             jsDecodeImageToRgba(
-                base64 = b64,
+                bytes = jsBytes,
                 mimeType = mime,
-                onOk = { width, height, rgbaB64 ->
-                    val rgba = PlatformCodecHelpers.base64Decode(rgbaB64)
+                onOk = { width, height, rgbaUint8 ->
+                    val rgba = rgbaUint8.toKotlinByteArray()
                     val hasAlpha = PlatformCodecHelpers.hasAnyTransparency(rgba)
                     if (cont.isActive) {
                         cont.resume(RawPixelImage(width = width, height = height, rgba = rgba, hasAlpha = hasAlpha))
@@ -320,18 +334,21 @@ private class WasmImageCodec : ImageCodec {
     }
 
     override suspend fun encode(image: RawPixelImage, format: UploadFormat, quality: Int): ByteArray {
+        require(image.rgba.size == image.width * image.height * 4) {
+            "Expected ${image.width * image.height * 4} RGBA bytes, got ${image.rgba.size}."
+        }
         val mime = PlatformCodecHelpers.mimeTypeFor(format)
-        val rgbaB64 = PlatformCodecHelpers.base64Encode(image.rgba)
+        val rgbaJs = image.rgba.toJsUint8Array()
         val q = (quality.coerceIn(1, 100) / 100.0)
         return suspendCancellableCoroutine { cont ->
             jsEncodeRgba(
                 width = image.width,
                 height = image.height,
-                rgbaBase64 = rgbaB64,
+                rgbaBytes = rgbaJs,
                 mimeType = mime,
                 quality = q,
-                onOk = { outB64 ->
-                    if (cont.isActive) cont.resume(PlatformCodecHelpers.base64Decode(outB64))
+                onOk = { outUint8 ->
+                    if (cont.isActive) cont.resume(outUint8.toKotlinByteArray())
                 },
                 onErr = { msg ->
                     if (cont.isActive) cont.resumeWithException(IllegalStateException("Wasm image encode failed: $msg"))
@@ -363,8 +380,8 @@ private class WasmFileBridge : FileBridge {
         mimeType: String,
     ): Result<String> {
         val safeName = PlatformCodecHelpers.sanitizeFileName(suggestedName)
-        val b64 = PlatformCodecHelpers.base64Encode(bytes)
-        return if (jsTriggerDownload(b64, safeName, mimeType)) {
+        val jsBytes = bytes.toJsUint8Array()
+        return if (jsTriggerDownload(jsBytes, safeName, mimeType)) {
             Result.success(safeName)
         } else {
             Result.failure(IllegalStateException("Browser download failed."))
@@ -420,8 +437,8 @@ private class WasmBlobStorage : BlobStorage {
                 withIdbFallback(
                     fallback = { memoryFallback[BlobKeyIndexCodec.INDEX_FILE_NAME]?.decodeToString() },
                     idbOp = { onErr, onFinish ->
-                        jsIdbExec("get", BlobKeyIndexCodec.INDEX_FILE_NAME, "", { found, b64, _ ->
-                            onFinish(if (found) PlatformCodecHelpers.base64Decode(b64).decodeToString() else null)
+                        jsIdbExec("get", BlobKeyIndexCodec.INDEX_FILE_NAME, null, { found, _, bin, _ ->
+                            onFinish(if (found && bin != null) bin.toKotlinByteArray().decodeToString() else null)
                         }, onErr)
                     },
                 )
@@ -429,11 +446,11 @@ private class WasmBlobStorage : BlobStorage {
         },
         writeRaw = { content ->
             val bytes = content.encodeToByteArray()
-            val b64 = PlatformCodecHelpers.base64Encode(bytes)
+            val jsBytes = bytes.toJsUint8Array()
             withIdbFallback(
                 fallback = { memoryFallback[BlobKeyIndexCodec.INDEX_FILE_NAME] = bytes },
                 idbOp = { onErr, onFinish ->
-                    jsIdbExec("put", BlobKeyIndexCodec.INDEX_FILE_NAME, b64, { _, _, _ -> onFinish(Unit) }, onErr)
+                    jsIdbExec("put", BlobKeyIndexCodec.INDEX_FILE_NAME, jsBytes, { _, _, _, _ -> onFinish(Unit) }, onErr)
                 },
             )
         },
@@ -463,11 +480,11 @@ private class WasmBlobStorage : BlobStorage {
 
     override suspend fun put(key: String, bytes: ByteArray) {
         val encodedKey = PlatformCodecHelpers.encodeStorageKey(key)
-        val b64 = PlatformCodecHelpers.base64Encode(bytes)
+        val jsBytes = bytes.toJsUint8Array()
         withIdbFallback(
             fallback = { memoryFallback[key] = bytes.copyOf() },
             idbOp = { onErr, onFinish ->
-                jsIdbExec("put", encodedKey, b64, { _, _, _ -> onFinish(Unit) }, onErr)
+                jsIdbExec("put", encodedKey, jsBytes, { _, _, _, _ -> onFinish(Unit) }, onErr)
             },
         )
         if (!useMemoryFallback) {
@@ -480,8 +497,8 @@ private class WasmBlobStorage : BlobStorage {
         val primary = withIdbFallback(
             fallback = { memoryFallback[key]?.copyOf() },
             idbOp = { onErr, onFinish ->
-                jsIdbExec("get", encodedKey, "", { found, b64, _ ->
-                    onFinish(if (found) PlatformCodecHelpers.base64Decode(b64) else null)
+                jsIdbExec("get", encodedKey, null, { found, _, bin, _ ->
+                    onFinish(if (found && bin != null) bin.toKotlinByteArray() else null)
                 }, onErr)
             },
         )
@@ -490,8 +507,8 @@ private class WasmBlobStorage : BlobStorage {
         return withIdbFallback(
             fallback = { null },
             idbOp = { onErr, onFinish ->
-                jsIdbExec("get", legacyKey, "", { found, b64, _ ->
-                    onFinish(if (found) PlatformCodecHelpers.base64Decode(b64) else null)
+                jsIdbExec("get", legacyKey, null, { found, _, bin, _ ->
+                    onFinish(if (found && bin != null) bin.toKotlinByteArray() else null)
                 }, onErr)
             },
         )
@@ -502,7 +519,7 @@ private class WasmBlobStorage : BlobStorage {
         val primary = withIdbFallback(
             fallback = { memoryFallback[key]?.size?.toLong() },
             idbOp = { onErr, onFinish ->
-                jsIdbExec("size", encodedKey, "", { found, _, bytes ->
+                jsIdbExec("size", encodedKey, null, { found, _, _, bytes ->
                     onFinish(if (found) bytes.toLong() else null)
                 }, onErr)
             },
@@ -512,7 +529,7 @@ private class WasmBlobStorage : BlobStorage {
         return withIdbFallback(
             fallback = { null },
             idbOp = { onErr, onFinish ->
-                jsIdbExec("size", legacyKey, "", { found, _, bytes ->
+                jsIdbExec("size", legacyKey, null, { found, _, _, bytes ->
                     onFinish(if (found) bytes.toLong() else null)
                 }, onErr)
             },
@@ -527,7 +544,7 @@ private class WasmBlobStorage : BlobStorage {
                 Unit
             },
             idbOp = { onErr, onFinish ->
-                jsIdbExec("delete", encodedKey, "", { _, _, _ -> onFinish(Unit) }, onErr)
+                jsIdbExec("delete", encodedKey, null, { _, _, _, _ -> onFinish(Unit) }, onErr)
             },
         )
         if (!useMemoryFallback && BlobKeyIndexCodec.isHashedStorageKey(encodedKey)) {
@@ -535,7 +552,7 @@ private class WasmBlobStorage : BlobStorage {
             withIdbFallback(
                 fallback = { Unit },
                 idbOp = { onErr, onFinish ->
-                    jsIdbExec("delete", legacyKey, "", { _, _, _ -> onFinish(Unit) }, onErr)
+                    jsIdbExec("delete", legacyKey, null, { _, _, _, _ -> onFinish(Unit) }, onErr)
                 },
             )
             keyIndex.removeIfHashed(encodedKey)
@@ -551,7 +568,7 @@ private class WasmBlobStorage : BlobStorage {
         val physicalNames = withIdbFallback(
             fallback = { emptyList() },
             idbOp = { onErr, onFinish ->
-                jsIdbExec("keys", "", "", { _, joined, _ ->
+                jsIdbExec("keys", "", null, { _, joined, _, _ ->
                     onFinish(if (joined.isEmpty()) emptyList() else joined.split('\n'))
                 }, onErr)
             },
@@ -578,14 +595,14 @@ private class WasmBlobStorage : BlobStorage {
                     .sumOf { it.value.size.toLong() }
             },
             idbOp = { onErr, onFinish ->
-                jsIdbExec("totalBytes", "", "", { _, _, bytes -> onFinish(bytes.toLong()) }, onErr)
+                jsIdbExec("totalBytes", "", null, { _, _, _, bytes -> onFinish(bytes.toLong()) }, onErr)
             },
         )
         if (useMemoryFallback) return total
         val indexSize = withIdbFallback(
             fallback = { 0L },
             idbOp = { onErr, onFinish ->
-                jsIdbExec("size", BlobKeyIndexCodec.INDEX_FILE_NAME, "", { found, _, bytes ->
+                jsIdbExec("size", BlobKeyIndexCodec.INDEX_FILE_NAME, null, { found, _, _, bytes ->
                     onFinish(if (found) bytes.toLong() else 0L)
                 }, onErr)
             },
