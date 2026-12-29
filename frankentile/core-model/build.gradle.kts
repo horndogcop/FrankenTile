@@ -51,7 +51,16 @@ abstract class GenerateBuildInfoTask : DefaultTask() {
 }
 
 val appVersionProvider = providers.gradleProperty("frankentile.versionName")
-val appVersionCodeProvider = providers.gradleProperty("frankentile.versionCode").map { it.trim().toInt() }
+val appVersionCodeProvider = providers.gradleProperty("frankentile.versionCode")
+    .map { it.trim().toInt() }
+    .orElse(
+        providers.exec {
+            commandLine("git", "rev-list", "--count", "HEAD")
+            isIgnoreExitValue = true
+        }.standardOutput.asText.map { out ->
+            out.trim().toIntOrNull()?.takeIf { it > 0 } ?: 1
+        },
+    )
 val generateBuildInfo = tasks.register<GenerateBuildInfoTask>("generateBuildInfo") {
     appVersion.set(appVersionProvider)
     appVersionCode.set(appVersionCodeProvider)
