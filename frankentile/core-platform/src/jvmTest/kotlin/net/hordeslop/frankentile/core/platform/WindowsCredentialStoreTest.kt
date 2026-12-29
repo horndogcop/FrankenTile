@@ -2,7 +2,7 @@
 
 package net.hordeslop.frankentile.core.platform
 
-import com.sun.jna.Pointer
+import com.sun.jna.Native
 import kotlinx.coroutines.test.runTest
 import java.nio.file.Files
 import kotlin.test.Test
@@ -162,7 +162,7 @@ class WindowsCredentialStoreTest {
         assertFalse(isWindowsOs("Linux"))
 
         // Verify Win32 CREDENTIALW struct layout matches wincred.h on 64-bit ABIs.
-        val expectedSize = if (Pointer.SIZE == 8) 80 else 52
+        val expectedSize = if (Native.POINTER_SIZE == 8) 80 else 52
         assertEquals(expectedSize, WinCredential().size())
         assertEquals(8, WinFileTime().size())
     }
