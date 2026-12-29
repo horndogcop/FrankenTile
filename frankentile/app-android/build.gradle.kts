@@ -18,7 +18,17 @@ android {
         applicationId = "net.hordeslop.frankentile"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = providers.gradleProperty("frankentile.versionCode").get().trim().toInt()
+        val commitVersionCode = providers.gradleProperty("frankentile.versionCode")
+            .map { it.trim().toInt() }
+            .orElse(
+                providers.exec {
+                    commandLine("git", "rev-list", "--count", "HEAD")
+                    isIgnoreExitValue = true
+                }.standardOutput.asText.map { out ->
+                    out.trim().toIntOrNull()?.takeIf { it > 0 } ?: 1
+                },
+            )
+        versionCode = commitVersionCode.get()
         versionName = providers.gradleProperty("frankentile.versionName").get().trim()
     }
 
