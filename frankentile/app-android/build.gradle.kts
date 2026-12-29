@@ -18,8 +18,8 @@ android {
         applicationId = "net.hordeslop.frankentile"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = providers.gradleProperty("frankentile.versionName").get()
+        versionCode = providers.gradleProperty("frankentile.versionCode").get().trim().toInt()
+        versionName = providers.gradleProperty("frankentile.versionName").get().trim()
     }
 
     buildTypes {

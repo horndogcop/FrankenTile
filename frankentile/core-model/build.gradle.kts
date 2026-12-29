@@ -17,6 +17,9 @@ abstract class GenerateBuildInfoTask : DefaultTask() {
     @get:Input
     abstract val appVersion: Property<String>
 
+    @get:Input
+    abstract val appVersionCode: Property<Int>
+
     @get:OutputDirectory
     abstract val outputDir: DirectoryProperty
 
@@ -25,6 +28,10 @@ abstract class GenerateBuildInfoTask : DefaultTask() {
         val version = appVersion.get().trim()
         if (!Regex("""^\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$""").matches(version)) {
             throw GradleException("Invalid frankentile.versionName '$version'")
+        }
+        val versionCode = appVersionCode.get()
+        if (versionCode <= 0) {
+            throw GradleException("Invalid frankentile.versionCode '$versionCode'")
         }
         val outFile = outputDir.file("net/hordeslop/frankentile/core/model/FrankenTileBuildInfo.kt").get().asFile
         outFile.parentFile.mkdirs()
@@ -35,6 +42,7 @@ abstract class GenerateBuildInfoTask : DefaultTask() {
 
             internal object FrankenTileBuildInfo {
                 const val APP_VERSION: String = "$version"
+                const val APP_VERSION_CODE: Int = $versionCode
             }
             """.trimIndent() + "\n",
             Charsets.UTF_8,
@@ -43,8 +51,10 @@ abstract class GenerateBuildInfoTask : DefaultTask() {
 }
 
 val appVersionProvider = providers.gradleProperty("frankentile.versionName")
+val appVersionCodeProvider = providers.gradleProperty("frankentile.versionCode").map { it.trim().toInt() }
 val generateBuildInfo = tasks.register<GenerateBuildInfoTask>("generateBuildInfo") {
     appVersion.set(appVersionProvider)
+    appVersionCode.set(appVersionCodeProvider)
     outputDir.set(layout.buildDirectory.dir("generated/source/frankentileVersion/commonMain/kotlin"))
 }
 

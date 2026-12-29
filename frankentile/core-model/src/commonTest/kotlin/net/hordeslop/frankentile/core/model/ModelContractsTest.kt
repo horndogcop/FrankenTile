@@ -382,6 +382,7 @@ class ModelContractsTest {
         val version = FrankenTileBuildInfo.APP_VERSION
         assertTrue(version.isNotBlank())
         assertNotEquals("0.1.0", version)
+        assertTrue(FrankenTileBuildInfo.APP_VERSION_CODE > 1)
         assertEquals("FrankenTile $version", ExportMetadata.DEFAULT_SOFTWARE)
         assertEquals(
             "FrankenTile:$version:https://github.com/horndogcop/frankentile",

@@ -43,25 +43,68 @@ tasks.register("checkLicenseHeaders") {
 
 tasks.register("checkVersionSync") {
     group = "verification"
-    description = "Verifies iosApp/Info.plist CFBundleShortVersionString matches frankentile.versionName."
+    description = "Verifies Android, Desktop, and iosApp/Info.plist version identifiers match gradle.properties."
 
     val canonicalVersion = providers.gradleProperty("frankentile.versionName")
+    val canonicalVersionCode = providers.gradleProperty("frankentile.versionCode")
     val infoPlist = layout.projectDirectory.file("iosApp/Info.plist")
+    val androidGradle = layout.projectDirectory.file("app-android/build.gradle.kts")
+    val desktopGradle = layout.projectDirectory.file("app-desktop/build.gradle.kts")
     inputs.property("canonicalVersion", canonicalVersion)
+    inputs.property("canonicalVersionCode", canonicalVersionCode)
     inputs.file(infoPlist)
+    inputs.file(androidGradle)
+    inputs.file(desktopGradle)
 
     doLast {
-        val expected = canonicalVersion.get().trim()
+        val expectedVersion = canonicalVersion.get().trim()
+        if (!Regex("""^\d+\.\d+\.\d+([.-][0-9A-Za-z.-]+)?$""").matches(expectedVersion)) {
+            throw GradleException("Invalid frankentile.versionName '$expectedVersion' in gradle.properties.")
+        }
+        val expectedCode = canonicalVersionCode.get().trim().toIntOrNull()
+            ?: throw GradleException("Invalid integer frankentile.versionCode '${canonicalVersionCode.get()}' in gradle.properties.")
+        if (expectedCode <= 0) {
+            throw GradleException("frankentile.versionCode must be > 0, got $expectedCode.")
+        }
+
         val plistText = infoPlist.asFile.readText(Charsets.UTF_8)
-        val match = Regex(
+        val shortVersionMatch = Regex(
             """<key>CFBundleShortVersionString</key>\s*<string>([^<]+)</string>""",
         ).find(plistText)
             ?: throw GradleException("Could not find CFBundleShortVersionString in iosApp/Info.plist")
-        val actual = match.groupValues[1].trim()
-        if (actual != expected) {
+        val actualShortVersion = shortVersionMatch.groupValues[1].trim()
+        if (actualShortVersion != expectedVersion) {
             throw GradleException(
-                "iosApp/Info.plist CFBundleShortVersionString ('$actual') does not match " +
-                    "frankentile.versionName ('$expected') in gradle.properties.",
+                "iosApp/Info.plist CFBundleShortVersionString ('$actualShortVersion') does not match " +
+                    "frankentile.versionName ('$expectedVersion') in gradle.properties.",
+            )
+        }
+
+        val bundleVersionMatch = Regex(
+            """<key>CFBundleVersion</key>\s*<string>([^<]+)</string>""",
+        ).find(plistText)
+            ?: throw GradleException("Could not find CFBundleVersion in iosApp/Info.plist")
+        val actualBundleVersion = bundleVersionMatch.groupValues[1].trim()
+        if (actualBundleVersion != expectedCode.toString()) {
+            throw GradleException(
+                "iosApp/Info.plist CFBundleVersion ('$actualBundleVersion') does not match " +
+                    "frankentile.versionCode ('$expectedCode') in gradle.properties.",
+            )
+        }
+
+        val androidText = androidGradle.asFile.readText(Charsets.UTF_8)
+        if (!androidText.contains("gradleProperty(\"frankentile.versionName\")") ||
+            !androidText.contains("gradleProperty(\"frankentile.versionCode\")")
+        ) {
+            throw GradleException(
+                "app-android/build.gradle.kts must derive both versionName and versionCode from gradle.properties.",
+            )
+        }
+
+        val desktopText = desktopGradle.asFile.readText(Charsets.UTF_8)
+        if (!desktopText.contains("gradleProperty(\"frankentile.versionName\")")) {
+            throw GradleException(
+                "app-desktop/build.gradle.kts must derive packageVersion from gradle.properties.",
             )
         }
     }
