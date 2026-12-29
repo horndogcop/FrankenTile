@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  packages: read
 
 defaults:
   run:
@@ -23,6 +24,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Build Android APKs (Debug & R8 Release)
         working-directory: frankentile
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gradle --configuration-cache :app-android:assembleDebug :app-android:assembleRelease
       - name: Sign, verify, and collect Android APKs
         working-directory: frankentile
@@ -94,6 +98,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Build Wasm production distribution
         working-directory: frankentile
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gradle --configuration-cache :app-wasm:wasmJsBrowserDistribution
           mkdir -p "${GITHUB_WORKSPACE}/dist"
@@ -114,6 +121,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Build portable Desktop Uber JAR and Debian package
         working-directory: frankentile
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gradle --configuration-cache :app-desktop:packageUberJarForCurrentOS :app-desktop:packageDeb
           mkdir -p ../dist
@@ -136,6 +146,9 @@ jobs:
       - name: Build Windows MSI installer
         shell: bash
         working-directory: frankentile
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gradle --configuration-cache :app-desktop:packageMsi
           mkdir -p ../dist

@@ -11,6 +11,7 @@ on:
 permissions:
   actions: read
   contents: read
+  packages: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
@@ -248,6 +249,9 @@ jobs:
 
       - name: Verify license headers, version sync, common tests, and Desktop compilation
         working-directory: frankentile
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gradle --configuration-cache \
             checkLicenseHeaders \
@@ -279,6 +283,9 @@ jobs:
 
       - name: Assemble Android Debug, Release (R8), Lint, and Unit Tests
         working-directory: frankentile
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gradle --configuration-cache \
             :app-android:assembleDebug \
@@ -393,6 +400,9 @@ jobs:
       - name: Test Wasm modules and build production distribution
         if: steps.wasm_state.outputs.restored != 'true'
         working-directory: frankentile
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           CHROME_BIN="${CHROME_BIN:-$(command -v google-chrome || command -v chromium-browser || command -v chromium || true)}"
@@ -458,6 +468,9 @@ jobs:
 
       - name: Build iOS Simulator framework and verify iosApp Swift & plist
         working-directory: frankentile
+        env:
+          GITHUB_ACTOR: ${{ github.actor }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           gradle --configuration-cache :composeApp:linkDebugFrameworkIosSimulatorArm64

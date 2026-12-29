@@ -10,6 +10,7 @@ kotlin {
             api(projects.coreModel)
             api(projects.corePlatform)
             implementation(libs.kotlinx.coroutines.core)
+            implementation(libs.hordeslop.resamplers)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
