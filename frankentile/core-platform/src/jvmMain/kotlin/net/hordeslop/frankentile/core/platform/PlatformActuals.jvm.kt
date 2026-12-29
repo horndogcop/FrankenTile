@@ -3,6 +3,8 @@
 package net.hordeslop.frankentile.core.platform
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.hordeslop.frankentile.core.model.ExportConfig
 import net.hordeslop.frankentile.core.model.ImageMetadata
@@ -24,6 +26,7 @@ import java.nio.file.Path
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
@@ -338,20 +341,81 @@ internal class JvmClipboardBridge : ClipboardBridge {
 
 internal class JvmSecureKeyStore(
     private val keyFile: Path = resolveJvmAppDir().resolve("api.key"),
+    private val credentialBackend: WindowsCredentialBackend? = defaultWindowsCredentialBackend,
+    private val onFallbackStateChanged: ((Boolean) -> Unit)? = null,
 ) : SecureKeyStore {
-    override suspend fun readApiKey(): String? = withContext(Dispatchers.IO) {
-        if (!Files.exists(keyFile)) return@withContext null
-        runSuspendCatching { Files.readString(keyFile, Charsets.UTF_8).trim().ifEmpty { null } }.getOrNull()
+    private val mutex = Mutex()
+
+    private fun readLegacyFile(): String? {
+        if (!Files.exists(keyFile)) return null
+        return runCatching { Files.readString(keyFile, Charsets.UTF_8).trim().ifEmpty { null } }.getOrNull()
     }
 
-    override suspend fun writeApiKey(key: String) = withContext(Dispatchers.IO) {
-        writeBytesAtomically(keyFile, key.trim().toByteArray(Charsets.UTF_8))
-        applyOwnerOnlyPermissions(keyFile)
+    private fun deleteLegacyFileSafely() {
+        runCatching { Files.deleteIfExists(keyFile) }
     }
 
-    override suspend fun clearApiKey() = withContext(Dispatchers.IO) {
-        Files.deleteIfExists(keyFile)
-        Unit
+    override suspend fun readApiKey(): String? = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val backend = credentialBackend ?: return@withContext readLegacyFile()
+            when (val result = backend.read()) {
+                is CredentialReadResult.Found -> {
+                    onFallbackStateChanged?.invoke(false)
+                    val trimmed = result.secret.trim().ifEmpty { null }
+                    if (trimmed != null && readLegacyFile() == trimmed) {
+                        deleteLegacyFileSafely()
+                    }
+                    trimmed
+                }
+                CredentialReadResult.NotFound -> {
+                    val legacy = readLegacyFile() ?: return@withContext null
+                    if (backend.write(legacy)) {
+                        onFallbackStateChanged?.invoke(false)
+                        deleteLegacyFileSafely()
+                    } else {
+                        onFallbackStateChanged?.invoke(true)
+                    }
+                    legacy
+                }
+                CredentialReadResult.Unavailable -> {
+                    onFallbackStateChanged?.invoke(true)
+                    readLegacyFile()
+                }
+            }
+        }
+    }
+
+    override suspend fun writeApiKey(key: String) = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val trimmed = key.trim()
+            if (trimmed.isEmpty()) {
+                val clearedNative = credentialBackend?.let { backend ->
+                    runCatching { backend.delete() }.getOrDefault(false)
+                } ?: true
+                deleteLegacyFileSafely()
+                if (clearedNative) onFallbackStateChanged?.invoke(false)
+                return@withContext
+            }
+            val backend = credentialBackend
+            if (backend != null) {
+                if (backend.write(trimmed)) {
+                    onFallbackStateChanged?.invoke(false)
+                    deleteLegacyFileSafely()
+                    return@withContext
+                }
+                onFallbackStateChanged?.invoke(true)
+            }
+            writeBytesAtomically(keyFile, trimmed.toByteArray(Charsets.UTF_8))
+            applyOwnerOnlyPermissions(keyFile)
+        }
+    }
+
+    override suspend fun clearApiKey() = mutex.withLock {
+        withContext(Dispatchers.IO) {
+            credentialBackend?.let { backend -> runCatching { backend.delete() } }
+            Files.deleteIfExists(keyFile)
+            Unit
+        }
     }
 }
 
@@ -457,7 +521,15 @@ internal class JvmAtomicTextStore(
 actual fun createPlatformImageCodec(): ImageCodec = JvmImageCodec()
 actual fun createPlatformFileBridge(): FileBridge = JvmFileBridge()
 actual fun createPlatformClipboardBridge(): ClipboardBridge = JvmClipboardBridge()
-actual fun createPlatformSecureKeyStore(): SecureKeyStore = JvmSecureKeyStore()
+private val defaultWindowsCredentialBackend: WindowsCredentialBackend? by lazy {
+    if (isWindowsOs()) JnaWindowsCredentialBackend() else null
+}
+private val windowsCredentialFallbackActive = AtomicBoolean(false)
+
+actual fun createPlatformSecureKeyStore(): SecureKeyStore = JvmSecureKeyStore(
+    credentialBackend = defaultWindowsCredentialBackend,
+    onFallbackStateChanged = { windowsCredentialFallbackActive.set(it) },
+)
 actual fun createPlatformBlobStorage(): BlobStorage = JvmBlobStorage()
 actual fun createPlatformAtomicTextStore(): AtomicTextStore = JvmAtomicTextStore()
 actual fun createPlatformBackgroundGuard(): BackgroundGuard = NoOpBackgroundGuard
@@ -466,5 +538,9 @@ actual fun createPlatformClock(): PlatformClock = object : PlatformClock {
     override fun nowEpochMillis(): Long = System.currentTimeMillis()
 }
 actual fun createPlatformLogger(): PlatformLogger = SimpleLogger("JVM")
-actual fun platformKeyStorageNote(): String? = null
+actual fun platformKeyStorageNote(): String? = resolveJvmKeyStorageNote(
+    isWindows = isWindowsOs(),
+    windowsStoreAvailable = defaultWindowsCredentialBackend?.isAvailable == true &&
+        !windowsCredentialFallbackActive.get(),
+)
 actual fun platformArtifactStorageDescription(): String = "Local application data directory"

@@ -17,6 +17,7 @@ androidx-lifecycle = "2.11.0"
 androidx-activity-compose = "1.13.1"
 androidx-core-ktx = "1.20.0"
 resamplers = "0.1.0"
+jna = "5.19.1"
 
 [libraries]
 # Gradle plugins (for :build-logic)
@@ -52,6 +53,9 @@ androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidx
 
 # HordeSlop libraries
 hordeslop-resamplers = { module = "net.hordeslop:resamplers", version.ref = "resamplers" }
+
+# Windows Credential Manager native bindings (JVM desktop only)
+jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 
 # Testing
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
