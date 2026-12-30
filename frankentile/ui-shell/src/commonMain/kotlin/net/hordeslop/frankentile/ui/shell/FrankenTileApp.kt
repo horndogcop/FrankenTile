@@ -2,10 +2,10 @@
 
 package net.hordeslop.frankentile.ui.shell
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -34,6 +34,7 @@ import net.hordeslop.frankentile.feature.history.HistoryUiState
 import net.hordeslop.frankentile.feature.settings.SettingsScreen
 import net.hordeslop.frankentile.feature.settings.SettingsUiState
 import net.hordeslop.frankentile.ui.design.FrankenTileTheme
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.dismissKeyboardOnTap
 import net.hordeslop.frankentile.ui.design.formatBytes
 
@@ -137,12 +138,16 @@ fun FrankenTileApp(
     )
 
     val effectiveTheme = themeMode ?: settings.themeMode
-    FrankenTileTheme(themeMode = effectiveTheme, systemDark = systemDark) {
-        Surface(
+    FrankenTileTheme(
+        themeMode = effectiveTheme,
+        visualStyle = settings.visualStyle,
+        systemDark = systemDark,
+    ) {
+        Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(LocalFrankenTileSkin.current.palette.windowBackground)
                 .dismissKeyboardOnTap(),
-            color = MaterialTheme.colorScheme.background,
         ) {
             FrankenTileNavigationShell(
                 destination = controller.destination,
