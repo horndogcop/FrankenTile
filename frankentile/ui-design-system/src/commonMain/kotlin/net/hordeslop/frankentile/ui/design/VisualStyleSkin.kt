@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import net.hordeslop.frankentile.core.model.VisualStyle
 
 /**
@@ -275,17 +276,144 @@ fun modernFrankenTileSkin(isDark: Boolean): FrankenTileSkin = FrankenTileSkin(
     renderer = ModernSkinRenderer,
 )
 
+val Win32LightPalette = FrankenTilePalette(
+    windowBackground = Color(0xFFFFFFFF),
+    surface = Color(0xFFC0C0C0),
+    surfaceVariant = Color(0xFFDFDFDF),
+    surfaceSunken = Color(0xFFFFFFFF),
+    workspaceWell = Color(0xFF808080),
+    outline = Color(0xFF808080),
+    outlineVariant = Color(0xFFDFDFDF),
+    ink = Color(0xFF000000),
+    secondaryInk = Color(0xFF333333),
+    accent = Color(0xFF000080),
+    onAccent = Color(0xFFFFFFFF),
+    accentContainer = Color(0xFF000080),
+    onAccentContainer = Color(0xFFFFFFFF),
+    raisedHighlight = Color(0xFFFFFFFF),
+    raisedLight = Color(0xFFDFDFDF),
+    sunkenShadow = Color(0xFF808080),
+    sunkenDarkShadow = Color(0xFF000000),
+    activeTitleStart = Color(0xFF000080),
+    activeTitleEnd = Color(0xFF1084D0),
+    activeTitleText = Color(0xFFFFFFFF),
+    inactiveTitleStart = Color(0xFF808080),
+    inactiveTitleEnd = Color(0xFFB5B5B5),
+    inactiveTitleText = Color(0xFFD4D0C8),
+    selectionFill = Color(0xFF000080),
+    selectionText = Color(0xFFFFFFFF),
+    disabledInk = Color(0xFF808080),
+    disabledHighlight = Color(0xFFFFFFFF),
+    focusRect = Color(0xFF000000),
+    queued = Color(0xFF404040),
+    inFlight = Color(0xFF000080),
+    ready = Color(0xFF008000),
+    warning = Color(0xFF806000),
+    failed = Color(0xFF800000),
+)
+
+val Win32DarkPalette = FrankenTilePalette(
+    windowBackground = Color(0xFF14171C),
+    surface = Color(0xFF2B2F37),
+    surfaceVariant = Color(0xFF3B414D),
+    surfaceSunken = Color(0xFF14171C),
+    workspaceWell = Color(0xFF14171C),
+    outline = Color(0xFF1A1D23),
+    outlineVariant = Color(0xFF3B414D),
+    ink = Color(0xFFECEFF4),
+    secondaryInk = Color(0xFFB5BCC9),
+    accent = Color(0xFF1E40AF),
+    onAccent = Color(0xFFECEFF4),
+    accentContainer = Color(0xFF1E40AF),
+    onAccentContainer = Color(0xFFECEFF4),
+    raisedHighlight = Color(0xFF525968),
+    raisedLight = Color(0xFF3B414D),
+    sunkenShadow = Color(0xFF1A1D23),
+    sunkenDarkShadow = Color(0xFF0A0C0F),
+    activeTitleStart = Color(0xFF0A246A),
+    activeTitleEnd = Color(0xFF1E40AF),
+    activeTitleText = Color(0xFFFFFFFF),
+    inactiveTitleStart = Color(0xFF23272F),
+    inactiveTitleEnd = Color(0xFF323742),
+    inactiveTitleText = Color(0xFF9BA3B2),
+    selectionFill = Color(0xFF1E40AF),
+    selectionText = Color(0xFFECEFF4),
+    disabledInk = Color(0xFF6B7280),
+    disabledHighlight = Color(0xFF434A57),
+    focusRect = Color(0xFFECEFF4),
+    queued = Color(0xFF9BA3B2),
+    inFlight = Color(0xFF60A5FA),
+    ready = Color(0xFF4ADE80),
+    warning = Color(0xFFFBBF24),
+    failed = Color(0xFFF87171),
+)
+
+val Win32Metrics = FrankenTileMetrics(
+    cardCornerRadius = 0.dp,
+    buttonCornerRadius = 0.dp,
+    fieldCornerRadius = 0.dp,
+    dialogCornerRadius = 0.dp,
+    mediaCornerRadius = 0.dp,
+    borderWidth = 1.dp,
+    bevelDepth = 2.dp,
+    screenPadding = 4.dp,
+    panelGap = 6.dp,
+    cardPadding = 8.dp,
+    sectionGap = 6.dp,
+    controlGap = 6.dp,
+    buttonGap = 6.dp,
+    buttonMinHeight = 26.dp,
+    chipMinHeight = 24.dp,
+    touchMinHitTarget = 48.dp,
+)
+
+val Win32Capabilities = FrankenTileCapabilities(
+    supportsCollapsibleContainers = false,
+    prefersPropertySheetSubTabs = true,
+    usesDesktopWindowChrome = true,
+    usesBeveledBorders = true,
+    usesSegmentedProgress = true,
+    usesCheckboxForSwitch = true,
+    usesDottedFocusRect = true,
+)
+
+/** Dense classic Win32 workstation typography (11–13sp sans, tight line heights). */
+fun win32Typography(): Typography {
+    val base = Typography()
+    return base.copy(
+        headlineSmall = base.headlineSmall.copy(fontSize = 14.sp, lineHeight = 18.sp),
+        titleLarge = base.titleLarge.copy(fontSize = 13.sp, lineHeight = 16.sp),
+        titleMedium = base.titleMedium.copy(fontSize = 12.sp, lineHeight = 15.sp),
+        titleSmall = base.titleSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
+        bodyLarge = base.bodyLarge.copy(fontSize = 12.sp, lineHeight = 16.sp),
+        bodyMedium = base.bodyMedium.copy(fontSize = 11.sp, lineHeight = 15.sp),
+        bodySmall = base.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp).withTabularNumerals(),
+        labelLarge = base.labelLarge.copy(fontSize = 11.sp, lineHeight = 14.sp).withTabularNumerals(),
+        labelMedium = base.labelMedium.copy(fontSize = 11.sp, lineHeight = 13.sp),
+        labelSmall = base.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp).withTabularNumerals(),
+    )
+}
+
+fun win32FrankenTileSkin(isDark: Boolean): FrankenTileSkin = FrankenTileSkin(
+    style = VisualStyle.CLASSIC_WIN32,
+    isDark = isDark,
+    palette = if (isDark) Win32DarkPalette else Win32LightPalette,
+    metrics = Win32Metrics,
+    capabilities = Win32Capabilities,
+    typography = win32Typography(),
+    icons = DefaultFrankenTileIcons,
+    renderer = ClassicWin32SkinRenderer,
+)
+
 /**
  * Resolves the active [FrankenTileSkin] for the selected [VisualStyle] and polarity.
- * New styles (such as Classic Win32 in #142) plug in here without changing feature screens.
  */
 fun resolveFrankenTileSkin(
     style: VisualStyle,
     isDark: Boolean,
 ): FrankenTileSkin = when (style) {
     VisualStyle.MODERN -> modernFrankenTileSkin(isDark)
-    // Classic Win32 skin renderer & bevel tokens arrive in #142; preserve selection safely until then.
-    VisualStyle.CLASSIC_WIN32 -> modernFrankenTileSkin(isDark).copy(style = VisualStyle.CLASSIC_WIN32)
+    VisualStyle.CLASSIC_WIN32 -> win32FrankenTileSkin(isDark)
 }
 
 val LocalFrankenTileSkin = staticCompositionLocalOf<FrankenTileSkin> {
