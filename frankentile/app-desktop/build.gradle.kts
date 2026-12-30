@@ -31,7 +31,7 @@ compose.desktop {
         mainClass = "net.hordeslop.frankentile.desktop.MainKt"
         nativeDistributions {
             packageName = "FrankenTile"
-            packageVersion = providers.gradleProperty("frankentile.versionName").get().trim()
+            packageVersion = providers.gradleProperty("frankentile.versionName").get().trim().substringBefore('-')
             description = "100% client-side tiled image upscaler for AI Horde"
             vendor = "FrankenTile"
             licenseFile.set(rootProject.file("../LICENSE-APACHE"))
