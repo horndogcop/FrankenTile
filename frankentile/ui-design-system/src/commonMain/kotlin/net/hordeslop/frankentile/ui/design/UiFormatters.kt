@@ -33,6 +33,7 @@ import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.model.VisualStyle
 import net.hordeslop.frankentile.core.model.toReadableMessage
 import net.hordeslop.frankentile.core.model.formatDecimal as coreFormatDecimal
 
@@ -84,6 +85,7 @@ fun FtKeyValueRow(
     value: String,
     modifier: Modifier = Modifier,
 ) {
+    val skin = LocalFrankenTileSkin.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -92,12 +94,12 @@ fun FtKeyValueRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = skin.palette.secondaryInk,
         )
         Text(
             text = value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+            color = skin.palette.ink,
         )
     }
 }
@@ -146,11 +148,12 @@ fun FtQuotaSummaryCard(
     modifier: Modifier = Modifier,
     includeActiveGenerations: Boolean = false,
 ) {
+    val skin = LocalFrankenTileSkin.current
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        shape = RoundedCornerShape(skin.metrics.fieldCornerRadius),
+        color = skin.palette.surfaceVariant.copy(alpha = 0.45f),
+        border = BorderStroke(skin.metrics.borderWidth, skin.palette.outline),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -205,6 +208,11 @@ fun ThemeMode.displayLabel(): String = when (this) {
     ThemeMode.SYSTEM -> "System"
     ThemeMode.DARK -> "Dark"
     ThemeMode.LIGHT -> "Light"
+}
+
+fun VisualStyle.displayLabel(): String = when (this) {
+    VisualStyle.MODERN -> "Modern"
+    VisualStyle.CLASSIC_WIN32 -> "Classic Win32"
 }
 
 fun ExportFormat.displayLabel(): String = when (this) {

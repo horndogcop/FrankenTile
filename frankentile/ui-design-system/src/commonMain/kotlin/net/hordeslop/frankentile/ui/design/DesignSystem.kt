@@ -2,112 +2,51 @@
 
 package net.hordeslop.frankentile.ui.design
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
-import com.mohamedrejeb.calf.ui.toggle.AdaptiveSwitch
 import net.hordeslop.frankentile.core.model.ConfigFeedbackSeverity
+import net.hordeslop.frankentile.core.model.EditorTabPlacement
+import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ThemeMode
+import net.hordeslop.frankentile.core.model.VisualStyle
 
 object FrankenTileColors {
-    val DarkCanvas = Color(0xFF111316)
-    val DarkSurface = Color(0xFF181B20)
-    val DarkHairline = Color(0xFF2A2F38)
-    val DarkInk = Color(0xFFECEFF4)
-    val DarkSecondaryInk = Color(0xFF9BA3B2)
-    val DarkAccent = Color(0xFF2DD4BF)
+    val DarkCanvas = ModernDarkPalette.windowBackground
+    val DarkSurface = ModernDarkPalette.surface
+    val DarkHairline = ModernDarkPalette.outline
+    val DarkInk = ModernDarkPalette.ink
+    val DarkSecondaryInk = ModernDarkPalette.secondaryInk
+    val DarkAccent = ModernDarkPalette.accent
 
-    val LightCanvas = Color(0xFFF3F4F6)
-    val LightSurface = Color(0xFFFFFFFF)
-    val LightHairline = Color(0xFFE0E4EA)
-    val LightInk = Color(0xFF14171C)
-    val LightSecondaryInk = Color(0xFF5A6373)
-    val LightAccent = Color(0xFF0F766E)
+    val LightCanvas = ModernLightPalette.windowBackground
+    val LightSurface = ModernLightPalette.surface
+    val LightHairline = ModernLightPalette.outline
+    val LightInk = ModernLightPalette.ink
+    val LightSecondaryInk = ModernLightPalette.secondaryInk
+    val LightAccent = ModernLightPalette.accent
 
-    val Queued = Color(0xFF64748B)
-    val InFlight = Color(0xFF38BDF8)
-    val Ready = Color(0xFF22C55E)
-    val Warning = Color(0xFFF59E0B)
-    val Failed = Color(0xFFEF4444)
+    val Queued = ModernDarkPalette.queued
+    val InFlight = ModernDarkPalette.inFlight
+    val Ready = ModernDarkPalette.ready
+    val Warning = ModernDarkPalette.warning
+    val Failed = ModernDarkPalette.failed
 }
-
-private val DarkPalette = darkColorScheme(
-    primary = FrankenTileColors.DarkAccent,
-    onPrimary = Color(0xFF08201D),
-    background = FrankenTileColors.DarkCanvas,
-    surface = FrankenTileColors.DarkSurface,
-    surfaceVariant = Color(0xFF1F242C),
-    outline = FrankenTileColors.DarkHairline,
-    onBackground = FrankenTileColors.DarkInk,
-    onSurface = FrankenTileColors.DarkInk,
-    onSurfaceVariant = FrankenTileColors.DarkSecondaryInk,
-    error = FrankenTileColors.Failed,
-)
-
-private val LightPalette = lightColorScheme(
-    primary = FrankenTileColors.LightAccent,
-    onPrimary = Color(0xFFFFFFFF),
-    background = FrankenTileColors.LightCanvas,
-    surface = FrankenTileColors.LightSurface,
-    surfaceVariant = Color(0xFFE8ECF1),
-    outline = FrankenTileColors.LightHairline,
-    onBackground = FrankenTileColors.LightInk,
-    onSurface = FrankenTileColors.LightInk,
-    onSurfaceVariant = FrankenTileColors.LightSecondaryInk,
-    error = Color(0xFFDC2626),
-)
 
 @Composable
 fun FrankenTileTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
+    visualStyle: VisualStyle = VisualStyle.MODERN,
     systemDark: Boolean = true,
     content: @Composable () -> Unit,
 ) {
@@ -116,10 +55,14 @@ fun FrankenTileTheme(
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
     }
-    MaterialTheme(
-        colorScheme = if (useDark) DarkPalette else LightPalette,
-        content = content,
-    )
+    val skin = resolveFrankenTileSkin(style = visualStyle, isDark = useDark)
+    CompositionLocalProvider(LocalFrankenTileSkin provides skin) {
+        MaterialTheme(
+            colorScheme = skin.palette.toMaterialColorScheme(isDark = useDark),
+            typography = skin.typography,
+            content = content,
+        )
+    }
 }
 
 @Composable
@@ -129,14 +72,12 @@ fun FtButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Button(
+    LocalFrankenTileSkin.current.renderer.Button(
+        label = label,
         onClick = onClick,
+        modifier = modifier,
         enabled = enabled,
-        shape = RoundedCornerShape(8.dp),
-        modifier = modifier.heightIn(min = 48.dp),
-    ) {
-        Text(text = label)
-    }
+    )
 }
 
 @Composable
@@ -146,15 +87,44 @@ fun FtOutlinedButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    OutlinedButton(
+    LocalFrankenTileSkin.current.renderer.OutlinedButton(
+        label = label,
         onClick = onClick,
+        modifier = modifier,
         enabled = enabled,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = modifier.heightIn(min = 48.dp),
-    ) {
-        Text(text = label)
-    }
+    )
+}
+
+@Composable
+fun FtIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    LocalFrankenTileSkin.current.renderer.IconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
+
+@Composable
+fun FtTextButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    LocalFrankenTileSkin.current.renderer.TextButton(
+        label = label,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+    )
 }
 
 @Composable
@@ -164,7 +134,7 @@ fun FtSwitch(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    AdaptiveSwitch(
+    LocalFrankenTileSkin.current.renderer.Switch(
         checked = checked,
         onCheckedChange = onCheckedChange,
         modifier = modifier,
@@ -175,20 +145,14 @@ fun FtSwitch(
 @Composable
 fun FtSurfaceCard(
     modifier: Modifier = Modifier,
+    title: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            content = content,
-        )
-    }
+    LocalFrankenTileSkin.current.renderer.SurfaceContainer(
+        modifier = modifier,
+        title = title,
+        content = content,
+    )
 }
 
 @Composable
@@ -196,20 +160,10 @@ fun FtSectionHeader(
     title: String,
     subtitle: String? = null,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            modifier = Modifier.semantics { heading() },
-        )
-        if (!subtitle.isNullOrBlank()) {
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    LocalFrankenTileSkin.current.renderer.SectionHeader(
+        title = title,
+        subtitle = subtitle,
+    )
 }
 
 @Composable
@@ -218,24 +172,11 @@ fun FtBanner(
     isError: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val border = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics {
-                liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
-            },
-        color = border.copy(alpha = 0.12f),
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, border.copy(alpha = 0.55f)),
-    ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        )
-    }
+    LocalFrankenTileSkin.current.renderer.Banner(
+        message = message,
+        isError = isError,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -245,51 +186,21 @@ fun <T> FtOptionRow(
     selected: T,
     optionLabel: (T) -> String,
     onSelect: (T) -> Unit,
+    optionEnabled: (T) -> Boolean = { true },
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            options.forEach { option ->
-                val isSelected = option == selected
-                OutlinedButton(
-                    onClick = { onSelect(option) },
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .semantics {
-                            this.selected = isSelected
-                            role = Role.RadioButton
-                        },
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            Color.Transparent
-                        },
-                        contentColor = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                    ),
-                ) {
-                    Text(text = optionLabel(option), style = MaterialTheme.typography.labelMedium)
-                }
-            }
-        }
+    val skin = LocalFrankenTileSkin.current
+    val items = options.map { opt ->
+        FtOptionItem(label = optionLabel(opt), enabled = optionEnabled(opt))
     }
+    skin.renderer.OptionRow(
+        label = label,
+        options = items,
+        selectedIndex = options.indexOf(selected),
+        onSelectIndex = { idx ->
+            if (idx in options.indices) onSelect(options[idx])
+        },
+        minHeightDp = skin.metrics.buttonMinHeight.value.toInt(),
+    )
 }
 
 @Composable
@@ -305,35 +216,34 @@ fun FtLabeledField(
     isError: Boolean = false,
     supportingText: String? = null,
 ) {
-    var passwordVisible by remember(isPassword) { mutableStateOf(false) }
-    OutlinedTextField(
+    LocalFrankenTileSkin.current.renderer.LabeledField(
+        label = label,
         value = value,
         onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = placeholder?.let { p -> { Text(p) } },
+        modifier = modifier,
+        placeholder = placeholder,
+        isPassword = isPassword,
         singleLine = singleLine,
+        keyboardType = keyboardType,
         isError = isError,
-        supportingText = supportingText?.let { msg -> { Text(msg) } },
-        visualTransformation = if (isPassword && !passwordVisible) {
-            PasswordVisualTransformation()
-        } else {
-            VisualTransformation.None
-        },
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        trailingIcon = if (isPassword) {
-            {
-                val toggleDescription = if (passwordVisible) "Hide $label" else "Show $label"
-                TextButton(
-                    onClick = { passwordVisible = !passwordVisible },
-                    modifier = Modifier.semantics { contentDescription = toggleDescription },
-                ) {
-                    Text(if (passwordVisible) "Hide" else "Show")
-                }
-            }
-        } else {
-            null
-        },
-        modifier = modifier.fillMaxWidth(),
+        supportingText = supportingText,
+    )
+}
+
+@Composable
+fun FtSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    LocalFrankenTileSkin.current.renderer.Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        modifier = modifier,
+        enabled = enabled,
     )
 }
 
@@ -353,115 +263,151 @@ fun FtSliderNumericField(
     selectedPreset: Int? = null,
     onSelectPreset: ((Int) -> Unit)? = null,
 ) {
-    val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
-    val isWarning = feedbackSeverity == ConfigFeedbackSeverity.WARNING
-    val fieldColors = when (feedbackSeverity) {
-        ConfigFeedbackSeverity.WARNING -> OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = FrankenTileColors.Warning,
-            unfocusedBorderColor = FrankenTileColors.Warning,
-            focusedLabelColor = FrankenTileColors.Warning,
-            unfocusedLabelColor = FrankenTileColors.Warning,
-            cursorColor = FrankenTileColors.Warning,
-        )
-        else -> OutlinedTextFieldDefaults.colors()
-    }
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Slider(
-                value = sliderValue.coerceIn(sliderRange.start, sliderRange.endInclusive),
-                onValueChange = onSliderValueChange,
-                valueRange = sliderRange,
-                modifier = Modifier
-                    .weight(1f)
-                    .semantics {
-                        contentDescription = label
-                        stateDescription = "${valueText.ifBlank { "0" }} $unitLabel"
-                    },
-            )
-            OutlinedTextField(
-                value = valueText,
-                onValueChange = onValueTextChange,
-                singleLine = true,
-                isError = isError,
-                colors = fieldColors,
-                suffix = { Text(unitLabel, style = MaterialTheme.typography.labelMedium) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier
-                    .width(120.dp)
-                    .semantics { contentDescription = "$label manual input" },
-            )
-        }
-        if (quickPresets.isNotEmpty() && onSelectPreset != null) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                quickPresets.forEach { preset ->
-                    val isSelected = selectedPreset == preset
-                    OutlinedButton(
-                        onClick = { onSelectPreset(preset) },
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier
-                            .heightIn(min = 40.dp)
-                            .semantics {
-                                this.selected = isSelected
-                                role = Role.RadioButton
-                            },
-                        border = BorderStroke(
-                            width = if (isSelected) 1.5.dp else 1.dp,
-                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-                        ),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            } else {
-                                Color.Transparent
-                            },
-                            contentColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                        ),
-                    ) {
-                        Text(text = "$preset", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
-        }
-        if (!feedbackMessage.isNullOrBlank()) {
-            val messageColor = when (feedbackSeverity) {
-                ConfigFeedbackSeverity.ERROR -> MaterialTheme.colorScheme.error
-                ConfigFeedbackSeverity.WARNING -> FrankenTileColors.Warning
-                ConfigFeedbackSeverity.NONE -> MaterialTheme.colorScheme.onSurfaceVariant
-            }
-            Text(
-                text = feedbackMessage,
-                style = MaterialTheme.typography.bodySmall,
-                color = messageColor,
-                modifier = if (isError || isWarning) {
-                    Modifier.semantics {
-                        liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
-                    }
-                } else {
-                    Modifier
-                },
-            )
-        }
-    }
+    LocalFrankenTileSkin.current.renderer.SliderNumericField(
+        label = label,
+        valueText = valueText,
+        onValueTextChange = onValueTextChange,
+        sliderValue = sliderValue,
+        sliderRange = sliderRange,
+        onSliderValueChange = onSliderValueChange,
+        modifier = modifier,
+        unitLabel = unitLabel,
+        feedbackSeverity = feedbackSeverity,
+        feedbackMessage = feedbackMessage,
+        quickPresets = quickPresets,
+        selectedPreset = selectedPreset,
+        onSelectPreset = onSelectPreset,
+    )
+}
+
+@Composable
+fun FtDropdownTrigger(
+    isExpanded: Boolean,
+    contentDescription: String,
+    stateDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    LocalFrankenTileSkin.current.renderer.DropdownTrigger(
+        isExpanded = isExpanded,
+        contentDescription = contentDescription,
+        stateDescription = stateDescription,
+        onClick = onClick,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+fun FtDropdownPopup(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    LocalFrankenTileSkin.current.renderer.DropdownPopup(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+fun FtDropdownMenuRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    LocalFrankenTileSkin.current.renderer.DropdownMenuRow(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
+
+@Composable
+fun FtProgressBar(
+    modifier: Modifier = Modifier,
+    progress: Float? = null,
+) {
+    LocalFrankenTileSkin.current.renderer.ProgressBar(
+        progress = progress,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun FtTabBar(
+    selectedIndex: Int,
+    tabs: List<String>,
+    onSelectTab: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LocalFrankenTileSkin.current.renderer.TabBar(
+        selectedIndex = selectedIndex,
+        tabs = tabs,
+        onSelectTab = onSelectTab,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun FtPreviewWell(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    LocalFrankenTileSkin.current.renderer.PreviewWell(
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+fun FtThumbnailWell(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    LocalFrankenTileSkin.current.renderer.ThumbnailWell(
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+fun FtFooterBar(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    LocalFrankenTileSkin.current.renderer.FooterBar(
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+fun FtDivider(modifier: Modifier = Modifier) {
+    LocalFrankenTileSkin.current.renderer.Divider(modifier = modifier)
+}
+
+@Composable
+fun FtDialogFrame(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    LocalFrankenTileSkin.current.renderer.DialogFrame(
+        title = title,
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        content = content,
+    )
 }
 
 /** Confirmation dialog guarding destructive or interruptive user actions. */
@@ -474,28 +420,13 @@ fun FtConfirmDialog(
     onDismiss: () -> Unit,
     dismissLabel: String = "Keep",
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = title) },
-        text = { Text(text = message) },
-        confirmButton = {
-            Button(
-                onClick = onConfirm,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(confirmLabel)
-            }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(dismissLabel)
-            }
-        },
+    LocalFrankenTileSkin.current.renderer.ConfirmDialog(
+        title = title,
+        message = message,
+        confirmLabel = confirmLabel,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        dismissLabel = dismissLabel,
     )
 }
 
@@ -510,55 +441,39 @@ fun FtRenameDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var draft by remember(initialValue) { mutableStateOf(initialValue) }
-    val trimmed = draft.trim()
-    val isValid = trimmed.isNotEmpty()
+    LocalFrankenTileSkin.current.renderer.RenameDialog(
+        title = title,
+        initialValue = initialValue,
+        fieldLabel = fieldLabel,
+        helperText = helperText,
+        confirmLabel = confirmLabel,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+    )
+}
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(text = title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    label = { Text(fieldLabel) },
-                    singleLine = true,
-                    isError = !isValid,
-                    supportingText = if (!isValid) {
-                        { Text("Name cannot be blank.") }
-                    } else null,
-                    shape = RoundedCornerShape(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (!helperText.isNullOrBlank()) {
-                    Text(
-                        text = helperText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(trimmed) },
-                enabled = isValid,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text(confirmLabel)
-            }
-        },
-        dismissButton = {
-            OutlinedButton(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) {
-                Text("Cancel")
-            }
-        },
+@Composable
+fun FtNavigationShell(
+    destinations: List<FtNavDestination>,
+    selectedDestinationIndex: Int,
+    layoutMode: NavigationLayoutMode,
+    previousNonMenuLayoutMode: NavigationLayoutMode,
+    accountBadgeText: String,
+    onSelectDestinationIndex: (Int) -> Unit,
+    onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
+    onOpenApiKeyDialog: () -> Unit,
+    content: @Composable (EditorTabPlacement) -> Unit,
+) {
+    LocalFrankenTileSkin.current.renderer.NavigationShell(
+        destinations = destinations,
+        selectedDestinationIndex = selectedDestinationIndex,
+        layoutMode = layoutMode,
+        previousNonMenuLayoutMode = previousNonMenuLayoutMode,
+        accountBadgeText = accountBadgeText,
+        onSelectDestinationIndex = onSelectDestinationIndex,
+        onSelectLayoutMode = onSelectLayoutMode,
+        onOpenApiKeyDialog = onOpenApiKeyDialog,
+        content = content,
     )
 }
 
