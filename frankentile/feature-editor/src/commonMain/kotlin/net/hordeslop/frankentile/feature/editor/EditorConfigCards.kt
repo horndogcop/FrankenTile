@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +43,7 @@ import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
+import net.hordeslop.frankentile.ui.design.FtSlider
 import net.hordeslop.frankentile.ui.design.FtSliderNumericField
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
@@ -311,7 +311,7 @@ internal fun ModeConfigCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Slider(
+                FtSlider(
                     value = mode.denoisingStrength,
                     onValueChange = { raw ->
                         val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.05f, 0.95f)
@@ -453,7 +453,7 @@ internal fun ModeConfigCard(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Slider(
+                        FtSlider(
                             value = strength,
                             onValueChange = { raw ->
                                 val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(

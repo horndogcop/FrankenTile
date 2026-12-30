@@ -2,7 +2,6 @@
 
 package net.hordeslop.frankentile.feature.editor
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,17 +11,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -31,21 +26,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
 import net.hordeslop.frankentile.core.model.HordeModelInfo
+import net.hordeslop.frankentile.ui.design.FtDivider
+import net.hordeslop.frankentile.ui.design.FtDropdownPopup
+import net.hordeslop.frankentile.ui.design.FtDropdownTrigger
+import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtTextButton
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 
 private const val INITIAL_DROPDOWN_LIMIT = 60
 
@@ -94,90 +88,73 @@ internal fun SearchableI2iModelDropdown(
     val density = LocalDensity.current
     val menuWidth = with(density) { anchorWidthPx.toDp().coerceAtLeast(280.dp) }
 
+    val skin = LocalFrankenTileSkin.current
     Box(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { anchorWidthPx = it.width },
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .clickable {
-                    showAllMatches = false
-                    expanded = true
-                }
-                .semantics {
-                    role = Role.DropdownList
-                    contentDescription = "Select i2i model, current: $selectedModelName"
-                    stateDescription = if (expanded) "Expanded" else "Collapsed"
-                },
-            color = MaterialTheme.colorScheme.surface,
-            shape = RoundedCornerShape(8.dp),
-            border = BorderStroke(
-                width = if (expanded) 1.5.dp else 1.dp,
-                color = if (expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
-            ),
+        FtDropdownTrigger(
+            isExpanded = expanded,
+            contentDescription = "Select i2i model, current: $selectedModelName",
+            stateDescription = if (expanded) "Expanded" else "Collapsed",
+            onClick = {
+                showAllMatches = false
+                expanded = true
+            },
+            modifier = Modifier.fillMaxWidth(),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+            Column(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    val headerCaption = when {
-                        isLoadingModels -> "i2i Model · loading active models…"
-                        i2iModels.isNotEmpty() -> "i2i Model · ${i2iModels.size} compatible"
-                        else -> "i2i Model · tap Refresh Models to load"
-                    }
+                val headerCaption = when {
+                    isLoadingModels -> "i2i Model · loading active models…"
+                    i2iModels.isNotEmpty() -> "i2i Model · ${i2iModels.size} compatible"
+                    else -> "i2i Model · tap Refresh Models to load"
+                }
+                Text(
+                    text = headerCaption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = selectedModelName,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (selectedInfo != null) {
+                    val baselineLabel = HordeModelCompatibility.formatBaselineLabel(selectedInfo.baseline)
+                    val resLabel = selectedInfo.nativeResolution?.let { " · ${it}px" } ?: ""
+                    val nsfwLabel = if (selectedInfo.nsfw) " · NSFW" else ""
+                    val workerLabel = if (selectedInfo.workerCount == 0) "0w (offline)" else "${selectedInfo.workerCount}w"
                     Text(
-                        text = headerCaption,
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "$workerLabel · $baselineLabel$resLabel$nsfwLabel",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = selectedModelName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (selectedInfo != null) {
-                        val baselineLabel = HordeModelCompatibility.formatBaselineLabel(selectedInfo.baseline)
-                        val resLabel = selectedInfo.nativeResolution?.let { " · ${it}px" } ?: ""
-                        val nsfwLabel = if (selectedInfo.nsfw) " · NSFW" else ""
-                        val workerLabel = if (selectedInfo.workerCount == 0) "0w (offline)" else "${selectedInfo.workerCount}w"
+                    if (selectedInfo.workerCount == 0) {
                         Text(
-                            text = "$workerLabel · $baselineLabel$resLabel$nsfwLabel",
-                            style = MaterialTheme.typography.bodySmall,
+                            text = "No active workers online; jobs will wait until a worker supports this model.",
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
-                        if (selectedInfo.workerCount == 0) {
-                            Text(
-                                text = "No active workers online; jobs will wait until a worker supports this model.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 }
-                Text(
-                    text = if (expanded) "▴" else "▾",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
             }
+            Icon(
+                imageVector = if (expanded) skin.icons.expandLess else skin.icons.expandMore,
+                contentDescription = null,
+                tint = skin.palette.secondaryInk,
+                modifier = Modifier.size(20.dp),
+            )
         }
 
-        DropdownMenu(
+        FtDropdownPopup(
             expanded = expanded,
             onDismissRequest = { expanded = false },
             modifier = Modifier.width(menuWidth),
@@ -188,29 +165,32 @@ internal fun SearchableI2iModelDropdown(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = {
-                        searchQuery = it
-                        showAllMatches = false
-                    },
-                    label = { Text("Search i2i models") },
-                    placeholder = { Text("Name, SDXL, SD 1.5, Flux…") },
-                    singleLine = true,
-                    trailingIcon = if (searchQuery.isNotEmpty()) {
-                        {
-                            TextButton(onClick = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FtLabeledField(
+                        label = "Search i2i models",
+                        value = searchQuery,
+                        onValueChange = {
+                            searchQuery = it
+                            showAllMatches = false
+                        },
+                        placeholder = "Name, SDXL, SD 1.5, Flux…",
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (searchQuery.isNotEmpty()) {
+                        FtTextButton(
+                            label = "Clear",
+                            onClick = {
                                 searchQuery = ""
                                 showAllMatches = false
-                            }) {
-                                Text("Clear")
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                            },
+                        )
+                    }
+                }
 
                 val countSummary = when {
                     isLoadingModels && i2iModels.isEmpty() -> "Fetching models from AI Horde & models.aihorde.net…"
@@ -227,7 +207,7 @@ internal fun SearchableI2iModelDropdown(
                 )
             }
 
-            HorizontalDivider()
+            FtDivider()
 
             Column(
                 modifier = Modifier
@@ -324,7 +304,7 @@ internal fun SearchableI2iModelDropdown(
 
                 val customCandidate = searchQuery.trim()
                 if (customCandidate.isNotEmpty() && i2iModels.none { it.name.equals(customCandidate, ignoreCase = true) }) {
-                    HorizontalDivider()
+                    FtDivider()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

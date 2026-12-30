@@ -9,10 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,7 +29,9 @@ import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtConfirmDialog
+import net.hordeslop.frankentile.ui.design.FtFooterBar
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 
@@ -210,8 +209,8 @@ internal fun EditorActionBar(
                 if (activeState.failedTiles > 0) " · ${activeState.failedTiles} failed" else "",
         )
 
-        LinearProgressIndicator(
-            progress = { summary.fraction },
+        FtProgressBar(
+            progress = summary.fraction,
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -320,88 +319,82 @@ internal fun PinnedJobControlsFooter(
     val summary = summarizeJobControls(activeState)
     val progressDesc = "${activeState.completedTiles} of ${activeState.totalTiles} tiles complete"
 
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
-            if (isWideLayout) {
-                Row(
+    FtFooterBar(modifier = modifier) {
+        if (isWideLayout) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                FtProgressBar(
+                    progress = summary.fraction,
+                    modifier = Modifier
+                        .weight(1f)
+                        .semantics {
+                            contentDescription = "Upscale job progress"
+                            stateDescription = progressDesc
+                        },
+                )
+                JobActionButtonsRow(
+                    summary = summary,
+                    hasOutput = hasOutput,
+                    isBusy = isBusy,
+                    canShareOutput = canShareOutput,
+                    canCopyOutput = canCopyOutput,
+                    canOpenExternal = canOpenExternal,
+                    hasInput = hasInput,
+                    onStartUpscale = onStartUpscale,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onRequestCancel = { confirmCancel = true },
+                    onReStitchOffline = onReStitchOffline,
+                    onExportOutput = onExportOutput,
+                    onShareOutput = onShareOutput,
+                    onCopyOutput = onCopyOutput,
+                    onOpenInput = onOpenInput,
+                    onOpenOutput = onOpenOutput,
+                    onDuplicateJob = onDuplicateJob,
+                )
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FtProgressBar(
+                    progress = summary.fraction,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    LinearProgressIndicator(
-                        progress = { summary.fraction },
-                        modifier = Modifier
-                            .weight(1f)
-                            .semantics {
-                                contentDescription = "Upscale job progress"
-                                stateDescription = progressDesc
-                            },
-                    )
-                    JobActionButtonsRow(
-                        summary = summary,
-                        hasOutput = hasOutput,
-                        isBusy = isBusy,
-                        canShareOutput = canShareOutput,
-                        canCopyOutput = canCopyOutput,
-                        canOpenExternal = canOpenExternal,
-                        hasInput = hasInput,
-                        onStartUpscale = onStartUpscale,
-                        onPause = onPause,
-                        onResume = onResume,
-                        onRequestCancel = { confirmCancel = true },
-                        onReStitchOffline = onReStitchOffline,
-                        onExportOutput = onExportOutput,
-                        onShareOutput = onShareOutput,
-                        onCopyOutput = onCopyOutput,
-                        onOpenInput = onOpenInput,
-                        onOpenOutput = onOpenOutput,
-                        onDuplicateJob = onDuplicateJob,
-                    )
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    LinearProgressIndicator(
-                        progress = { summary.fraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .semantics {
-                                contentDescription = "Upscale job progress"
-                                stateDescription = progressDesc
-                            },
-                    )
-                    JobActionButtonsRow(
-                        summary = summary,
-                        hasOutput = hasOutput,
-                        isBusy = isBusy,
-                        canShareOutput = canShareOutput,
-                        canCopyOutput = canCopyOutput,
-                        canOpenExternal = canOpenExternal,
-                        hasInput = hasInput,
-                        onStartUpscale = onStartUpscale,
-                        onPause = onPause,
-                        onResume = onResume,
-                        onRequestCancel = { confirmCancel = true },
-                        onReStitchOffline = onReStitchOffline,
-                        onExportOutput = onExportOutput,
-                        onShareOutput = onShareOutput,
-                        onCopyOutput = onCopyOutput,
-                        onOpenInput = onOpenInput,
-                        onOpenOutput = onOpenOutput,
-                        onDuplicateJob = onDuplicateJob,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                        .semantics {
+                            contentDescription = "Upscale job progress"
+                            stateDescription = progressDesc
+                        },
+                )
+                JobActionButtonsRow(
+                    summary = summary,
+                    hasOutput = hasOutput,
+                    isBusy = isBusy,
+                    canShareOutput = canShareOutput,
+                    canCopyOutput = canCopyOutput,
+                    canOpenExternal = canOpenExternal,
+                    hasInput = hasInput,
+                    onStartUpscale = onStartUpscale,
+                    onPause = onPause,
+                    onResume = onResume,
+                    onRequestCancel = { confirmCancel = true },
+                    onReStitchOffline = onReStitchOffline,
+                    onExportOutput = onExportOutput,
+                    onShareOutput = onShareOutput,
+                    onCopyOutput = onCopyOutput,
+                    onOpenInput = onOpenInput,
+                    onOpenOutput = onOpenOutput,
+                    onDuplicateJob = onDuplicateJob,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

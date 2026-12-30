@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,6 +32,7 @@ import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UserQuota
+import net.hordeslop.frankentile.core.model.VisualStyle
 import net.hordeslop.frankentile.core.model.formatPollIntervalSeconds
 import net.hordeslop.frankentile.core.model.parsePollIntervalSecondsToMs
 import net.hordeslop.frankentile.core.platform.platformArtifactStorageDescription
@@ -45,6 +45,7 @@ import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtLinkRow
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
@@ -219,6 +220,20 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            FtOptionRow(
+                label = "Visual Style",
+                options = VisualStyle.entries,
+                selected = s.visualStyle,
+                optionLabel = VisualStyle::displayLabel,
+                onSelect = { style -> onUpdateSettings { it.copy(visualStyle = style) } },
+            )
+            if (s.visualStyle == VisualStyle.CLASSIC_WIN32) {
+                Text(
+                    text = "Classic Win32 visual language renderer is coming soon and currently falls back to Modern styling.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             FtOptionRow(
                 label = "Theme",
                 options = ThemeMode.entries,
@@ -480,7 +495,7 @@ private fun ApiKeySettingsCard(
             supportingText = platformKeyStorageNote(),
         )
         if (state.isVerifying) {
-            LinearProgressIndicator(
+            FtProgressBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics { contentDescription = "Verifying AI Horde API key" },

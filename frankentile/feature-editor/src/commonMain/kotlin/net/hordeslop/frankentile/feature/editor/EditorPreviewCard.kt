@@ -4,8 +4,6 @@ package net.hordeslop.frankentile.feature.editor
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
@@ -20,9 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -34,7 +30,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -57,11 +52,16 @@ import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.orchestrator.ActiveJobState
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FrankenTileColors
+import net.hordeslop.frankentile.ui.design.FtIconButton
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtPreviewWell
 import net.hordeslop.frankentile.ui.design.FtRenameDialog
+import net.hordeslop.frankentile.ui.design.FtSlider
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
+import net.hordeslop.frankentile.ui.design.withTabularNumerals
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -169,13 +169,10 @@ internal fun EditorPreviewCard(
             EditorPreviewLayer.COMPARE -> if (isCompareReady) outputBitmap else null
         }
 
-        Box(
+        FtPreviewWell(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 200.dp, max = 460.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.background)
-                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                 .onSizeChanged { outerSize = it }
                 .semantics {
                     contentDescription = "Tile preview canvas showing ${previewLayer.label}"
@@ -235,7 +232,6 @@ internal fun EditorPreviewCard(
                         }
                     }
                 },
-            contentAlignment = Alignment.Center,
         ) {
             if (bitmapToShow != null) {
                 val isOutput = previewLayer == EditorPreviewLayer.OUTPUT || previewLayer == EditorPreviewLayer.COMPARE
@@ -398,26 +394,29 @@ internal fun EditorPreviewCard(
             }
         }
 
+        val icons = LocalFrankenTileSkin.current.icons
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FtOutlinedButton(
-                label = "−",
+            FtIconButton(
+                icon = icons.remove,
+                contentDescription = "Zoom out",
                 onClick = { onViewportChange(viewportState.zoomBy(1f / PREVIEW_ZOOM_STEP, contentSize)) },
                 enabled = bitmapToShow != null && viewportState.scale > MIN_PREVIEW_ZOOM + 0.001f,
             )
             Text(
                 text = viewportState.percentLabel,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics {
                     contentDescription = "Preview zoom level ${viewportState.percentLabel}"
                 },
             )
-            FtOutlinedButton(
-                label = "+",
+            FtIconButton(
+                icon = icons.add,
+                contentDescription = "Zoom in",
                 onClick = { onViewportChange(viewportState.zoomBy(PREVIEW_ZOOM_STEP, contentSize)) },
                 enabled = bitmapToShow != null && viewportState.scale < MAX_PREVIEW_ZOOM - 0.001f,
             )
@@ -444,7 +443,7 @@ internal fun EditorPreviewCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Slider(
+                        FtSlider(
                             value = comparePosition.coerceIn(0f, 1f),
                             onValueChange = onComparePositionChange,
                             valueRange = 0f..1f,
@@ -464,7 +463,7 @@ internal fun EditorPreviewCard(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Slider(
+                        FtSlider(
                             value = comparePosition.coerceIn(0f, 1f),
                             onValueChange = onComparePositionChange,
                             valueRange = 0f..1f,

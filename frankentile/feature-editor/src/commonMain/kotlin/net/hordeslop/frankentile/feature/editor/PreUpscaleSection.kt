@@ -5,7 +5,6 @@ package net.hordeslop.frankentile.feature.editor
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -27,6 +26,7 @@ import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
+import net.hordeslop.frankentile.ui.design.FtSlider
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.descriptionText
 import net.hordeslop.frankentile.ui.design.displayLabel
@@ -283,7 +283,7 @@ internal fun PreUpscaleAndSharpenSection(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Slider(
+                FtSlider(
                     value = usm.amount,
                     onValueChange = { raw ->
                         val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(
@@ -304,7 +304,7 @@ internal fun PreUpscaleAndSharpenSection(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Slider(
+                FtSlider(
                     value = usm.radiusPx,
                     onValueChange = { raw ->
                         val snapped = ((raw * 10f).roundToInt() / 10f).coerceIn(
@@ -325,7 +325,7 @@ internal fun PreUpscaleAndSharpenSection(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Slider(
+                FtSlider(
                     value = usm.threshold.toFloat(),
                     onValueChange = { raw ->
                         val snapped = raw.roundToInt().coerceIn(

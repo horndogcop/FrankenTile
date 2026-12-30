@@ -11,12 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,8 +37,10 @@ import net.hordeslop.frankentile.core.platform.RawPixelImage
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
+import net.hordeslop.frankentile.ui.design.FtTabBar
 import net.hordeslop.frankentile.ui.design.formatFrankenTileError
 import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
 
@@ -303,21 +301,14 @@ fun EditorScreen(
     }
 
     val subTabBar: @Composable () -> Unit = {
-        TabRow(selectedTabIndex = activeSectionTab.ordinal) {
-            EditorSectionTab.entries.forEach { tab ->
-                Tab(
-                    selected = activeSectionTab == tab,
-                    onClick = { activeSectionTab = tab },
-                    text = {
-                        Text(
-                            text = tab.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                )
-            }
-        }
+        FtTabBar(
+            selectedIndex = activeSectionTab.ordinal,
+            tabs = EditorSectionTab.entries.map { it.label },
+            onSelectTab = { idx ->
+                EditorSectionTab.entries.getOrNull(idx)?.let { activeSectionTab = it }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -536,7 +527,7 @@ private fun EditorEmptyState(
         }
 
         if (isBusy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            FtProgressBar(modifier = Modifier.fillMaxWidth())
         }
         if (!statusMessage.isNullOrBlank()) {
             FtBanner(message = statusMessage)
