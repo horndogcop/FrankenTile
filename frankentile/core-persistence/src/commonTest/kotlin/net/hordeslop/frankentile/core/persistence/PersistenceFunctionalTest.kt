@@ -18,6 +18,7 @@ import net.hordeslop.frankentile.core.model.TilePlan
 import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.VisualStyle
 import net.hordeslop.frankentile.core.testing.FakeAtomicTextStore
 import net.hordeslop.frankentile.core.testing.FakeBlobStorage
 import kotlin.test.Test
@@ -109,6 +110,7 @@ class PersistenceFunctionalTest {
                 trustedWorkers = true,
                 maxConcurrentTiles = 4,
                 themeMode = ThemeMode.DARK,
+                visualStyle = VisualStyle.CLASSIC_WIN32,
                 navigationLayoutMode = NavigationLayoutMode.MENU_DRIVEN,
                 hasInteractedWithApiKey = true,
                 pinJobControlsToBottom = true,
@@ -123,6 +125,7 @@ class PersistenceFunctionalTest {
         assertTrue(loaded.trustedWorkers)
         assertEquals(4, loaded.maxConcurrentTiles)
         assertEquals(ThemeMode.DARK, loaded.themeMode)
+        assertEquals(VisualStyle.CLASSIC_WIN32, loaded.visualStyle)
         assertEquals(NavigationLayoutMode.MENU_DRIVEN, loaded.navigationLayoutMode)
         assertTrue(loaded.hasInteractedWithApiKey)
         assertTrue(loaded.pinJobControlsToBottom)
@@ -140,6 +143,7 @@ class PersistenceFunctionalTest {
         val fallback = store3.get()
         assertTrue(corruptSeen)
         assertEquals(ThemeMode.SYSTEM, fallback.themeMode)
+        assertEquals(VisualStyle.MODERN, fallback.visualStyle)
         assertEquals(NavigationLayoutMode.ADAPTIVE, fallback.navigationLayoutMode)
         assertEquals(2, fallback.maxConcurrentTiles)
         assertEquals(false, fallback.hasInteractedWithApiKey)

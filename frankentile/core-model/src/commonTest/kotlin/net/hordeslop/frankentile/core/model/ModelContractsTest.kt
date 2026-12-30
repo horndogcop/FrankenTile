@@ -389,4 +389,23 @@ class ModelContractsTest {
             AppSettings.DEFAULT_CLIENT_AGENT,
         )
     }
+
+    @Test
+    fun visualStyleDefaultsToModernAndRoundTripsThroughJson() {
+        val defaults = AppSettings()
+        assertEquals(VisualStyle.MODERN, defaults.visualStyle)
+
+        val win32 = defaults.copy(visualStyle = VisualStyle.CLASSIC_WIN32, themeMode = ThemeMode.DARK)
+        val encoded = json.encodeToString(AppSettings.serializer(), win32)
+        val decoded = json.decodeFromString(AppSettings.serializer(), encoded)
+        assertEquals(VisualStyle.CLASSIC_WIN32, decoded.visualStyle)
+        assertEquals(ThemeMode.DARK, decoded.themeMode)
+
+        // Legacy settings JSON without visualStyle falls back cleanly to MODERN.
+        val legacyJson = """{"themeMode":"LIGHT","maxConcurrentTiles":3}"""
+        val legacyDecoded = json.decodeFromString(AppSettings.serializer(), legacyJson)
+        assertEquals(VisualStyle.MODERN, legacyDecoded.visualStyle)
+        assertEquals(ThemeMode.LIGHT, legacyDecoded.themeMode)
+        assertEquals(3, legacyDecoded.maxConcurrentTiles)
+    }
 }

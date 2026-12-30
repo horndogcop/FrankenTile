@@ -13,6 +13,7 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
             implementation(compose.components.resources)
+            api(libs.compose.material.icons.extended)
             implementation(libs.calf.ui)
         }
     }

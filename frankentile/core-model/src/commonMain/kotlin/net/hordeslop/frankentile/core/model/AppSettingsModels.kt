@@ -75,6 +75,7 @@ data class AppSettings(
     val autoRetryCount: Int = 2,
     val keepScreenAwake: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val visualStyle: VisualStyle = VisualStyle.MODERN,
     val navigationLayoutMode: NavigationLayoutMode = NavigationLayoutMode.ADAPTIVE,
     val defaultTileConfig: TileConfig = TileConfig(),
     val defaultExportConfig: ExportConfig = ExportConfig(),

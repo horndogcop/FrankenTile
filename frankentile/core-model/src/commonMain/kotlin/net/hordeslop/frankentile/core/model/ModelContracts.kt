@@ -77,6 +77,12 @@ enum class ThemeMode {
 }
 
 @Serializable
+enum class VisualStyle {
+    MODERN,
+    CLASSIC_WIN32,
+}
+
+@Serializable
 enum class NavigationLayoutMode {
     ADAPTIVE,
     TOP_TABS,
