@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +28,7 @@ import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
-import net.hordeslop.frankentile.ui.design.FtSectionHeader
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 
 @Composable
 fun ApiKeyDialog(
@@ -42,10 +44,15 @@ fun ApiKeyDialog(
 ) {
     var keyDraft by remember(initialKey) { mutableStateOf(initialKey) }
 
-    FtDialogFrame(onDismissRequest = onDismiss) {
-        FtSectionHeader(
-            title = "AI Horde API Key",
-            subtitle = "Enter your personal AI Horde API key to validate your account name and kudos balance, or leave blank for anonymous access (0000000000).",
+    val skin = LocalFrankenTileSkin.current
+    FtDialogFrame(
+        title = "AI Horde API Key",
+        onDismissRequest = onDismiss,
+    ) {
+        Text(
+            text = "Enter your personal AI Horde API key to validate your account name and kudos balance, or leave blank for anonymous access (0000000000).",
+            style = MaterialTheme.typography.bodySmall,
+            color = skin.palette.secondaryInk,
         )
 
         FtLabeledField(

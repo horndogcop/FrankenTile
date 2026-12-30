@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.VisualStyle
 import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.orchestrator.DefaultJobOrchestrator
 import net.hordeslop.frankentile.core.persistence.JobRecord
@@ -52,6 +53,7 @@ enum class FrankenTileDestination(val label: String) {
 fun FrankenTileApp(
     container: AppContainer = remember { AppContainer() },
     themeMode: ThemeMode? = null,
+    visualStyle: VisualStyle? = null,
     systemDark: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
@@ -138,9 +140,10 @@ fun FrankenTileApp(
     )
 
     val effectiveTheme = themeMode ?: settings.themeMode
+    val effectiveVisualStyle = visualStyle ?: settings.visualStyle
     FrankenTileTheme(
         themeMode = effectiveTheme,
-        visualStyle = settings.visualStyle,
+        visualStyle = effectiveVisualStyle,
         systemDark = systemDark,
     ) {
         Box(
