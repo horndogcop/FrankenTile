@@ -19,8 +19,8 @@ It breaks large images into overlapping tiles, upscales them remotely using **Al
 
 ## Links
 
-- Web target (GitHub Pages): `https://horndogcop.github.io/frankentile/`
-- Source: `https://github.com/horndogcop/frankentile`
+- Web target (GitHub Pages): `https://horndogcop.github.io/FrankenTile/`
+- Source: `https://github.com/horndogcop/FrankenTile`
 
 ## License
 

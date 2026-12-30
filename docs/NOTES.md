@@ -2,8 +2,8 @@
 
 ## References
 
-- Repository: `https://github.com/horndogcop/frankentile`
-- Wasm Pages target: `https://horndogcop.github.io/frankentile/`
+- Repository: `https://github.com/horndogcop/FrankenTile`
+- Wasm Pages target: `https://horndogcop.github.io/FrankenTile/`
 
 ## Verified AI Horde v2 Facts (December 2026)
 
