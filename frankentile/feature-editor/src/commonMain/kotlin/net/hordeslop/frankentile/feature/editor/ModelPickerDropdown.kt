@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +41,7 @@ import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtTextButton
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
+import net.hordeslop.frankentile.ui.design.withTabularNumerals
 
 private const val INITIAL_DROPDOWN_LIMIT = 60
 
@@ -115,12 +117,13 @@ internal fun SearchableI2iModelDropdown(
                 }
                 Text(
                     text = headerCaption,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                    color = skin.palette.secondaryInk,
                 )
                 Text(
                     text = selectedModelName,
                     style = MaterialTheme.typography.bodyLarge,
+                    color = skin.palette.ink,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -132,8 +135,8 @@ internal fun SearchableI2iModelDropdown(
                     val workerLabel = if (selectedInfo.workerCount == 0) "0w (offline)" else "${selectedInfo.workerCount}w"
                     Text(
                         text = "$workerLabel · $baselineLabel$resLabel$nsfwLabel",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                        color = skin.palette.secondaryInk,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -141,7 +144,7 @@ internal fun SearchableI2iModelDropdown(
                         Text(
                             text = "No active workers online; jobs will wait until a worker supports this model.",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = skin.palette.secondaryInk,
                         )
                     }
                 }
@@ -202,8 +205,8 @@ internal fun SearchableI2iModelDropdown(
                 }
                 Text(
                     text = countSummary,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                    color = skin.palette.secondaryInk,
                 )
             }
 
@@ -219,18 +222,14 @@ internal fun SearchableI2iModelDropdown(
                     Text(
                         text = if (isLoadingModels) "Loading…" else "No compatible i2i models loaded.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = skin.palette.secondaryInk,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                     )
                 }
 
                 visibleModels.forEach { model ->
                     val isSelected = model.name == selectedModelName
-                    val rowBg = if (isSelected) {
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    } else {
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-                    }
+                    val rowBg = if (isSelected) skin.palette.selectionFill else Color.Transparent
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -254,9 +253,9 @@ internal fun SearchableI2iModelDropdown(
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                                 color = when {
-                                    isSelected -> MaterialTheme.colorScheme.primary
-                                    isOffline -> MaterialTheme.colorScheme.onSurfaceVariant
-                                    else -> MaterialTheme.colorScheme.onSurface
+                                    isSelected -> skin.palette.selectionText
+                                    isOffline -> skin.palette.disabledInk
+                                    else -> skin.palette.ink
                                 },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -264,11 +263,11 @@ internal fun SearchableI2iModelDropdown(
                             )
                             Text(
                                 text = if (isOffline) "0w (offline)" else "${model.workerCount}w",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (isOffline) {
-                                    MaterialTheme.colorScheme.outline
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
+                                color = when {
+                                    isSelected -> skin.palette.selectionText
+                                    isOffline -> skin.palette.disabledInk
+                                    else -> skin.palette.secondaryInk
                                 },
                             )
                         }
@@ -280,8 +279,8 @@ internal fun SearchableI2iModelDropdown(
                         }.joinToString(" · ")
                         Text(
                             text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                            color = if (isSelected) skin.palette.selectionText else skin.palette.secondaryInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -319,7 +318,7 @@ internal fun SearchableI2iModelDropdown(
                         Text(
                             text = "Use custom model \"$customCandidate\"",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = skin.palette.accent,
                         )
                     }
                 }

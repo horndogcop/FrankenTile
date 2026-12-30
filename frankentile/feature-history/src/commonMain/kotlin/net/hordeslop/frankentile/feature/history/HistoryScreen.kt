@@ -134,12 +134,10 @@ fun HistoryScreen(
 
         if (state.jobs.isEmpty()) {
             item(key = "empty") {
-                FtSurfaceCard {
-                    FtSectionHeader(
-                        title = "No saved jobs yet",
-                        subtitle = "Pick an image or load the synthetic sample in the Editor to create a local job checkpoint.",
-                    )
-                }
+                FtSurfaceCard(
+                    title = "No saved jobs yet",
+                    subtitle = "Pick an image or load the synthetic sample in the Editor to create a local job checkpoint.",
+                ) {}
             }
         } else {
             item(key = "thumb-toggle") {
@@ -203,11 +201,10 @@ private fun AccountActiveRequestsCard(
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
 ) {
-    FtSurfaceCard {
-        FtSectionHeader(
-            title = "Account Active Requests",
-            subtitle = "Queried via find_user (X-Fields: username,kudos,concurrency,active_generations). Directly owned tasks only.",
-        )
+    FtSurfaceCard(
+        title = "Account Active Requests",
+        subtitle = "Queried via find_user (X-Fields: username,kudos,concurrency,active_generations). Directly owned tasks only.",
+    ) {
 
         if (isRefreshing) {
             FtProgressBar(

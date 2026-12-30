@@ -67,15 +67,14 @@ internal fun ModeConfigCard(
 ) {
     val isAlchemist = job.mode is UpscaleModeConfig.Alchemist
 
-    FtSurfaceCard {
-        FtSectionHeader(
-            title = "Upscale Mode",
-            subtitle = if (isAlchemist) {
-                "Alchemist (/interrogate/async) — direct upscaler models, up to 3072×3072 px."
-            } else {
-                "Img2Img (/generate/async) — prompt-guided detail, up to 2048×2048 input per tile."
-            },
-        )
+    FtSurfaceCard(
+        title = "Upscale Mode",
+        subtitle = if (isAlchemist) {
+            "Alchemist (/interrogate/async) — direct upscaler models, up to 3072×3072 px."
+        } else {
+            "Img2Img (/generate/async) — prompt-guided detail, up to 2048×2048 input per tile."
+        },
+    ) {
 
         FtOptionRow(
             label = "Pipeline",
@@ -550,11 +549,10 @@ internal fun TilingConfigCard(
         ""
     }
 
-    FtSurfaceCard {
-        FtSectionHeader(
-            title = "Tiling & Stitching",
-            subtitle = "${job.plan.cols} × ${job.plan.rows} = ${job.plan.totalTiles} tile(s)$actualTileLabel · overlap ${cfg.overlap} px",
-        )
+    FtSurfaceCard(
+        title = "Tiling & Stitching",
+        subtitle = "${job.plan.cols} × ${job.plan.rows} = ${job.plan.totalTiles} tile(s)$actualTileLabel · overlap ${cfg.overlap} px",
+    ) {
 
         val tileSliderMin = 256.coerceAtMost(maxPlannableTileSize(job.mode))
         val tileSliderMax = maxPlannableTileSize(job.mode).coerceAtLeast(tileSliderMin)

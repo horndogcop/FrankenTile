@@ -38,7 +38,6 @@ import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
-import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtTabBar
 import net.hordeslop.frankentile.ui.design.formatFrankenTileError
@@ -477,11 +476,10 @@ private fun EditorEmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        FtSurfaceCard {
-            FtSectionHeader(
-                title = "Open an image to start",
-                subtitle = "Images stay 100% client-side until you explicitly start an AI Horde upscale.",
-            )
+        FtSurfaceCard(
+            title = "Open an image to start",
+            subtitle = "Images stay 100% client-side until you explicitly start an AI Horde upscale.",
+        ) {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 if (maxWidth < 420.dp) {
                     Column(

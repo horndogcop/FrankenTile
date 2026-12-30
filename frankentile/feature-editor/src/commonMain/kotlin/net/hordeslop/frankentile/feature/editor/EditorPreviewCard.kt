@@ -51,7 +51,7 @@ import net.hordeslop.frankentile.core.model.TilePlan
 import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.orchestrator.ActiveJobState
 import net.hordeslop.frankentile.core.persistence.JobRecord
-import net.hordeslop.frankentile.ui.design.FrankenTileColors
+import net.hordeslop.frankentile.ui.design.FrankenTilePalette
 import net.hordeslop.frankentile.ui.design.FtIconButton
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
@@ -98,21 +98,26 @@ internal fun EditorPreviewCard(
     var showRenameDialog by remember(job.id) { mutableStateOf(false) }
     val originalName = job.originalFileName?.takeIf { it.isNotBlank() && it != job.title }
 
+    val skin = LocalFrankenTileSkin.current
     FtSurfaceCard {
         val headerText: @Composable (Modifier) -> Unit = { textMod ->
             Column(modifier = textMod, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(text = job.title, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = job.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = skin.palette.ink,
+                )
                 if (originalName != null) {
                     Text(
                         text = "Source: $originalName",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = skin.palette.secondaryInk,
                     )
                 }
                 Text(
                     text = "${job.plan.sourceWidth}×${job.plan.sourceHeight} → ${job.plan.outputWidth}×${job.plan.outputHeight} px · ${job.plan.totalTiles} tile(s)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                    color = skin.palette.secondaryInk,
                 )
             }
         }
@@ -355,7 +360,7 @@ internal fun EditorPreviewCard(
                         )
                     }
                     if (showGrid) {
-                        val accentColor = MaterialTheme.colorScheme.primary
+                        val accentColor = skin.palette.accent
                         val invScale = 1f / viewportState.scale.coerceAtLeast(1f)
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val refW = (if (isOutput) job.plan.outputWidth else job.plan.sourceWidth).coerceAtLeast(1).toFloat()
@@ -365,7 +370,7 @@ internal fun EditorPreviewCard(
                             for (rect in job.plan.tiles) {
                                 val st = activeState.tileStatuses[rect.id] ?: TileStatus.QUEUED
                                 val isSelected = rect.id == selectedTileId
-                                val color = if (isSelected) accentColor else tileStatusColor(st)
+                                val color = if (isSelected) accentColor else tileStatusColor(st, skin.palette)
                                 val x = (if (isOutput) rect.targetX else rect.srcX).toFloat() * sx
                                 val y = (if (isOutput) rect.targetY else rect.srcY).toFloat() * sy
                                 val w = (if (isOutput) rect.targetWidth else rect.srcWidth).toFloat() * sx
@@ -388,13 +393,13 @@ internal fun EditorPreviewCard(
                         else -> "Preview image unavailable."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = skin.palette.secondaryInk,
                     modifier = Modifier.padding(16.dp),
                 )
             }
         }
 
-        val icons = LocalFrankenTileSkin.current.icons
+        val icons = skin.icons
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -409,7 +414,7 @@ internal fun EditorPreviewCard(
             Text(
                 text = viewportState.percentLabel,
                 style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = skin.palette.ink,
                 modifier = Modifier.semantics {
                     contentDescription = "Preview zoom level ${viewportState.percentLabel}"
                 },
@@ -440,8 +445,8 @@ internal fun EditorPreviewCard(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Split Wipe: ${(comparePosition * 100f).roundToInt()}% (Left = Source · Right = Output)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                            color = skin.palette.secondaryInk,
                         )
                         FtSlider(
                             value = comparePosition.coerceIn(0f, 1f),
@@ -460,8 +465,8 @@ internal fun EditorPreviewCard(
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Output Opacity: ${(comparePosition * 100f).roundToInt()}% (0% Source · 100% Output)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                            color = skin.palette.secondaryInk,
                         )
                         FtSlider(
                             value = comparePosition.coerceIn(0f, 1f),
@@ -485,7 +490,7 @@ internal fun EditorPreviewCard(
                         Text(
                             text = if (isHoldingSource) "Showing: Source" else "Showing: Output (press & hold viewport to peek Source)",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = skin.palette.secondaryInk,
                             modifier = Modifier.weight(1f),
                         )
                         FtOutlinedButton(
@@ -501,7 +506,7 @@ internal fun EditorPreviewCard(
             Text(
                 text = "Heatmap legend: green = 1 tile · amber = 2-tile seam · red = 3+/4-tile corner overlap.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = skin.palette.secondaryInk,
             )
         }
 
@@ -568,10 +573,10 @@ internal fun downscalePlanForPreview(plan: TilePlan, maxSide: Int): TilePlan {
     )
 }
 
-internal fun tileStatusColor(status: TileStatus): Color = when (status) {
-    TileStatus.QUEUED -> FrankenTileColors.Queued
-    TileStatus.SUBMITTING, TileStatus.PENDING, TileStatus.DOWNLOADING -> FrankenTileColors.InFlight
-    TileStatus.COMPLETED, TileStatus.BLENDED -> FrankenTileColors.Ready
-    TileStatus.FAILED -> FrankenTileColors.Failed
-    TileStatus.CANCELLED -> FrankenTileColors.Warning
+internal fun tileStatusColor(status: TileStatus, palette: FrankenTilePalette): Color = when (status) {
+    TileStatus.QUEUED -> palette.queued
+    TileStatus.SUBMITTING, TileStatus.PENDING, TileStatus.DOWNLOADING -> palette.inFlight
+    TileStatus.COMPLETED, TileStatus.BLENDED -> palette.ready
+    TileStatus.FAILED -> palette.failed
+    TileStatus.CANCELLED -> palette.warning
 }

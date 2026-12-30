@@ -32,8 +32,8 @@ import net.hordeslop.frankentile.ui.design.FtConfirmDialog
 import net.hordeslop.frankentile.ui.design.FtFooterBar
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
-import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
+import net.hordeslop.frankentile.ui.design.withTabularNumerals
 
 private data class JobControlSummary(
     val fraction: Float,
@@ -202,12 +202,11 @@ internal fun EditorActionBar(
     var confirmCancel by remember(job.id) { mutableStateOf(false) }
     val summary = summarizeJobControls(activeState)
 
-    FtSurfaceCard {
-        FtSectionHeader(
-            title = "Job Controls",
-            subtitle = "Status: ${activeState.status} · ${summary.phaseSummary}" +
-                if (activeState.failedTiles > 0) " · ${activeState.failedTiles} failed" else "",
-        )
+    FtSurfaceCard(
+        title = "Job Controls",
+        subtitle = "Status: ${activeState.status} · ${summary.phaseSummary}" +
+            if (activeState.failedTiles > 0) " · ${activeState.failedTiles} failed" else "",
+    ) {
 
         FtProgressBar(
             progress = summary.fraction,
@@ -259,7 +258,7 @@ internal fun EditorActionBar(
             if (parts.isNotEmpty()) {
                 Text(
                     text = parts.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

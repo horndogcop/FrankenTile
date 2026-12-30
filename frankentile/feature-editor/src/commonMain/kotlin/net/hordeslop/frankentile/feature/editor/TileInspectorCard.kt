@@ -44,7 +44,6 @@ import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
-import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtThumbnailWell
 import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
@@ -192,11 +191,10 @@ internal fun TileInspectorCard(
         isLoadingOutput = false
     }
 
-    FtSurfaceCard {
-        FtSectionHeader(
-            title = "Tile Inspector: ${tile.id.value}",
-            subtitle = "Row ${tile.row}, Col ${tile.col} · src (${tile.srcX},${tile.srcY} · ${tile.srcWidth}×${tile.srcHeight}) → out (${tile.targetX},${tile.targetY} · ${tile.targetWidth}×${tile.targetHeight}) · pad L${tile.padLeft}/T${tile.padTop}/R${tile.padRight}/B${tile.padBottom}",
-        )
+    FtSurfaceCard(
+        title = "Tile Inspector: ${tile.id.value}",
+        subtitle = "Row ${tile.row}, Col ${tile.col} · src (${tile.srcX},${tile.srcY} · ${tile.srcWidth}×${tile.srcHeight}) → out (${tile.targetX},${tile.targetY} · ${tile.targetWidth}×${tile.targetHeight}) · pad L${tile.padLeft}/T${tile.padTop}/R${tile.padRight}/B${tile.padBottom}",
+    ) {
 
         TilePreviewSection(
             tile = tile,

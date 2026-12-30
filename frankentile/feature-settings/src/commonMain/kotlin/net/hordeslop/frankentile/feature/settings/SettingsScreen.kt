@@ -47,7 +47,6 @@ import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
-import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.displayLabel
@@ -136,11 +135,10 @@ fun SettingsScreen(
         }
 
         // Concurrency & Polling Card
-        FtSurfaceCard {
-            FtSectionHeader(
-                title = "Workers, Concurrency & Polling",
-                subtitle = "User caps layer on top of live X-RateLimit-* and Retry-After pacing.",
-            )
+        FtSurfaceCard(
+            title = "Workers, Concurrency & Polling",
+            subtitle = "User caps layer on top of live X-RateLimit-* and Retry-After pacing.",
+        ) {
             FtSwitchRow(
                 label = "Trusted workers only",
                 checked = s.trustedWorkers,
@@ -206,8 +204,7 @@ fun SettingsScreen(
         }
 
         // Defaults & Appearance Card
-        FtSurfaceCard {
-            FtSectionHeader(title = "Defaults & Appearance")
+        FtSurfaceCard(title = "Defaults & Appearance") {
             FtOptionRow(
                 label = "Interface Layout",
                 options = NavigationLayoutMode.entries,
@@ -384,11 +381,10 @@ fun SettingsScreen(
         }
 
         // Endpoint Card
-        FtSurfaceCard {
-            FtSectionHeader(
-                title = "AI Horde Endpoint",
-                subtitle = "Must use https:// (http:// permitted only for localhost / 127.0.0.1).",
-            )
+        FtSurfaceCard(
+            title = "AI Horde Endpoint",
+            subtitle = "Must use https:// (http:// permitted only for localhost / 127.0.0.1).",
+        ) {
             FtLabeledField(
                 label = "Base URL",
                 value = baseUrlDraft,
@@ -409,11 +405,10 @@ fun SettingsScreen(
         }
 
         // Cache Management Card
-        FtSurfaceCard {
-            FtSectionHeader(
-                title = "Artifact Cache",
-                subtitle = "Stores source images, tile checkpoints, and stitched outputs locally in ${platformArtifactStorageDescription()}.",
-            )
+        FtSurfaceCard(
+            title = "Artifact Cache",
+            subtitle = "Stores source images, tile checkpoints, and stitched outputs locally in ${platformArtifactStorageDescription()}.",
+        ) {
             FtKeyValueRow("Stored Bytes", formatBytes(state.cacheBytes))
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -426,11 +421,10 @@ fun SettingsScreen(
         }
 
         // About Card
-        FtSurfaceCard {
-            FtSectionHeader(
-                title = "About FrankenTile",
-                subtitle = "100% client-side tiled image upscaler for AI Horde.",
-            )
+        FtSurfaceCard(
+            title = "About FrankenTile",
+            subtitle = "100% client-side tiled image upscaler for AI Horde.",
+        ) {
             FtKeyValueRow("License", "Apache-2.0 OR Unlicense")
             FtKeyValueRow("Client-Agent", AppSettings.DEFAULT_CLIENT_AGENT)
             val uriHandler = LocalUriHandler.current
@@ -481,11 +475,10 @@ private fun ApiKeySettingsCard(
     onSaveApiKey: (String) -> Unit,
     onClearApiKey: () -> Unit,
 ) {
-    FtSurfaceCard {
-        FtSectionHeader(
-            title = "AI Horde API Key",
-            subtitle = "Enter your personal AI Horde API key or leave blank for anonymous access (0000000000). Validate to confirm your account name and kudos balance.",
-        )
+    FtSurfaceCard(
+        title = "AI Horde API Key",
+        subtitle = "Enter your personal AI Horde API key or leave blank for anonymous access (0000000000). Validate to confirm your account name and kudos balance.",
+    ) {
         FtLabeledField(
             label = "API Key",
             value = keyDraft,
