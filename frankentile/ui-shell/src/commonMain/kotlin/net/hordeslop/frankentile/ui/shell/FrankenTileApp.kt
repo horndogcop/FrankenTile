@@ -22,6 +22,7 @@ import com.mohamedrejeb.calf.picker.rememberFilePickerLauncher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.model.AppSettings
+import net.hordeslop.frankentile.core.model.JobStatus
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.model.VisualStyle
@@ -34,8 +35,12 @@ import net.hordeslop.frankentile.feature.history.HistoryScreen
 import net.hordeslop.frankentile.feature.history.HistoryUiState
 import net.hordeslop.frankentile.feature.settings.SettingsScreen
 import net.hordeslop.frankentile.feature.settings.SettingsUiState
+import androidx.compose.runtime.CompositionLocalProvider
+import net.hordeslop.frankentile.ui.design.FrankenTileShellStatus
 import net.hordeslop.frankentile.ui.design.FrankenTileTheme
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileShellStatus
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
+import net.hordeslop.frankentile.ui.design.ProvideWin32WindowFocusState
 import net.hordeslop.frankentile.ui.design.dismissKeyboardOnTap
 import net.hordeslop.frankentile.ui.design.formatBytes
 
@@ -141,18 +146,37 @@ fun FrankenTileApp(
 
     val effectiveTheme = themeMode ?: settings.themeMode
     val effectiveVisualStyle = visualStyle ?: settings.visualStyle
+    val shellStatus = remember(activeJob, activeJobState) {
+        val dimsText = activeJob?.let { job ->
+            "${job.plan.sourceWidth}×${job.plan.sourceHeight} → ${job.plan.outputWidth}×${job.plan.outputHeight} · ${job.plan.totalTiles} tile(s)"
+        } ?: "No image loaded"
+        val statusText = when {
+            activeJobState.status == JobStatus.RUNNING ->
+                "Running · ${activeJobState.completedTiles}/${activeJobState.totalTiles} tiles"
+            activeJobState.status == JobStatus.PAUSED ->
+                "Paused · ${activeJobState.completedTiles}/${activeJobState.totalTiles} tiles"
+            activeJobState.status == JobStatus.COMPLETED -> "Completed"
+            activeJobState.status == JobStatus.FAILED -> "Failed"
+            activeJobState.status == JobStatus.CANCELLED -> "Cancelled"
+            activeJob != null -> "Ready · ${activeJob.title}"
+            else -> "Ready"
+        }
+        FrankenTileShellStatus(statusText = statusText, dimensionsText = dimsText)
+    }
     FrankenTileTheme(
         themeMode = effectiveTheme,
         visualStyle = effectiveVisualStyle,
         systemDark = systemDark,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(LocalFrankenTileSkin.current.palette.windowBackground)
-                .dismissKeyboardOnTap(),
-        ) {
-            FrankenTileNavigationShell(
+        ProvideWin32WindowFocusState {
+            CompositionLocalProvider(LocalFrankenTileShellStatus provides shellStatus) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(LocalFrankenTileSkin.current.palette.windowBackground)
+                        .dismissKeyboardOnTap(),
+                ) {
+                    FrankenTileNavigationShell(
                 destination = controller.destination,
                 layoutMode = settings.navigationLayoutMode,
                 previousNonMenuLayoutMode = settings.previousNonMenuLayoutMode,
@@ -340,6 +364,8 @@ fun FrankenTileApp(
                 onUseAnonymous = controller::useAnonymousKey,
                 onDismiss = { controller.showApiKeyDialog = false },
             )
+        }
+            }
         }
     }
 }

@@ -13,10 +13,15 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +66,8 @@ import net.hordeslop.frankentile.ui.design.FtSlider
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
+import net.hordeslop.frankentile.ui.design.Win32ScrollbarHorizontal
+import net.hordeslop.frankentile.ui.design.Win32ScrollbarVertical
 import net.hordeslop.frankentile.ui.design.withTabularNumerals
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -174,15 +181,15 @@ internal fun EditorPreviewCard(
             EditorPreviewLayer.COMPARE -> if (isCompareReady) outputBitmap else null
         }
 
-        FtPreviewWell(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 200.dp, max = 460.dp)
-                .onSizeChanged { outerSize = it }
-                .semantics {
-                    contentDescription = "Tile preview canvas showing ${previewLayer.label}"
-                    stateDescription = "Zoom ${viewportState.percentLabel}"
-                }
+        val previewWellBlock: @Composable (Modifier) -> Unit = { wellMod ->
+            FtPreviewWell(
+                modifier = wellMod
+                    .heightIn(min = 200.dp, max = 460.dp)
+                    .onSizeChanged { outerSize = it }
+                    .semantics {
+                        contentDescription = "Tile preview canvas showing ${previewLayer.label}"
+                        stateDescription = "Zoom ${viewportState.percentLabel}"
+                    }
                 .pointerInput(Unit) {
                     detectTransformGestures { centroid, pan, zoom, _ ->
                         val size = latestContentSize
@@ -397,6 +404,66 @@ internal fun EditorPreviewCard(
                     modifier = Modifier.padding(16.dp),
                 )
             }
+        }
+        }
+        if (skin.capabilities.usesBeveledBorders) {
+            val density = androidx.compose.ui.platform.LocalDensity.current.density.coerceAtLeast(1f)
+            val thumbFrac = (1f / viewportState.scale.coerceAtLeast(1f)).coerceIn(0.1f, 1f)
+            val maxOffX = ((viewportState.scale - 1f) * contentSize.width.toFloat()) / 2f
+            val maxOffY = ((viewportState.scale - 1f) * contentSize.height.toFloat()) / 2f
+            val scrollX = if (maxOffX > 0.5f) ((maxOffX - viewportState.offsetX) / (2f * maxOffX)).coerceIn(0f, 1f) else 0f
+            val scrollY = if (maxOffY > 0.5f) ((maxOffY - viewportState.offsetY) / (2f * maxOffY)).coerceIn(0f, 1f) else 0f
+            val panStepX = (contentSize.width * 0.25f).coerceAtLeast(24f)
+            val panStepY = (contentSize.height * 0.25f).coerceAtLeast(24f)
+            val hasScroll = bitmapToShow != null && viewportState.scale > MIN_PREVIEW_ZOOM + 0.001f
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    previewWellBlock(Modifier.weight(1f))
+                    Win32ScrollbarVertical(
+                        value = scrollY,
+                        thumbFraction = thumbFrac,
+                        onValueChange = { next ->
+                            val targetY = maxOffY - next * 2f * maxOffY
+                            onViewportChange(viewportState.copy(offsetY = targetY).clamped(contentSize))
+                        },
+                        onStepBackward = {
+                            onViewportChange(viewportState.panBy(Offset(0f, panStepY), contentSize))
+                        },
+                        onStepForward = {
+                            onViewportChange(viewportState.panBy(Offset(0f, -panStepY), contentSize))
+                        },
+                        palette = skin.palette,
+                        enabled = hasScroll,
+                        modifier = Modifier.height((outerSize.height / density).dp.coerceIn(200.dp, 460.dp)),
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    Win32ScrollbarHorizontal(
+                        value = scrollX,
+                        thumbFraction = thumbFrac,
+                        onValueChange = { next ->
+                            val targetX = maxOffX - next * 2f * maxOffX
+                            onViewportChange(viewportState.copy(offsetX = targetX).clamped(contentSize))
+                        },
+                        onStepBackward = {
+                            onViewportChange(viewportState.panBy(Offset(panStepX, 0f), contentSize))
+                        },
+                        onStepForward = {
+                            onViewportChange(viewportState.panBy(Offset(-panStepX, 0f), contentSize))
+                        },
+                        palette = skin.palette,
+                        enabled = hasScroll,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Box(modifier = Modifier.size(16.dp).background(skin.palette.surface))
+                }
+            }
+        } else {
+            previewWellBlock(Modifier.fillMaxWidth())
         }
 
         val icons = skin.icons

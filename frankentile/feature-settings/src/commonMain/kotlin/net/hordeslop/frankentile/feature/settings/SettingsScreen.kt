@@ -48,9 +48,13 @@ import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
+import androidx.compose.foundation.background
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
+import net.hordeslop.frankentile.ui.design.FtTabBar
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatBytes
+import net.hordeslop.frankentile.ui.design.win32RaisedBevel
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
@@ -98,42 +102,26 @@ fun SettingsScreen(
     }
     var confirmClearCache by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            text = "Settings",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
+    val skin = LocalFrankenTileSkin.current
+    val usePropertySheet = skin.capabilities.prefersPropertySheetSubTabs
+    var selectedCategory by remember { mutableStateOf(0) }
+    val moveApiKeyToAdvanced = s.hasInteractedWithApiKey || state.hasStoredApiKey
+
+    val apiKeyCard: @Composable () -> Unit = {
+        ApiKeySettingsCard(
+            keyDraft = keyDraft,
+            onKeyDraftChange = { keyDraft = it },
+            state = state,
+            onValidateAndSaveApiKey = onValidateAndSaveApiKey,
+            onSaveApiKey = onSaveApiKey,
+            onClearApiKey = {
+                keyDraft = ""
+                onClearApiKey()
+            },
         )
+    }
 
-        if (!state.statusMessage.isNullOrBlank()) {
-            FtBanner(message = state.statusMessage)
-        }
-        if (!state.errorMessage.isNullOrBlank()) {
-            FtBanner(message = state.errorMessage, isError = true)
-        }
-
-        val moveApiKeyToAdvanced = s.hasInteractedWithApiKey || state.hasStoredApiKey
-
-        if (!moveApiKeyToAdvanced) {
-            ApiKeySettingsCard(
-                keyDraft = keyDraft,
-                onKeyDraftChange = { keyDraft = it },
-                state = state,
-                onValidateAndSaveApiKey = onValidateAndSaveApiKey,
-                onSaveApiKey = onSaveApiKey,
-                onClearApiKey = {
-                    keyDraft = ""
-                    onClearApiKey()
-                },
-            )
-        }
-
+    val workersCard: @Composable () -> Unit = {
         // Concurrency & Polling Card
         FtSurfaceCard(
             title = "Workers, Concurrency & Polling",
@@ -202,7 +190,9 @@ fun SettingsScreen(
                 },
             )
         }
+    }
 
+    val defaultsCard: @Composable () -> Unit = {
         // Defaults & Appearance Card
         FtSurfaceCard(title = "Defaults & Appearance") {
             FtOptionRow(
@@ -224,13 +214,6 @@ fun SettingsScreen(
                 optionLabel = VisualStyle::displayLabel,
                 onSelect = { style -> onUpdateSettings { it.copy(visualStyle = style) } },
             )
-            if (s.visualStyle == VisualStyle.CLASSIC_WIN32) {
-                Text(
-                    text = "Classic Win32 visual language renderer is coming soon and currently falls back to Modern styling.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             FtOptionRow(
                 label = "Theme",
                 options = ThemeMode.entries,
@@ -365,21 +348,9 @@ fun SettingsScreen(
                 )
             }
         }
+    }
 
-        if (moveApiKeyToAdvanced) {
-            ApiKeySettingsCard(
-                keyDraft = keyDraft,
-                onKeyDraftChange = { keyDraft = it },
-                state = state,
-                onValidateAndSaveApiKey = onValidateAndSaveApiKey,
-                onSaveApiKey = onSaveApiKey,
-                onClearApiKey = {
-                    keyDraft = ""
-                    onClearApiKey()
-                },
-            )
-        }
-
+    val endpointCard: @Composable () -> Unit = {
         // Endpoint Card
         FtSurfaceCard(
             title = "AI Horde Endpoint",
@@ -403,7 +374,9 @@ fun SettingsScreen(
                 )
             }
         }
+    }
 
+    val cacheCard: @Composable () -> Unit = {
         // Cache Management Card
         FtSurfaceCard(
             title = "Artifact Cache",
@@ -419,7 +392,9 @@ fun SettingsScreen(
                 FtOutlinedButton(label = "Clear All", onClick = { confirmClearCache = true })
             }
         }
+    }
 
+    val aboutCard: @Composable () -> Unit = {
         // About Card
         FtSurfaceCard(
             title = "About FrankenTile",
@@ -449,6 +424,73 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+
+    if (usePropertySheet) {
+        val tabs = listOf("Appearance & Defaults", "Workers & Network", "Storage & Cache", "API Key & About")
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(skin.metrics.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+        ) {
+            if (!state.statusMessage.isNullOrBlank()) FtBanner(message = state.statusMessage)
+            if (!state.errorMessage.isNullOrBlank()) FtBanner(message = state.errorMessage, isError = true)
+            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                FtTabBar(
+                    selectedIndex = selectedCategory,
+                    tabs = tabs,
+                    onSelectTab = { selectedCategory = it },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(skin.palette.surface)
+                        .win32RaisedBevel(skin.palette)
+                        .padding(skin.metrics.cardPadding)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+                ) {
+                    when (selectedCategory) {
+                        0 -> defaultsCard()
+                        1 -> {
+                            workersCard()
+                            endpointCard()
+                        }
+                        2 -> cacheCard()
+                        else -> {
+                            apiKeyCard()
+                            aboutCard()
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(skin.metrics.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+        ) {
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (!state.statusMessage.isNullOrBlank()) FtBanner(message = state.statusMessage)
+            if (!state.errorMessage.isNullOrBlank()) FtBanner(message = state.errorMessage, isError = true)
+            if (!moveApiKeyToAdvanced) apiKeyCard()
+            workersCard()
+            defaultsCard()
+            if (moveApiKeyToAdvanced) apiKeyCard()
+            endpointCard()
+            cacheCard()
+            aboutCard()
         }
     }
 

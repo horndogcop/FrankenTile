@@ -4,6 +4,9 @@ package net.hordeslop.frankentile.feature.history
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -50,8 +53,10 @@ import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.FtThumbnailWell
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.formatScaleFactor
 import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
+import net.hordeslop.frankentile.ui.design.win32SunkenBevel
 
 /** Bounded LRU cache of decoded history job thumbnails keyed by `thumbnailBlobKey`. */
 private class HistoryThumbnailCache(private val maxEntries: Int = 32) {
@@ -100,69 +105,127 @@ fun HistoryScreen(
     var pendingRenameJob by remember { mutableStateOf<JobRecord?>(null) }
     val thumbnailCache = remember { HistoryThumbnailCache(maxEntries = 32) }
 
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item(key = "header") {
-            Text(
-                text = "Job History & Active Requests",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.semantics { heading() },
-            )
-        }
-
-        item(key = "account") {
+    val skin = LocalFrankenTileSkin.current
+    if (skin.capabilities.usesBeveledBorders) {
+        Column(
+            modifier = modifier
+                .fillMaxSize()
+                .padding(skin.metrics.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+        ) {
             AccountActiveRequestsCard(
                 quota = state.activeQuota,
                 isRefreshing = state.isRefreshingAccount,
                 onRefresh = onRefreshAccount,
             )
-        }
+            if (!state.statusMessage.isNullOrBlank()) FtBanner(message = state.statusMessage)
+            if (!state.errorMessage.isNullOrBlank()) FtBanner(message = state.errorMessage, isError = true)
 
-        if (!state.statusMessage.isNullOrBlank()) {
-            item(key = "status") {
-                FtBanner(message = state.statusMessage)
-            }
-        }
-        if (!state.errorMessage.isNullOrBlank()) {
-            item(key = "error") {
-                FtBanner(message = state.errorMessage, isError = true)
-            }
-        }
-
-        if (state.jobs.isEmpty()) {
-            item(key = "empty") {
+            if (state.jobs.isEmpty()) {
                 FtSurfaceCard(
                     title = "No saved jobs yet",
                     subtitle = "Pick an image or load the synthetic sample in the Editor to create a local job checkpoint.",
                 ) {}
-            }
-        } else {
-            item(key = "thumb-toggle") {
-                FtSurfaceCard {
+            } else {
+                FtSurfaceCard(title = "Saved Jobs (${state.jobs.size})") {
                     FtSwitchRow(
                         label = "Show Preview Thumbnails",
-                        description = "Disable for compact text-only job cards.",
+                        description = "Disable for compact text-only job rows.",
                         checked = state.showThumbnails,
                         onCheckedChange = onToggleShowThumbnails,
                     )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(skin.palette.windowBackground)
+                            .win32SunkenBevel(skin.palette)
+                            .padding(4.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        state.jobs.forEach { job ->
+                            HistoryJobCard(
+                                job = job,
+                                showThumbnail = state.showThumbnails,
+                                thumbnailCache = thumbnailCache,
+                                onLoadThumbnail = onLoadThumbnail,
+                                onOpen = { onOpenJob(job.id) },
+                                onRename = { pendingRenameJob = job },
+                                onDuplicate = { onDuplicateJob(job.id) },
+                                onResume = { onResumeJob(job.id) },
+                                onReconcile = { onReconcileJob(job.id) },
+                                onDelete = { pendingDeleteJob = job },
+                            )
+                        }
+                    }
                 }
             }
-            items(state.jobs, key = { it.id.value }) { job ->
-                HistoryJobCard(
-                    job = job,
-                    showThumbnail = state.showThumbnails,
-                    thumbnailCache = thumbnailCache,
-                    onLoadThumbnail = onLoadThumbnail,
-                    onOpen = { onOpenJob(job.id) },
-                    onRename = { pendingRenameJob = job },
-                    onDuplicate = { onDuplicateJob(job.id) },
-                    onResume = { onResumeJob(job.id) },
-                    onReconcile = { onReconcileJob(job.id) },
-                    onDelete = { pendingDeleteJob = job },
+        }
+    } else {
+        LazyColumn(
+            modifier = modifier.fillMaxSize(),
+            contentPadding = PaddingValues(skin.metrics.screenPadding),
+            verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+        ) {
+            item(key = "header") {
+                Text(
+                    text = "Job History & Active Requests",
+                    style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.semantics { heading() },
                 )
+            }
+
+            item(key = "account") {
+                AccountActiveRequestsCard(
+                    quota = state.activeQuota,
+                    isRefreshing = state.isRefreshingAccount,
+                    onRefresh = onRefreshAccount,
+                )
+            }
+
+            if (!state.statusMessage.isNullOrBlank()) {
+                item(key = "status") {
+                    FtBanner(message = state.statusMessage)
+                }
+            }
+            if (!state.errorMessage.isNullOrBlank()) {
+                item(key = "error") {
+                    FtBanner(message = state.errorMessage, isError = true)
+                }
+            }
+
+            if (state.jobs.isEmpty()) {
+                item(key = "empty") {
+                    FtSurfaceCard(
+                        title = "No saved jobs yet",
+                        subtitle = "Pick an image or load the synthetic sample in the Editor to create a local job checkpoint.",
+                    ) {}
+                }
+            } else {
+                item(key = "thumb-toggle") {
+                    FtSurfaceCard {
+                        FtSwitchRow(
+                            label = "Show Preview Thumbnails",
+                            description = "Disable for compact text-only job cards.",
+                            checked = state.showThumbnails,
+                            onCheckedChange = onToggleShowThumbnails,
+                        )
+                    }
+                }
+                items(state.jobs, key = { it.id.value }) { job ->
+                    HistoryJobCard(
+                        job = job,
+                        showThumbnail = state.showThumbnails,
+                        thumbnailCache = thumbnailCache,
+                        onLoadThumbnail = onLoadThumbnail,
+                        onOpen = { onOpenJob(job.id) },
+                        onRename = { pendingRenameJob = job },
+                        onDuplicate = { onDuplicateJob(job.id) },
+                        onResume = { onResumeJob(job.id) },
+                        onReconcile = { onReconcileJob(job.id) },
+                        onDelete = { pendingDeleteJob = job },
+                    )
+                }
             }
         }
     }

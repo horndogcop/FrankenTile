@@ -40,8 +40,11 @@ import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtTabBar
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.formatFrankenTileError
 import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
+import net.hordeslop.frankentile.ui.design.win32RaisedBevel
+import androidx.compose.foundation.background
 
 enum class EditorPreviewLayer(val label: String) {
     SOURCE("Source"),
@@ -310,25 +313,79 @@ fun EditorScreen(
         )
     }
 
+    val skin = LocalFrankenTileSkin.current
+    val usePropertySheetTabs = skin.capabilities.prefersPropertySheetSubTabs
+    val effectiveTabbed = state.editorTabbedLayout || usePropertySheetTabs
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWideLayout = maxWidth >= 840.dp
+        val isTabletOrWide = maxWidth >= 600.dp
         Column(modifier = Modifier.fillMaxSize()) {
-            if (state.editorTabbedLayout && state.editorTabPlacement == EditorTabPlacement.TOP) {
+            if (!usePropertySheetTabs && effectiveTabbed && state.editorTabPlacement == EditorTabPlacement.TOP) {
                 subTabBar()
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (!visibleErrorText.isNullOrBlank()) {
-                    FtBanner(message = visibleErrorText, isError = true)
+            if (usePropertySheetTabs && isTabletOrWide) {
+                // Classic Win32 Tablet / Desktop: 60/40 workspace split (Preview left | Property Sheet right)
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(skin.metrics.screenPadding),
+                    verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+                ) {
+                    if (!visibleErrorText.isNullOrBlank()) {
+                        FtBanner(message = visibleErrorText, isError = true)
+                    }
+                    Row(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(skin.metrics.panelGap),
+                    ) {
+                        previewContent(
+                            Modifier
+                                .weight(1.3f)
+                                .verticalScroll(rememberScrollState()),
+                        )
+                        Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                            subTabBar()
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .background(skin.palette.surface)
+                                    .win32RaisedBevel(skin.palette)
+                                    .padding(skin.metrics.cardPadding)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+                            ) {
+                                when (activeSectionTab) {
+                                    EditorSectionTab.PREVIEW_AND_TILE -> tileInspectorContent()
+                                    EditorSectionTab.UPSCALE_MODE -> modeConfigContent()
+                                    EditorSectionTab.TILING -> tilingConfigContent()
+                                }
+                            }
+                        }
+                    }
                 }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(skin.metrics.screenPadding),
+                    verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+                ) {
+                    if (!visibleErrorText.isNullOrBlank()) {
+                        FtBanner(message = visibleErrorText, isError = true)
+                    }
+                    if (usePropertySheetTabs) {
+                        // Classic Win32 Phone: Preview above, Property Sheet sub-tabs below
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            subTabBar()
+                        }
+                    }
 
-                if (state.editorTabbedLayout) {
+                    if (effectiveTabbed) {
                     when (activeSectionTab) {
                         EditorSectionTab.PREVIEW_AND_TILE -> {
                             if (isWideLayout) {
@@ -416,6 +473,7 @@ fun EditorScreen(
                         controlsContent(Modifier.fillMaxWidth())
                     }
                 }
+                }
             }
 
             if (state.pinJobControlsToBottom) {
@@ -443,7 +501,7 @@ fun EditorScreen(
                 )
             }
 
-            if (state.editorTabbedLayout && state.editorTabPlacement == EditorTabPlacement.BOTTOM) {
+            if (!usePropertySheetTabs && effectiveTabbed && state.editorTabPlacement == EditorTabPlacement.BOTTOM) {
                 subTabBar()
             }
         }
