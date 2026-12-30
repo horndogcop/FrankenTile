@@ -55,7 +55,13 @@ fun FrankenTileTheme(
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
     }
-    val skin = resolveFrankenTileSkin(style = visualStyle, isDark = useDark)
+    val baseSkin = resolveFrankenTileSkin(style = visualStyle, isDark = useDark)
+    val skin = if (visualStyle == VisualStyle.CLASSIC_WIN32) {
+        val win32Font = rememberWin32TahomaFontFamily()
+        baseSkin.copy(typography = win32Typography(fontFamily = win32Font))
+    } else {
+        baseSkin
+    }
     CompositionLocalProvider(LocalFrankenTileSkin provides skin) {
         MaterialTheme(
             colorScheme = skin.palette.toMaterialColorScheme(isDark = useDark),

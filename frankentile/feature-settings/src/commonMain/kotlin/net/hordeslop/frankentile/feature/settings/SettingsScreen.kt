@@ -52,6 +52,7 @@ import androidx.compose.foundation.background
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.FtTabBar
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
+import net.hordeslop.frankentile.ui.design.ThirdPartyLicensesDialog
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatBytes
 import net.hordeslop.frankentile.ui.design.win32RaisedBevel
@@ -400,10 +401,12 @@ fun SettingsScreen(
             title = "About FrankenTile",
             subtitle = "100% client-side tiled image upscaler for AI Horde.",
         ) {
-            FtKeyValueRow("License", "Apache-2.0 OR Unlicense")
+            FtKeyValueRow("Source License", "Apache-2.0 OR Unlicense")
+            FtKeyValueRow("Bundled Font", "Wine Tahoma (LGPL-2.1+ & Bitstream Vera)")
             FtKeyValueRow("Client-Agent", AppSettings.DEFAULT_CLIENT_AGENT)
             val uriHandler = LocalUriHandler.current
             var linkError by remember { mutableStateOf<String?>(null) }
+            var showThirdPartyLicenses by remember { mutableStateOf(false) }
             FtLinkRow(
                 label = "Source",
                 value = "github.com/horndogcop/frankentile",
@@ -419,11 +422,23 @@ fun SettingsScreen(
             linkError?.let { msg ->
                 FtBanner(message = msg, isError = true)
             }
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(skin.metrics.buttonGap),
+            ) {
+                FtOutlinedButton(
+                    label = "Third-Party Licenses…",
+                    onClick = { showThirdPartyLicenses = true },
+                )
+            }
             Text(
-                text = "No telemetry, no analytics, no accounts, and no backend proxy servers.",
+                text = "Distributed binaries include Wine Tahoma under LGPL-2.1-or-later and Bitstream Vera terms (not Unlicense). No telemetry, no analytics, no accounts, and no backend proxy servers.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = skin.palette.secondaryInk,
             )
+            if (showThirdPartyLicenses) {
+                ThirdPartyLicensesDialog(onDismiss = { showThirdPartyLicenses = false })
+            }
         }
     }
 

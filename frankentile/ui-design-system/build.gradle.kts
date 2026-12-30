@@ -18,3 +18,9 @@ kotlin {
         }
     }
 }
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "net.hordeslop.frankentile.ui.design.resources"
+}
+

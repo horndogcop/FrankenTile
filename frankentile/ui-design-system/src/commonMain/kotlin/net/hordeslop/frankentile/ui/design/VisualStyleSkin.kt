@@ -6,14 +6,21 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.hordeslop.frankentile.core.model.VisualStyle
+import net.hordeslop.frankentile.ui.design.resources.Res
+import net.hordeslop.frankentile.ui.design.resources.wine_tahoma_bold
+import net.hordeslop.frankentile.ui.design.resources.wine_tahoma_regular
+import org.jetbrains.compose.resources.Font
 
 /**
  * Semantic color slots shared across modern and retro visual styles.
@@ -377,20 +384,39 @@ val Win32Capabilities = FrankenTileCapabilities(
     usesDottedFocusRect = true,
 )
 
-/** Dense classic Win32 workstation typography (11–13sp sans, tight line heights). */
-fun win32Typography(): Typography {
+/**
+ * Loads the bundled Wine Tahoma font family (`wine-11.0`, LGPL-2.1-or-later & Bitstream Vera).
+ * Includes Regular (`8, 9, 10, 11, 12, 13, 15, 16` ppem strikes) and Bold
+ * (`9, 10, 11, 12, 13, 15, 16` ppem strikes).
+ */
+@Composable
+fun rememberWin32TahomaFontFamily(): FontFamily = FontFamily(
+    Font(Res.font.wine_tahoma_regular, weight = FontWeight.Normal),
+    Font(Res.font.wine_tahoma_bold, weight = FontWeight.Bold),
+)
+
+/**
+ * Dense classic Win32 workstation typography aligned to Wine Tahoma's embedded
+ * `EBLC`/`EBDT` bitmap strikes (`10, 11, 12, 13, 15.sp`).
+ */
+fun win32Typography(fontFamily: FontFamily = FontFamily.Default): Typography {
     val base = Typography()
     return base.copy(
-        headlineSmall = base.headlineSmall.copy(fontSize = 14.sp, lineHeight = 18.sp),
-        titleLarge = base.titleLarge.copy(fontSize = 13.sp, lineHeight = 16.sp),
-        titleMedium = base.titleMedium.copy(fontSize = 12.sp, lineHeight = 15.sp),
-        titleSmall = base.titleSmall.copy(fontSize = 11.sp, lineHeight = 14.sp),
-        bodyLarge = base.bodyLarge.copy(fontSize = 12.sp, lineHeight = 16.sp),
-        bodyMedium = base.bodyMedium.copy(fontSize = 11.sp, lineHeight = 15.sp),
-        bodySmall = base.bodySmall.copy(fontSize = 11.sp, lineHeight = 14.sp).withTabularNumerals(),
-        labelLarge = base.labelLarge.copy(fontSize = 11.sp, lineHeight = 14.sp).withTabularNumerals(),
-        labelMedium = base.labelMedium.copy(fontSize = 11.sp, lineHeight = 13.sp),
-        labelSmall = base.labelSmall.copy(fontSize = 10.sp, lineHeight = 12.sp).withTabularNumerals(),
+        displayLarge = base.displayLarge.copy(fontFamily = fontFamily),
+        displayMedium = base.displayMedium.copy(fontFamily = fontFamily),
+        displaySmall = base.displaySmall.copy(fontFamily = fontFamily),
+        headlineLarge = base.headlineLarge.copy(fontFamily = fontFamily),
+        headlineMedium = base.headlineMedium.copy(fontFamily = fontFamily),
+        headlineSmall = base.headlineSmall.copy(fontFamily = fontFamily, fontSize = 15.sp, lineHeight = 18.sp),
+        titleLarge = base.titleLarge.copy(fontFamily = fontFamily, fontSize = 13.sp, lineHeight = 16.sp),
+        titleMedium = base.titleMedium.copy(fontFamily = fontFamily, fontSize = 12.sp, lineHeight = 15.sp),
+        titleSmall = base.titleSmall.copy(fontFamily = fontFamily, fontSize = 11.sp, lineHeight = 14.sp),
+        bodyLarge = base.bodyLarge.copy(fontFamily = fontFamily, fontSize = 12.sp, lineHeight = 16.sp),
+        bodyMedium = base.bodyMedium.copy(fontFamily = fontFamily, fontSize = 11.sp, lineHeight = 15.sp),
+        bodySmall = base.bodySmall.copy(fontFamily = fontFamily, fontSize = 11.sp, lineHeight = 14.sp).withTabularNumerals(),
+        labelLarge = base.labelLarge.copy(fontFamily = fontFamily, fontSize = 11.sp, lineHeight = 14.sp).withTabularNumerals(),
+        labelMedium = base.labelMedium.copy(fontFamily = fontFamily, fontSize = 11.sp, lineHeight = 13.sp),
+        labelSmall = base.labelSmall.copy(fontFamily = fontFamily, fontSize = 10.sp, lineHeight = 12.sp).withTabularNumerals(),
     )
 }
 
