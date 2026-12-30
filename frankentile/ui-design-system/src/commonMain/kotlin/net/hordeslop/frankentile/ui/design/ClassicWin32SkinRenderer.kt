@@ -61,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -1225,24 +1226,22 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
     private fun Modifier.drawTabBorder(
         palette: FrankenTilePalette,
         isSelected: Boolean,
-    ): Modifier = this.then(
-        androidx.compose.ui.draw.drawWithContent {
-            drawContent()
-            val px = 1.dp.toPx()
-            val w = size.width
-            val h = size.height
-            // Left & top highlight
-            drawLine(palette.raisedHighlight, Offset(px / 2f, px * 2f), Offset(px / 2f, h), px)
-            drawLine(palette.raisedHighlight, Offset(px * 2f, px / 2f), Offset(w - px * 2f, px / 2f), px)
-            // Right dark shadow + inner shadow
-            drawLine(palette.sunkenDarkShadow, Offset(w - px / 2f, px * 2f), Offset(w - px / 2f, h), px)
-            drawLine(palette.sunkenShadow, Offset(w - px * 1.5f, px * 2f), Offset(w - px * 1.5f, h), px)
-            if (isSelected) {
-                // Erase bottom seam so active tab merges flush into the sheet face below
-                drawLine(palette.surface, Offset(px, h - px / 2f), Offset(w - px * 2f, h - px / 2f), px)
-            }
-        },
-    )
+    ): Modifier = this.drawWithContent {
+        drawContent()
+        val px = 1.dp.toPx()
+        val w = size.width
+        val h = size.height
+        // Left & top highlight
+        drawLine(palette.raisedHighlight, Offset(px / 2f, px * 2f), Offset(px / 2f, h), px)
+        drawLine(palette.raisedHighlight, Offset(px * 2f, px / 2f), Offset(w - px * 2f, px / 2f), px)
+        // Right dark shadow + inner shadow
+        drawLine(palette.sunkenDarkShadow, Offset(w - px / 2f, px * 2f), Offset(w - px / 2f, h), px)
+        drawLine(palette.sunkenShadow, Offset(w - px * 1.5f, px * 2f), Offset(w - px * 1.5f, h), px)
+        if (isSelected) {
+            // Erase bottom seam so active tab merges flush into the sheet face below
+            drawLine(palette.surface, Offset(px, h - px / 2f), Offset(w - px * 2f, h - px / 2f), px)
+        }
+    }
 
     @Composable
     override fun PreviewWell(
