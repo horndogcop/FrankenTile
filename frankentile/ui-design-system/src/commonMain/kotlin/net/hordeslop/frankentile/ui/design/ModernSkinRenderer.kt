@@ -108,6 +108,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
     override fun SurfaceContainer(
         modifier: Modifier,
         title: String?,
+        subtitle: String?,
         content: @Composable ColumnScope.() -> Unit,
     ) {
         val skin = LocalFrankenTileSkin.current
@@ -122,7 +123,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                 verticalArrangement = Arrangement.spacedBy(skin.metrics.controlGap),
             ) {
                 if (!title.isNullOrBlank()) {
-                    SectionHeader(title = title, subtitle = null)
+                    SectionHeader(title = title, subtitle = subtitle)
                 }
                 content()
             }
@@ -134,17 +135,19 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         title: String,
         subtitle: String?,
     ) {
+        val skin = LocalFrankenTileSkin.current
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
+                color = skin.palette.ink,
                 modifier = Modifier.semantics { heading() },
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                    color = skin.palette.secondaryInk,
                 )
             }
         }
@@ -653,6 +656,26 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
             contentAlignment = Alignment.Center,
             content = content,
         )
+    }
+
+    @Composable
+    override fun InsetWell(
+        modifier: Modifier,
+        content: @Composable ColumnScope.() -> Unit,
+    ) {
+        val skin = LocalFrankenTileSkin.current
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(skin.metrics.fieldCornerRadius),
+            color = skin.palette.surfaceVariant.copy(alpha = 0.45f),
+            border = BorderStroke(skin.metrics.borderWidth, skin.palette.outline),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                content = content,
+            )
+        }
     }
 
     @Composable

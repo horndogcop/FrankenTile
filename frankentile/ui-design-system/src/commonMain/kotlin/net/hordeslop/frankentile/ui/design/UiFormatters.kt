@@ -2,7 +2,6 @@
 
 package net.hordeslop.frankentile.ui.design
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,9 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -46,27 +43,35 @@ fun FtSwitchRow(
     description: String? = null,
     enabled: Boolean = true,
 ) {
+    val skin = LocalFrankenTileSkin.current
+    val toggleRole = if (skin.capabilities.usesCheckboxForSwitch) Role.Checkbox else Role.Switch
+    val primaryColor = if (enabled) skin.palette.ink else skin.palette.disabledInk
+    val secondaryColor = if (enabled) skin.palette.secondaryInk else skin.palette.disabledInk
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = skin.metrics.touchMinHitTarget)
             .toggleable(
                 value = checked,
                 enabled = enabled,
-                role = Role.Switch,
+                role = toggleRole,
                 onValueChange = onCheckedChange,
             )
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(skin.metrics.controlGap),
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(text = label, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = primaryColor,
+            )
             if (!description.isNullOrBlank()) {
                 Text(
                     text = description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = secondaryColor,
                 )
             }
         }
@@ -112,10 +117,11 @@ fun FtLinkRow(
     modifier: Modifier = Modifier,
     contentDescription: String = "$label: $value",
 ) {
+    val skin = LocalFrankenTileSkin.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 48.dp)
+            .heightIn(min = skin.metrics.touchMinHitTarget)
             .clickable(
                 role = Role.Button,
                 onClickLabel = contentDescription,
@@ -130,12 +136,12 @@ fun FtLinkRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = skin.palette.secondaryInk,
         )
         Text(
             text = value,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
+            color = skin.palette.accent,
             textDecoration = TextDecoration.Underline,
         )
     }
@@ -149,30 +155,20 @@ fun FtQuotaSummaryCard(
     includeActiveGenerations: Boolean = false,
 ) {
     val skin = LocalFrankenTileSkin.current
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(skin.metrics.fieldCornerRadius),
-        color = skin.palette.surfaceVariant.copy(alpha = 0.45f),
-        border = BorderStroke(skin.metrics.borderWidth, skin.palette.outline),
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            FtKeyValueRow("User Name", quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0")
-            FtKeyValueRow("Kudos Balance", formatDecimal(quota.kudos, 1))
-            FtKeyValueRow("Concurrency", quota.concurrency.toString())
-            if (includeActiveGenerations) {
-                FtKeyValueRow("Active Image Tasks", quota.activeGenerations.image.size.toString())
-                FtKeyValueRow("Active Alchemy Tasks", quota.activeGenerations.alchemy.size.toString())
-                val allIds = quota.activeGenerations.image + quota.activeGenerations.alchemy
-                if (allIds.isNotEmpty()) {
-                    Text(
-                        text = "IDs: ${allIds.joinToString(", ")}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+    FtInsetWell(modifier = modifier) {
+        FtKeyValueRow("User Name", quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0")
+        FtKeyValueRow("Kudos Balance", formatDecimal(quota.kudos, 1))
+        FtKeyValueRow("Concurrency", quota.concurrency.toString())
+        if (includeActiveGenerations) {
+            FtKeyValueRow("Active Image Tasks", quota.activeGenerations.image.size.toString())
+            FtKeyValueRow("Active Alchemy Tasks", quota.activeGenerations.alchemy.size.toString())
+            val allIds = quota.activeGenerations.image + quota.activeGenerations.alchemy
+            if (allIds.isNotEmpty()) {
+                Text(
+                    text = "IDs: ${allIds.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                    color = skin.palette.secondaryInk,
+                )
             }
         }
     }

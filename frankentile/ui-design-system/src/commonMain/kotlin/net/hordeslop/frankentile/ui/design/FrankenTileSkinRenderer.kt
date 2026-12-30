@@ -38,6 +38,7 @@ interface FrankenTileSkinRenderer {
     fun SurfaceContainer(
         modifier: Modifier,
         title: String?,
+        subtitle: String?,
         content: @Composable ColumnScope.() -> Unit,
     )
 
@@ -195,6 +196,12 @@ interface FrankenTileSkinRenderer {
     fun ThumbnailWell(
         modifier: Modifier,
         content: @Composable BoxScope.() -> Unit,
+    )
+
+    @Composable
+    fun InsetWell(
+        modifier: Modifier,
+        content: @Composable ColumnScope.() -> Unit,
     )
 
     @Composable

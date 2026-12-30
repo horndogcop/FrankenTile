@@ -146,11 +146,13 @@ fun FtSwitch(
 fun FtSurfaceCard(
     modifier: Modifier = Modifier,
     title: String? = null,
+    subtitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     LocalFrankenTileSkin.current.renderer.SurfaceContainer(
         modifier = modifier,
         title = title,
+        subtitle = subtitle,
         content = content,
     )
 }
@@ -374,6 +376,17 @@ fun FtThumbnailWell(
     content: @Composable BoxScope.() -> Unit,
 ) {
     LocalFrankenTileSkin.current.renderer.ThumbnailWell(
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+fun FtInsetWell(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    LocalFrankenTileSkin.current.renderer.InsetWell(
         modifier = modifier,
         content = content,
     )
