@@ -24,4 +24,7 @@ It breaks large images into overlapping tiles, upscales them remotely using **Al
 
 ## License
 
-Dual-licensed under your choice of [Apache-2.0](LICENSE-APACHE) or [Unlicense](LICENSE-UNLICENSE).
+FrankenTile source code is dual-licensed under your choice of [Apache-2.0](LICENSE-APACHE) or [Unlicense](LICENSE-UNLICENSE).
+
+Bundled **Wine Tahoma** font assets used by the Classic Win32 visual style (`wine_tahoma_regular.ttf` / `wine_tahoma_bold.ttf`, sourced from Wine `wine-11.0`) are **not** Apache-2.0 or Unlicense: they are licensed under **GNU LGPL v2.1 or later (`LGPL-2.1-or-later`)** and the **Bitstream Vera Font License**. Distributed binaries (including Android APKs) containing these fonts carry those obligations for the font assets. See [NOTICE](NOTICE) and [`third_party/wine-tahoma/`](third_party/wine-tahoma/) for full license texts, Corresponding Source (`.sfd` files), and replacement notes.
+

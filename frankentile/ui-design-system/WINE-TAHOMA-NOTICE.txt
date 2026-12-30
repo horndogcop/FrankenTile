@@ -1,0 +1,33 @@
+Wine Tahoma Font Assets Notice
+==============================
+
+The font files in:
+  src/commonMain/composeResources/font/wine_tahoma_regular.ttf
+  src/commonMain/composeResources/font/wine_tahoma_bold.ttf
+
+are NOT licensed under Apache-2.0 OR Unlicense. They are unmodified copies of
+Wine Tahoma from upstream Wine release wine-11.0
+(commit db11d0fe6a169c457e23d007e20404643d067aa8):
+
+  Copyright (c) 2004 Larry Snyder, Based on Bitstream Vera Sans
+  Copyright (c) 2003 by Bitstream, Inc. Font renamed in accordance with
+  former's license. Please do not contact Bitstream Inc. for any reason
+  regarding this font.
+
+They are distributed under BOTH:
+  - GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later)
+  - Bitstream Vera Font License
+
+Full license texts and Corresponding Source (.sfd files) live in:
+  ../../third_party/wine-tahoma/
+and verbatim license texts are bundled offline in:
+  src/commonMain/composeResources/files/wine_tahoma_lgpl_2_1.txt
+  src/commonMain/composeResources/files/wine_tahoma_bitstream_vera.txt
+
+Under the Bitstream Vera Font License, these fonts may be bundled with an
+application, but may NOT be sold standalone, and modified versions must not
+contain the words "Bitstream" or "Vera" in their font names.
+
+These .ttf files are kept unencrypted and standalone inside app binaries so
+users may inspect, modify, replace them, and rebuild/self-sign without
+restriction under LGPL-2.1.

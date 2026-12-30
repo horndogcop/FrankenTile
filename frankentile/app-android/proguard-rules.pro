@@ -16,3 +16,9 @@
 -dontwarn io.ktor.**
 -dontwarn javax.annotation.**
 -dontwarn org.slf4j.**
+
+# Bundled Wine Tahoma font assets (LGPL-2.1-or-later + Bitstream Vera) are shipped
+# unencrypted as standalone Compose resource files under composeResources/font/.
+# Do not add anti-tamper checks or rules that prevent inspecting, extracting,
+# modifying, or replacing those font files and re-signing the APK.
+

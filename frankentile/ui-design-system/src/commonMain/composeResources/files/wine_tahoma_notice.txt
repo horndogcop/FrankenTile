@@ -1,0 +1,19 @@
+Wine Tahoma (Bundled Font for Classic Win32 Style)
+Source: https://gitlab.winehq.org/wine/wine (tag: wine-11.0, commit: db11d0fe6a169c457e23d007e20404643d067aa8)
+Files: wine_tahoma_regular.ttf (tahoma.ttf), wine_tahoma_bold.ttf (tahomabd.ttf)
+
+Copyright (c) 2004 Larry Snyder, Based on Bitstream Vera Sans
+Copyright (c) 2003 by Bitstream, Inc. Font renamed in accordance with former's license.
+Please do not contact Bitstream Inc. for any reason regarding this font.
+
+Licenses:
+- GNU Lesser General Public License v2.1 or later (LGPL-2.1-or-later)
+- Bitstream Vera Font License
+
+Notes:
+- FrankenTile's own source code is dual-licensed Apache-2.0 OR Unlicense.
+- The bundled Wine Tahoma font files are NOT public domain (Unlicense) and NOT Apache-2.0.
+- Binary packages containing these fonts carry LGPL-2.1-or-later and Bitstream Vera terms for the font assets.
+- Under Bitstream Vera terms, these fonts may not be sold by themselves, and modified fonts may not include "Bitstream" or "Vera" in their names.
+- Corresponding Source (tahoma.sfd, tahomabd.sfd) and FontForge rebuild instructions are published in the repository under third_party/wine-tahoma/.
+- Font assets are bundled unencrypted as separate resource files; nothing restricts replacing them or reverse-engineering/re-signing the binary to modify or debug the LGPL font.

@@ -13,3 +13,13 @@ Key upstream dependencies (each retains its own license):
   - Ktor Client (Apache-2.0)
   - Calf (`calf-ui`, `calf-file-picker`) (Apache-2.0)
   - AI Horde public REST API v2 (https://aihorde.net)
+
+Bundled third-party assets (NOT covered by Apache-2.0 OR Unlicense):
+  - Wine Tahoma fonts (`wine_tahoma_regular.ttf`, `wine_tahoma_bold.ttf` from Wine `wine-11.0`, commit `db11d0fe6a169c457e23d007e20404643d067aa8`)
+      Copyright (c) 2004 Larry Snyder, Based on Bitstream Vera Sans Copyright (c) 2003 by Bitstream, Inc.
+      Licenses: GNU LGPL v2.1 or later (`LGPL-2.1-or-later`) and Bitstream Vera Font License.
+      Full license texts, Corresponding Source (`.sfd`), and replacement instructions: `third_party/wine-tahoma/`.
+      Note: Distributed binaries (APK, Desktop, Wasm, iOS) containing these fonts carry LGPL-2.1-or-later
+      and Bitstream Vera obligations for the font assets. These fonts may not be sold standalone.
+      Nothing restricts modifying/replacing the font files or reverse-engineering/re-signing binaries to do so.
+
