@@ -59,10 +59,10 @@ class AboutFrankenTileDialogUiTest {
         onNodeWithText(FrankenTileBuildInfo.APP_VERSION).assertExists()
         onNodeWithText(AppSettings.DEFAULT_CLIENT_AGENT).assertExists()
 
-        onNodeWithContentDescription("Open FrankenTile GitHub repository").performScrollTo().performClick()
+        onNodeWithContentDescription("Open FrankenTile GitHub repository").performClick()
         assertEquals(listOf("https://github.com/horndogcop/frankentile"), openedUrls)
 
-        onNodeWithText("Third-Party Licenses…").performScrollTo().performClick()
+        onNodeWithText("Third-Party Licenses…").performClick()
         onNodeWithText("Third-Party Licenses").assertIsDisplayed()
         onNodeWithText("Close").performClick()
 
