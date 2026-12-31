@@ -264,6 +264,7 @@ jobs:
             :core-horde:jvmTest \
             :core-persistence:jvmTest \
             :core-orchestrator:jvmTest \
+            :ui-design-system:jvmTest \
             :ui-shell:jvmTest \
             :app-desktop:compileKotlin
 

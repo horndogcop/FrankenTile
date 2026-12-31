@@ -16,6 +16,13 @@ kotlin {
             api(libs.compose.material.icons.extended)
             implementation(libs.calf.ui)
         }
+        commonTest.dependencies {
+            implementation(libs.kotlin.test)
+        }
+        jvmTest.dependencies {
+            implementation(libs.compose.ui.test)
+            implementation(compose.desktop.currentOs)
+        }
     }
 }
 
