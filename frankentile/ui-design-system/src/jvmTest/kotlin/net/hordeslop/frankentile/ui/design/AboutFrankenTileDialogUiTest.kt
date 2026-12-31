@@ -15,7 +15,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
@@ -59,10 +58,10 @@ class AboutFrankenTileDialogUiTest {
         onNodeWithText(FrankenTileBuildInfo.APP_VERSION).assertExists()
         onNodeWithText(AppSettings.DEFAULT_CLIENT_AGENT).assertExists()
 
-        onNodeWithContentDescription("Open FrankenTile GitHub repository").performScrollTo().performClick()
+        onNodeWithContentDescription("Open FrankenTile GitHub repository").performClick()
         assertEquals(listOf("https://github.com/horndogcop/frankentile"), openedUrls)
 
-        onNodeWithText("Third-Party Licenses…").performScrollTo().performClick()
+        onNodeWithText("Third-Party Licenses…").performClick()
         onNodeWithText("Third-Party Licenses").assertIsDisplayed()
         onNodeWithText("Close").performClick()
 

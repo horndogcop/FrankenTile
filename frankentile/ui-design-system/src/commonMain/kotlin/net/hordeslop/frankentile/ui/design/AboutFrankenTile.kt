@@ -223,7 +223,7 @@ fun AboutFrankenTileDetails(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(skin.metrics.buttonGap),
         ) {
             FtOutlinedButton(

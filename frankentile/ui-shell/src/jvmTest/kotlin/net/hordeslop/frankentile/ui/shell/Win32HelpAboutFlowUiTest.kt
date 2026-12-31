@@ -97,7 +97,7 @@ class Win32HelpAboutFlowUiTest {
             }
         }
 
-        onNodeWithText("API Key").performScrollTo().performClick()
+        onNodeWithText("API Key").performClick()
         onNodeWithText("AI Horde API Key").assertIsDisplayed()
     }
 
