@@ -14,7 +14,10 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
+import kotlin.math.sqrt
 import net.hordeslop.frankentile.core.horde.HordeRequestBuilders.applyHordeHeaders
 import net.hordeslop.frankentile.core.horde.HordeRequestBuilders.setJsonBody
 import net.hordeslop.frankentile.core.model.AlchemistExtraForm
@@ -75,6 +78,10 @@ class KtorHordeClient(
 
     override val rateLimitState: StateFlow<RateLimitState> = pacer.state
 
+    private val workersMutex = Mutex()
+    private var cachedWorkers: List<WorkerSummaryDto>? = null
+    private var cachedWorkersAtMs: Long = Long.MIN_VALUE
+
     override suspend fun findUser(
         apiKey: String,
         fieldsOnly: String?,
@@ -102,6 +109,54 @@ class KtorHordeClient(
                 responseMapper.decodeSuccessOrThrow(response, contextModel = null)
             }
         }
+
+    override suspend fun fetchWorkerMaxI2iDimension(
+        model: String,
+        trustedWorkers: Boolean,
+    ): Result<Int?> {
+        val workers = getOrFetchWorkers().getOrElse { return Result.failure(it) }
+        val cleanModel = model.trim()
+        val eligibleMaxPixels = workers
+            .asSequence()
+            .filter { w ->
+                w.online &&
+                    !w.maintenanceMode &&
+                    w.img2img &&
+                    (!trustedWorkers || w.trusted) &&
+                    w.maxPixels > 0L &&
+                    (cleanModel.isEmpty() || w.models.isEmpty() || cleanModel in w.models)
+            }
+            .map { it.maxPixels }
+            .maxOrNull()
+            ?: return Result.success(null)
+
+        val rawSide = sqrt(eligibleMaxPixels.toDouble()).toInt()
+        val multiple = AppSettings.I2I_DIMENSION_MULTIPLE
+        val snapped = ((rawSide / multiple) * multiple)
+            .coerceAtLeast(multiple)
+            .coerceAtMost(AppSettings.MAX_I2I_INPUT_DIMENSION)
+        return Result.success(snapped)
+    }
+
+    private suspend fun getOrFetchWorkers(): Result<List<WorkerSummaryDto>> = workersMutex.withLock {
+        val now = nowEpochMillis()
+        val cached = cachedWorkers
+        if (cached != null && (now - cachedWorkersAtMs) < modelCacheTtlMs) {
+            return@withLock Result.success(cached)
+        }
+        runApiCall(pace = true) { baseUrl ->
+            val response = httpClient.get("$baseUrl/workers") {
+                applyHordeHeaders(clientAgent, apiKey = null)
+                parameter("type", "image")
+            }
+            responseMapper.decodeSuccessOrThrow<List<WorkerSummaryDto>>(response, contextModel = null)
+        }.onSuccess { fetched ->
+            if (fetched.isNotEmpty()) {
+                cachedWorkers = fetched
+                cachedWorkersAtMs = nowEpochMillis()
+            }
+        }
+    }
 
     override suspend fun estimateI2iCost(
         apiKey: String,

@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
+import net.hordeslop.frankentile.core.imaging.PreUpscalePipeline
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
@@ -16,6 +17,7 @@ import net.hordeslop.frankentile.core.model.TileOverride
 import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.preUpscaleCacheKey
 import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.orchestrator.DefaultJobOrchestrator
 import net.hordeslop.frankentile.core.persistence.JobRecord
@@ -203,6 +205,7 @@ internal class JobAndHistoryCoordinator(
                     latest.tiles.values.forEach { cp ->
                         cp.resultBlobKey?.let { key -> container.artifactCache.deleteBlob(key) }
                     }
+                    latest.pass2SourceBlobKey?.let { key -> container.artifactCache.deleteBlob(key) }
                     container.artifactCache.deleteBlob(DefaultJobOrchestrator.jobOutputBlobKey(latest.id))
                     state.outputPreview = null
                     plan.tiles.associate { rect ->
@@ -213,10 +216,18 @@ internal class JobAndHistoryCoordinator(
                         rect.id.value to (latest.tiles[rect.id.value] ?: TileCheckpoint(tileId = rect.id))
                     }
                 }
+                val nextCacheEntries = if (invalidated && latest.pass2SourceBlobKey != null) {
+                    latest.preUpscaleCacheEntries.filterValues { it.blobKey != latest.pass2SourceBlobKey }
+                } else {
+                    latest.preUpscaleCacheEntries
+                }
                 val updated = latest.copy(
                     status = if (invalidated) JobStatus.IDLE else latest.status,
                     mode = mode,
                     plan = plan,
+                    pass2Plan = if (invalidated) null else latest.pass2Plan,
+                    pass2SourceBlobKey = if (invalidated) null else latest.pass2SourceBlobKey,
+                    preUpscaleCacheEntries = nextCacheEntries,
                     tiles = nextTiles,
                     updatedAtEpochMs = container.clock.nowEpochMillis(),
                 )
@@ -400,15 +411,62 @@ internal class JobAndHistoryCoordinator(
         scope.launch {
             state.editorError = null
             state.editorStatus = "Estimating kudos via dry_run…"
-            val sampleTile = activeJob?.plan?.tiles?.firstOrNull()
+            val settings = runSuspendCatching { container.settingsStore.get() }.getOrDefault(AppSettings())
+            val safeTileConfig = tileConfig.copy(scaleFactor = i2iMode.scaleFactor)
+            val basePlan = when {
+                activeJob != null &&
+                    activeJob.plan.config == safeTileConfig &&
+                    activeJob.mode == i2iMode -> activeJob.plan
+                activeJob != null -> runSuspendCatching {
+                    container.tilePlanner.plan(
+                        sourceWidth = activeJob.plan.sourceWidth,
+                        sourceHeight = activeJob.plan.sourceHeight,
+                        config = safeTileConfig,
+                        mode = i2iMode,
+                    )
+                }.getOrNull()
+                else -> null
+            }
+            val remotePre = i2iMode.preUpscale as? PreUpscaleConfig.RemoteAlchemist
+            val workerMaxDim = container.hordeClient.fetchWorkerMaxI2iDimension(
+                model = i2iMode.model,
+                trustedWorkers = settings.trustedWorkers,
+            ).getOrNull()
+            val fullCacheEntry = if (activeJob != null && remotePre != null) {
+                activeJob.preUpscaleCacheEntries[
+                    preUpscaleCacheKey(activeJob.id, "full", remotePre.upscaler, remotePre.extraForms),
+                ]
+            } else {
+                null
+            }
+            val preview = basePlan?.let { plan ->
+                PreUpscalePipeline.planPass2DryRunPreview(
+                    plan = plan,
+                    mode = i2iMode,
+                    tilePlanner = container.tilePlanner,
+                    workerMaxDimension = workerMaxDim,
+                    existingPass2Plan = if (activeJob?.plan == plan && activeJob.mode == i2iMode) {
+                        activeJob.pass2Plan
+                    } else {
+                        null
+                    },
+                    cachedFullPass1Width = fullCacheEntry?.width,
+                    cachedFullPass1Height = fullCacheEntry?.height,
+                )
+            }
+            val sampleTile = basePlan?.tiles?.firstOrNull()
             val result = container.hordeClient.estimateI2iCost(
                 apiKey = settingsController.effectiveApiKey(),
-                width = sampleTile?.effectiveRequestWidth ?: tileConfig.tileSize,
-                height = sampleTile?.effectiveRequestHeight ?: tileConfig.tileSize,
+                width = preview?.requestWidth ?: sampleTile?.effectiveRequestWidth ?: safeTileConfig.tileSize,
+                height = preview?.requestHeight ?: sampleTile?.effectiveRequestHeight ?: safeTileConfig.tileSize,
                 mode = i2iMode,
             )
-            result.onSuccess {
-                state.dryRunEstimate = it
+            result.onSuccess { estimate ->
+                state.dryRunEstimate = estimate.copy(
+                    tileCount = preview?.tileCount ?: basePlan?.totalTiles ?: 1,
+                    resplitApplied = preview?.resplitApplied ?: false,
+                    workerMaxDimension = workerMaxDim,
+                )
                 state.editorStatus = null
             }.onFailure { err ->
                 state.editorError = state.readableError(err)

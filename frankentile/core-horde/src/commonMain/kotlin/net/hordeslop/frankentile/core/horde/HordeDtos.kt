@@ -163,3 +163,13 @@ internal data class HordeErrorBodyDto(
     val rc: String? = null,
     val errors: JsonObject? = null,
 )
+
+@Serializable
+internal data class WorkerSummaryDto(
+    val models: List<String> = emptyList(),
+    @SerialName("max_pixels") val maxPixels: Long = 0L,
+    val trusted: Boolean = false,
+    val online: Boolean = true,
+    @SerialName("maintenance_mode") val maintenanceMode: Boolean = false,
+    val img2img: Boolean = true,
+)

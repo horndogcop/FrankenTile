@@ -62,6 +62,9 @@ data class DryRunEstimate(
     val resolvedModel: String?,
     val resolvedWidth: Int?,
     val resolvedHeight: Int?,
+    val tileCount: Int = 1,
+    val resplitApplied: Boolean = false,
+    val workerMaxDimension: Int? = null,
 )
 
 @Serializable

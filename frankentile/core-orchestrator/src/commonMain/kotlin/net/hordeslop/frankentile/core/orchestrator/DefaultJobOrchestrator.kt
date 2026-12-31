@@ -120,6 +120,7 @@ class DefaultJobOrchestrator(
         clock = clock,
     )
     private val executionCoordinator = JobExecutionCoordinator(
+        hordeClient = hordeClient,
         jobRepository = jobRepository,
         settingsStore = settingsStore,
         artifactCache = artifactCache,

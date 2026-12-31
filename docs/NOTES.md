@@ -33,6 +33,7 @@
    - When Pass-1 remote Alchemist output exceeds Pass-2 `i2i` limits (`AppSettings.MAX_I2I_INPUT_DIMENSION`, optional `maxWorkerI2iDimension`, or `MAX_I2I_OUTPUT_DIMENSION`), the orchestrator merges Pass-1 tiles (or reuses the full-source Pass-1 output), reconciles `RESIZE_BEFORE_I2I` (or safe `SERVER_LATENT_RESIZE`), applies Unsharp Mask once, caches the merged canvas under `pass2_merged` (`JobRecord.pass2SourceBlobKey`), persists a re-split `pass2Plan` with fresh checkpoints, and runs Pass 2 within capped tile sizes (`computePass2MaxTileSize`, floored to ×64).
    - Direct `PreUpscalePipeline.prepareForI2i` and `DefaultTilePlanner.plan` validations still enforce the 2048 px ceiling so standalone callers keep rejecting oversized direct uploads.
    - Resume reloads `pass2SourceBlobKey` directly with zero extra Alchemist submissions; `clearPreUpscaleCache(jobId, null)` deletes the merged blob and resets `pass2Plan`/`pass2SourceBlobKey`. `JobStitchingHelper` resizes stitched Pass-2 output back to `record.plan.outputWidth × outputHeight` when `I2I_AT_NATIVE_THEN_RESIZE` (or fallback `1.0×` scale) is used.
+   - `KtorHordeClient.fetchWorkerMaxI2iDimension` queries `GET /api/v2/workers?type=image` (cached via `modelCacheTtlMs`) to tighten Pass-2 caps from active online `img2img` worker `max_pixels`, and `PreUpscalePipeline.planPass2DryRunPreview` + `JobAndHistoryCoordinator.estimateCost` preview re-split tile counts, dimensions, and total kudos before execution (`DryRunEstimate`).
 
 ## Platform Notes
 

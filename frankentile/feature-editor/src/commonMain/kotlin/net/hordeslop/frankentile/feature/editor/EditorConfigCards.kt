@@ -519,12 +519,28 @@ internal fun ModeConfigCard(
                 )
 
                 if (dryRunEstimate != null) {
+                    val tileCount = dryRunEstimate.tileCount.coerceAtLeast(1)
+                    val totalKudos = dryRunEstimate.kudos * tileCount
+                    val kudosSummary = if (tileCount > 1) {
+                        "${formatDecimal(dryRunEstimate.kudos, 2)} kudos/tile × $tileCount tiles (~${formatDecimal(totalKudos, 2)} total)"
+                    } else {
+                        "${formatDecimal(dryRunEstimate.kudos, 2)} kudos (1 tile)"
+                    }
+                    val resplitNote = if (dryRunEstimate.resplitApplied) {
+                        val capNote = dryRunEstimate.workerMaxDimension?.let { " · worker cap $it px" } ?: ""
+                        " · Pass-2 auto re-split$capNote"
+                    } else {
+                        ""
+                    }
                     FtBanner(
-                        message = "Dry-run estimate: ${formatDecimal(dryRunEstimate.kudos, 2)} kudos per tile" +
+                        message = "Dry-run estimate: $kudosSummary" +
                             (dryRunEstimate.resolvedModel?.let { " · model $it" } ?: "") +
                             if (dryRunEstimate.resolvedWidth != null && dryRunEstimate.resolvedHeight != null) {
                                 " · ${dryRunEstimate.resolvedWidth}×${dryRunEstimate.resolvedHeight} px"
-                            } else "",
+                            } else {
+                                ""
+                            } +
+                            resplitNote,
                     )
                 }
             }

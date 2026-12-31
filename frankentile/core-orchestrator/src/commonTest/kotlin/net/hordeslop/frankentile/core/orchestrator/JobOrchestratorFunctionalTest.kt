@@ -110,6 +110,8 @@ class JobOrchestratorFunctionalTest {
         var submitCount = 0
         var cancelCalls = mutableListOf<HordeTaskId>()
         var failNextSubmits = 0
+        var failNextI2iSubmits = 0
+        var workerMaxI2iDimension: Int? = null
         var nextSubmitError: FrankenTileError? = null
         var pollResults = mutableMapOf<String, List<InterrogationResult>>()
         var pollCursors = mutableMapOf<String, Int>()
@@ -133,6 +135,11 @@ class JobOrchestratorFunctionalTest {
 
         override suspend fun fetchImageModels(forceRefresh: Boolean): Result<List<HordeModelInfo>> =
             Result.success(emptyList())
+
+        override suspend fun fetchWorkerMaxI2iDimension(
+            model: String,
+            trustedWorkers: Boolean,
+        ): Result<Int?> = Result.success(workerMaxI2iDimension)
 
         override suspend fun estimateI2iCost(
             apiKey: String,
@@ -231,6 +238,10 @@ class JobOrchestratorFunctionalTest {
             if (failNextSubmits > 0) {
                 failNextSubmits--
                 return Result.failure(HordeCallException(FrankenTileError.Network("transient 502")))
+            }
+            if (failNextI2iSubmits > 0) {
+                failNextI2iSubmits--
+                return Result.failure(HordeCallException(FrankenTileError.Network("transient i2i 502")))
             }
             if (mode.prompt.isBlank()) {
                 return Result.failure(
@@ -1144,7 +1155,7 @@ class JobOrchestratorFunctionalTest {
             "https://r2.example.com/task-1.png",
             SyntheticPixelFixtures.solidRgba(1024, 1024, 90, 150, 210),
         )
-        h.horde.failNextSubmits = 1
+        h.horde.failNextI2iSubmits = 1
 
         h.orch.startJob(h.jobId)
 
@@ -1185,7 +1196,7 @@ class JobOrchestratorFunctionalTest {
                 sourceH = 256,
                 tileSize = 256,
                 overlap = 0,
-                maxWorkerI2iDimension = 512,
+                maxWorkerI2iDimension = 256,
             )
             val initial = h.repo.getById(h.jobId)!!
             val mode = UpscaleModeConfig.Img2Img(
@@ -1217,13 +1228,57 @@ class JobOrchestratorFunctionalTest {
             val pass2Plan = assertNotNull(completed.pass2Plan, "Strategy $strategy should persist pass2Plan")
             assertEquals(expectedTiles, pass2Plan.tiles.size, "Unexpected Pass-2 tile count for $strategy")
             assertTrue(
-                h.horde.submittedI2iSizes.all { (w, hPx) -> w <= 512 && hPx <= 512 },
-                "All Pass-2 requests for $strategy must stay <= 512px",
+                h.horde.submittedI2iSizes.all { (w, hPx) -> w <= 256 && hPx <= 256 },
+                "All Pass-2 requests for $strategy must stay <= 256px",
             )
             val outBytes = assertNotNull(h.cache.getBlob(DefaultJobOrchestrator.jobOutputBlobKey(h.jobId)))
             val outImg = h.codec.decodeRgba(outBytes)
             assertEquals(512, outImg.width, "Final output width for $strategy must match target")
             assertEquals(512, outImg.height, "Final output height for $strategy must match target")
         }
+    }
+
+    @Test
+    fun resplitJobHonorsLiveWorkerMaxI2iDimensionFromHordeClient() = runTest {
+        val h = setupHarness(
+            sourceW = 256,
+            sourceH = 256,
+            tileSize = 512,
+            overlap = 0,
+            maxWorkerI2iDimension = null,
+        )
+        h.horde.workerMaxI2iDimension = 256
+        val initial = h.repo.getById(h.jobId)!!
+        val mode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "worker cap resplit",
+            inlineUpscaleFactor = 4.0,
+            preUpscale = PreUpscaleConfig.RemoteAlchemist(
+                upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            ),
+        )
+        val plan = DefaultTilePlanner().plan(
+            256,
+            256,
+            TileConfig(tileSize = 512, overlap = 0, scaleFactor = 4.0),
+            mode,
+        )
+        h.repo.upsert(initial.copy(mode = mode, plan = plan))
+        h.horde.registerImage(
+            "https://r2.example.com/task-1.png",
+            SyntheticPixelFixtures.solidRgba(1024, 1024, 80, 140, 200),
+        )
+
+        h.orch.startJob(h.jobId)
+
+        val completed = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.COMPLETED, completed.status)
+        val pass2Plan = assertNotNull(completed.pass2Plan)
+        assertEquals(16, pass2Plan.tiles.size)
+        assertTrue(h.horde.submittedI2iSizes.all { (w, hPx) -> w <= 256 && hPx <= 256 })
+        val outBytes = assertNotNull(h.cache.getBlob(DefaultJobOrchestrator.jobOutputBlobKey(h.jobId)))
+        val outImg = h.codec.decodeRgba(outBytes)
+        assertEquals(1024, outImg.width)
+        assertEquals(1024, outImg.height)
     }
 }

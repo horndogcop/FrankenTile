@@ -81,6 +81,11 @@ interface HordeClient {
 
     suspend fun fetchImageModels(forceRefresh: Boolean = false): Result<List<HordeModelInfo>>
 
+    suspend fun fetchWorkerMaxI2iDimension(
+        model: String,
+        trustedWorkers: Boolean = false,
+    ): Result<Int?> = Result.success(null)
+
     suspend fun estimateI2iCost(
         apiKey: String,
         width: Int,

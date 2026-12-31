@@ -8,11 +8,14 @@ import net.hordeslop.frankentile.core.model.LocalResizeFilter
 import net.hordeslop.frankentile.core.model.PreUpscaleConfig
 import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.TileId
+import net.hordeslop.frankentile.core.model.TilePlan
 import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.UnsharpMaskConfig
+import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.model.ceilToMultiple
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -51,6 +54,29 @@ data class PreUpscalePreparation(
     val hasPadding: Boolean
         get() = padLeft > 0 || padTop > 0 || padRight > 0 || padBottom > 0
 }
+
+/**
+ * Shared target canvas geometry and scale factor for a re-split Pass-2 `i2i` plan.
+ */
+data class Pass2CanvasSpec(
+    val canvasWidth: Int,
+    val canvasHeight: Int,
+    val needsPreResize: Boolean,
+    val pass2TileSize: Int,
+    val pass2Overlap: Int,
+    val pass2ScaleFactor: Double,
+)
+
+/**
+ * Expected Pass-2 request geometry and tile count used by pre-flight `dry_run` estimation.
+ */
+data class Pass2DryRunPreview(
+    val requestWidth: Int,
+    val requestHeight: Int,
+    val tileCount: Int,
+    val resplitApplied: Boolean,
+    val workerMaxDimension: Int? = null,
+)
 
 /**
  * Pure-Kotlin helper shared between `core-imaging`, `core-orchestrator`, and tests to:
@@ -112,6 +138,224 @@ object PreUpscalePipeline {
             geometry.paddedHeight > maxInputDimension ||
             geometry.requestWidth > AppSettings.MAX_I2I_OUTPUT_DIMENSION ||
             geometry.requestHeight > AppSettings.MAX_I2I_OUTPUT_DIMENSION
+
+    /**
+     * Resolves Pass-2 canvas dimensions, tile size, overlap, and scale factor from a merged
+     * Pass-1 canvas and target [plan], shared by orchestrator execution and dry-run previewing.
+     */
+    fun planPass2CanvasSpec(
+        plan: TilePlan,
+        pass1Width: Int,
+        pass1Height: Int,
+        strategy: ScaleMismatchStrategy,
+        workerMaxDimension: Int? = null,
+    ): Pass2CanvasSpec {
+        val targetOutputW = plan.outputWidth
+        val targetOutputH = plan.outputHeight
+        val dimsMatch = pass1Width == targetOutputW && pass1Height == targetOutputH
+        val pass2HardLimit = computePass2MaxTileSize(
+            configuredMaxTileSize = AppSettings.MAX_I2I_INPUT_DIMENSION,
+            workerMaxDimension = workerMaxDimension,
+        )
+        val pass2TileSize = computePass2MaxTileSize(
+            configuredMaxTileSize = plan.config.tileSize,
+            workerMaxDimension = workerMaxDimension,
+        )
+        val pass2Overlap = plan.config.overlap.coerceIn(0, (pass2TileSize / 2 - 1).coerceAtLeast(0))
+
+        return when {
+            dimsMatch -> Pass2CanvasSpec(
+                canvasWidth = pass1Width,
+                canvasHeight = pass1Height,
+                needsPreResize = false,
+                pass2TileSize = pass2TileSize,
+                pass2Overlap = pass2Overlap,
+                pass2ScaleFactor = 1.0,
+            )
+            strategy == ScaleMismatchStrategy.RESIZE_BEFORE_I2I -> Pass2CanvasSpec(
+                canvasWidth = targetOutputW,
+                canvasHeight = targetOutputH,
+                needsPreResize = true,
+                pass2TileSize = pass2TileSize,
+                pass2Overlap = pass2Overlap,
+                pass2ScaleFactor = 1.0,
+            )
+            strategy == ScaleMismatchStrategy.SERVER_LATENT_RESIZE -> {
+                val candidateScale = targetOutputW.toDouble() / pass1Width.coerceAtLeast(1).toDouble()
+                val ratioY = targetOutputH.toDouble() / pass1Height.coerceAtLeast(1).toDouble()
+                val uniformScale = abs(candidateScale - ratioY) < 0.01
+                val inScaleRange = candidateScale.isFinite() &&
+                    candidateScale in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR
+                val multiple = AppSettings.I2I_DIMENSION_MULTIPLE
+                val outTileDim = if (inScaleRange) {
+                    ceilToMultiple((pass2TileSize * candidateScale).roundToInt().coerceAtLeast(1), multiple)
+                } else {
+                    Int.MAX_VALUE
+                }
+                val paddedInputDim = if (inScaleRange && candidateScale > 0.0) {
+                    max(pass2TileSize, (outTileDim / candidateScale).roundToInt())
+                } else {
+                    Int.MAX_VALUE
+                }
+                val canLatent = uniformScale &&
+                    inScaleRange &&
+                    outTileDim <= AppSettings.MAX_I2I_OUTPUT_DIMENSION &&
+                    paddedInputDim <= pass2HardLimit
+                Pass2CanvasSpec(
+                    canvasWidth = pass1Width,
+                    canvasHeight = pass1Height,
+                    needsPreResize = false,
+                    pass2TileSize = pass2TileSize,
+                    pass2Overlap = pass2Overlap,
+                    pass2ScaleFactor = if (canLatent) candidateScale else 1.0,
+                )
+            }
+            else -> Pass2CanvasSpec(
+                canvasWidth = pass1Width,
+                canvasHeight = pass1Height,
+                needsPreResize = false,
+                pass2TileSize = pass2TileSize,
+                pass2Overlap = pass2Overlap,
+                pass2ScaleFactor = 1.0,
+            )
+        }
+    }
+
+    /** Builds a [TilePlan] for a re-split Pass-2 canvas described by [spec]. */
+    fun buildPass2Plan(
+        plan: TilePlan,
+        mode: UpscaleModeConfig.Img2Img,
+        spec: Pass2CanvasSpec,
+        tilePlanner: TilePlanner,
+    ): TilePlan {
+        val pass2Config = plan.config.copy(
+            tileSize = spec.pass2TileSize,
+            overlap = spec.pass2Overlap,
+            scaleFactor = spec.pass2ScaleFactor,
+        )
+        val pass2Mode = mode.copy(
+            inlineUpscaleFactor = spec.pass2ScaleFactor,
+            preUpscale = PreUpscaleConfig.None,
+        )
+        return tilePlanner.plan(
+            sourceWidth = spec.canvasWidth,
+            sourceHeight = spec.canvasHeight,
+            config = pass2Config,
+            mode = pass2Mode,
+        )
+    }
+
+    /**
+     * Computes the expected Pass-2 sample request dimensions and tile count for pre-flight
+     * `dry_run` estimation, accounting for persisted or projected dual-pass re-splitting.
+     */
+    fun planPass2DryRunPreview(
+        plan: TilePlan,
+        mode: UpscaleModeConfig.Img2Img,
+        tilePlanner: TilePlanner,
+        workerMaxDimension: Int? = null,
+        existingPass2Plan: TilePlan? = null,
+        cachedFullPass1Width: Int? = null,
+        cachedFullPass1Height: Int? = null,
+    ): Pass2DryRunPreview {
+        if (existingPass2Plan != null) {
+            val sample = existingPass2Plan.tiles.firstOrNull()
+            return Pass2DryRunPreview(
+                requestWidth = sample?.effectiveRequestWidth ?: existingPass2Plan.config.tileSize,
+                requestHeight = sample?.effectiveRequestHeight ?: existingPass2Plan.config.tileSize,
+                tileCount = existingPass2Plan.totalTiles.coerceAtLeast(1),
+                resplitApplied = true,
+                workerMaxDimension = workerMaxDimension,
+            )
+        }
+
+        val remotePre = mode.preUpscale as? PreUpscaleConfig.RemoteAlchemist
+        if (remotePre == null || plan.tiles.isEmpty()) {
+            val sample = plan.tiles.firstOrNull()
+            return Pass2DryRunPreview(
+                requestWidth = sample?.effectiveRequestWidth ?: plan.config.tileSize,
+                requestHeight = sample?.effectiveRequestHeight ?: plan.config.tileSize,
+                tileCount = plan.totalTiles.coerceAtLeast(1),
+                resplitApplied = false,
+                workerMaxDimension = workerMaxDimension,
+            )
+        }
+
+        val pass2HardLimit = computePass2MaxTileSize(
+            configuredMaxTileSize = AppSettings.MAX_I2I_INPUT_DIMENSION,
+            workerMaxDimension = workerMaxDimension,
+        )
+        val hasCachedFull = (cachedFullPass1Width ?: 0) > 0 && (cachedFullPass1Height ?: 0) > 0
+        val mergedW = if (hasCachedFull) {
+            cachedFullPass1Width!!
+        } else {
+            (plan.sourceWidth * remotePre.upscaler.scaleFactor).coerceAtLeast(1)
+        }
+        val mergedH = if (hasCachedFull) {
+            cachedFullPass1Height!!
+        } else {
+            (plan.sourceHeight * remotePre.upscaler.scaleFactor).coerceAtLeast(1)
+        }
+
+        val sampleGeometries = plan.tiles.map { rect ->
+            val preW: Int
+            val preH: Int
+            if (hasCachedFull && plan.sourceWidth > 0 && plan.sourceHeight > 0) {
+                val sx = mergedW.toDouble() / plan.sourceWidth.toDouble()
+                val sy = mergedH.toDouble() / plan.sourceHeight.toDouble()
+                val cx = (rect.srcX * sx).roundToInt().coerceIn(0, (mergedW - 1).coerceAtLeast(0))
+                val cy = (rect.srcY * sy).roundToInt().coerceIn(0, (mergedH - 1).coerceAtLeast(0))
+                val endX = ((rect.srcX + rect.srcWidth) * sx).roundToInt().coerceIn(cx + 1, mergedW)
+                val endY = ((rect.srcY + rect.srcHeight) * sy).roundToInt().coerceIn(cy + 1, mergedH)
+                preW = (endX - cx).coerceAtLeast(1)
+                preH = (endY - cy).coerceAtLeast(1)
+            } else {
+                preW = (rect.srcWidth * remotePre.upscaler.scaleFactor).coerceAtLeast(1)
+                preH = (rect.srcHeight * remotePre.upscaler.scaleFactor).coerceAtLeast(1)
+            }
+            planPreparedGeometry(
+                preUpscaledWidth = preW,
+                preUpscaledHeight = preH,
+                targetWidth = rect.targetWidth,
+                targetHeight = rect.targetHeight,
+                strategy = remotePre.mismatchStrategy,
+                validateBounds = false,
+            )
+        }
+
+        if (sampleGeometries.any { exceedsPass2Limits(it, pass2HardLimit) }) {
+            val spec = planPass2CanvasSpec(
+                plan = plan,
+                pass1Width = mergedW,
+                pass1Height = mergedH,
+                strategy = remotePre.mismatchStrategy,
+                workerMaxDimension = workerMaxDimension,
+            )
+            val pass2Plan = buildPass2Plan(
+                plan = plan,
+                mode = mode,
+                spec = spec,
+                tilePlanner = tilePlanner,
+            )
+            val sample = pass2Plan.tiles.firstOrNull()
+            return Pass2DryRunPreview(
+                requestWidth = sample?.effectiveRequestWidth ?: pass2Plan.config.tileSize,
+                requestHeight = sample?.effectiveRequestHeight ?: pass2Plan.config.tileSize,
+                tileCount = pass2Plan.totalTiles.coerceAtLeast(1),
+                resplitApplied = true,
+                workerMaxDimension = workerMaxDimension,
+            )
+        }
+
+        val firstGeom = sampleGeometries.first()
+        return Pass2DryRunPreview(
+            requestWidth = firstGeom.requestWidth,
+            requestHeight = firstGeom.requestHeight,
+            tileCount = plan.totalTiles.coerceAtLeast(1),
+            resplitApplied = false,
+            workerMaxDimension = workerMaxDimension,
+        )
+    }
 
     /**
      * Plans the upload padding and AI Horde request geometry for a pre-upscaled tile without

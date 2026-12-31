@@ -12,6 +12,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.yield
+import net.hordeslop.frankentile.core.horde.HordeClient
 import net.hordeslop.frankentile.core.imaging.LocalResampler
 import net.hordeslop.frankentile.core.imaging.PreUpscalePipeline
 import net.hordeslop.frankentile.core.imaging.StreamingStitcher
@@ -23,13 +24,11 @@ import net.hordeslop.frankentile.core.model.FrankenTileError
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
 import net.hordeslop.frankentile.core.model.PreUpscaleConfig
-import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.TileId
 import net.hordeslop.frankentile.core.model.TilePlan
 import net.hordeslop.frankentile.core.model.TileRect
 import net.hordeslop.frankentile.core.model.TileStatus
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
-import net.hordeslop.frankentile.core.model.ceilToMultiple
 import net.hordeslop.frankentile.core.model.preUpscaleCacheKey
 import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.persistence.ArtifactCache
@@ -44,11 +43,10 @@ import net.hordeslop.frankentile.core.platform.KeepAwake
 import net.hordeslop.frankentile.core.platform.PlatformClock
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 import kotlin.coroutines.coroutineContext
-import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 internal class JobExecutionCoordinator(
+    private val hordeClient: HordeClient,
     private val jobRepository: JobRepository,
     private val settingsStore: SettingsStore,
     private val artifactCache: ArtifactCache,
@@ -176,9 +174,15 @@ internal class JobExecutionCoordinator(
         val useFullSourcePass1 = remotePre != null &&
             img2ImgMode != null &&
             DefaultJobOrchestrator.canRunFullSourceAlchemist(preparedSource, fullSourceAlchemistPixelLimit)
+        val resolvedWorkerCap = if (remotePre != null && img2ImgMode != null && pass2SourceImage == null) {
+            maxWorkerI2iDimension
+                ?: hordeClient.fetchWorkerMaxI2iDimension(img2ImgMode.model, settings.trustedWorkers).getOrNull()
+        } else {
+            maxWorkerI2iDimension
+        }
         val pass2HardLimit = PreUpscalePipeline.computePass2MaxTileSize(
             configuredMaxTileSize = AppSettings.MAX_I2I_INPUT_DIMENSION,
-            workerMaxDimension = maxWorkerI2iDimension,
+            workerMaxDimension = resolvedWorkerCap,
         )
         var fullSourcePreUpscaled: RawPixelImage? = null
         val pass1CompletedTiles = mutableSetOf<TileId>()
@@ -252,7 +256,7 @@ internal class JobExecutionCoordinator(
                                     mode = img2ImgMode,
                                     remotePre = remotePre,
                                     pass1Merged = pass1Outcome.image,
-                                    pass2HardLimit = pass2HardLimit,
+                                    workerMaxDimension = resolvedWorkerCap,
                                 )
                                 recordMutex.withLock { currentRecord = resplit.record }
                                 pass2SourceImage = resplit.image
@@ -395,7 +399,7 @@ internal class JobExecutionCoordinator(
                                 mode = img2ImgMode,
                                 remotePre = remotePre,
                                 pass1Merged = pass1Merged,
-                                pass2HardLimit = pass2HardLimit,
+                                workerMaxDimension = resolvedWorkerCap,
                             )
                             recordMutex.withLock { currentRecord = resplit.record }
                             pass2SourceImage = resplit.image
@@ -634,69 +638,29 @@ internal class JobExecutionCoordinator(
         mode: UpscaleModeConfig.Img2Img,
         remotePre: PreUpscaleConfig.RemoteAlchemist,
         pass1Merged: RawPixelImage,
-        pass2HardLimit: Int,
+        workerMaxDimension: Int?,
     ): ResplitResult {
-        val targetOutputW = record.plan.outputWidth
-        val targetOutputH = record.plan.outputHeight
-        val dimsMatch = pass1Merged.width == targetOutputW && pass1Merged.height == targetOutputH
+        val spec = PreUpscalePipeline.planPass2CanvasSpec(
+            plan = record.plan,
+            pass1Width = pass1Merged.width,
+            pass1Height = pass1Merged.height,
+            strategy = remotePre.mismatchStrategy,
+            workerMaxDimension = workerMaxDimension,
+        )
         val safeFilter = PreUpscalePipeline.reconcileFilterFor(remotePre.reconcileFilter)
-        val pass2TileSize = PreUpscalePipeline.computePass2MaxTileSize(
-            configuredMaxTileSize = record.plan.config.tileSize,
-            workerMaxDimension = maxWorkerI2iDimension,
-        )
-
-        val (canvasBeforeSharpen, pass2Scale) = when {
-            dimsMatch -> pass1Merged to 1.0
-            remotePre.mismatchStrategy == ScaleMismatchStrategy.RESIZE_BEFORE_I2I -> {
-                LocalResampler.resize(pass1Merged, targetOutputW, targetOutputH, safeFilter) to 1.0
-            }
-            remotePre.mismatchStrategy == ScaleMismatchStrategy.SERVER_LATENT_RESIZE -> {
-                val candidateScale = targetOutputW.toDouble() / pass1Merged.width.coerceAtLeast(1).toDouble()
-                val ratioY = targetOutputH.toDouble() / pass1Merged.height.coerceAtLeast(1).toDouble()
-                val uniformScale = abs(candidateScale - ratioY) < 0.01
-                val inScaleRange = candidateScale.isFinite() &&
-                    candidateScale in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR
-                val multiple = AppSettings.I2I_DIMENSION_MULTIPLE
-                val outTileDim = if (inScaleRange) {
-                    ceilToMultiple((pass2TileSize * candidateScale).roundToInt().coerceAtLeast(1), multiple)
-                } else {
-                    Int.MAX_VALUE
-                }
-                val paddedInputDim = if (inScaleRange && candidateScale > 0.0) {
-                    max(pass2TileSize, (outTileDim / candidateScale).roundToInt())
-                } else {
-                    Int.MAX_VALUE
-                }
-                if (uniformScale &&
-                    inScaleRange &&
-                    outTileDim <= AppSettings.MAX_I2I_OUTPUT_DIMENSION &&
-                    paddedInputDim <= pass2HardLimit
-                ) {
-                    pass1Merged to candidateScale
-                } else {
-                    pass1Merged to 1.0
-                }
-            }
-            else -> pass1Merged to 1.0
+        val canvasBeforeSharpen = if (spec.needsPreResize) {
+            LocalResampler.resize(pass1Merged, spec.canvasWidth, spec.canvasHeight, safeFilter)
+        } else {
+            pass1Merged
         }
-
         val pass2Canvas = UnsharpMask.apply(canvasBeforeSharpen, mode.unsharpMask)
-        val pass2Overlap = record.plan.config.overlap.coerceIn(0, (pass2TileSize / 2 - 1).coerceAtLeast(0))
-        val pass2Config = record.plan.config.copy(
-            tileSize = pass2TileSize,
-            overlap = pass2Overlap,
-            scaleFactor = pass2Scale,
+        val pass2Plan = PreUpscalePipeline.buildPass2Plan(
+            plan = record.plan,
+            mode = mode,
+            spec = spec,
+            tilePlanner = tilePlanner,
         )
-        val pass2Mode = mode.copy(
-            inlineUpscaleFactor = pass2Scale,
-            preUpscale = PreUpscaleConfig.None,
-        )
-        val pass2Plan = tilePlanner.plan(
-            sourceWidth = pass2Canvas.width,
-            sourceHeight = pass2Canvas.height,
-            config = pass2Config,
-            mode = pass2Mode,
-        )
+        val pass2Config = pass2Plan.config
 
         val cacheKey = preUpscaleCacheKey(
             record.id,

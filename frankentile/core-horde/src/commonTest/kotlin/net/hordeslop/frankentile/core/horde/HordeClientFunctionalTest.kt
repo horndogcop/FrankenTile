@@ -874,4 +874,36 @@ class HordeClientFunctionalTest {
         val net = assertIs<FrankenTileError.Network>(err)
         assertTrue(net.message.startsWith("Failed to parse server response:"))
     }
+
+    @Test
+    fun fetchWorkerMaxI2iDimensionFiltersActiveWorkersAndFloorsToMultipleOf64() = runTest {
+        var workerFetches = 0
+        val engine = MockEngine { request ->
+            if (request.url.encodedPath == "/api/v2/workers" && request.url.parameters["type"] == "image") {
+                workerFetches++
+                respond(
+                    content = """
+                        [
+                          {"models":["DreamShaper XL"],"max_pixels":4194304,"trusted":true,"online":false,"maintenance_mode":false,"img2img":true},
+                          {"models":["DreamShaper XL"],"max_pixels":4194304,"trusted":true,"online":true,"maintenance_mode":true,"img2img":true},
+                          {"models":["DreamShaper XL"],"max_pixels":4194304,"trusted":true,"online":true,"maintenance_mode":false,"img2img":false},
+                          {"models":["OtherModel"],"max_pixels":4194304,"trusted":true,"online":true,"maintenance_mode":false,"img2img":true},
+                          {"models":["DreamShaper XL"],"max_pixels":1048576,"trusted":false,"online":true,"maintenance_mode":false,"img2img":true},
+                          {"models":["DreamShaper XL"],"max_pixels":300000,"trusted":true,"online":true,"maintenance_mode":false,"img2img":true}
+                        ]
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders(),
+                )
+            } else {
+                respond("""{"message":"unexpected"}""", HttpStatusCode.NotFound, jsonHeaders())
+            }
+        }
+        val client = createClient(engine)
+
+        assertEquals(1024, client.fetchWorkerMaxI2iDimension("DreamShaper XL", trustedWorkers = false).getOrThrow())
+        assertEquals(512, client.fetchWorkerMaxI2iDimension("DreamShaper XL", trustedWorkers = true).getOrThrow())
+        assertNull(client.fetchWorkerMaxI2iDimension("NonExistentModel", trustedWorkers = false).getOrThrow())
+        assertEquals(1, workerFetches, "Worker cap queries within TTL should reuse cached /workers list")
+    }
 }

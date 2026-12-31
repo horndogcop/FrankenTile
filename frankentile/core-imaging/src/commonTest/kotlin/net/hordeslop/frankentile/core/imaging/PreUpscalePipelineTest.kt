@@ -17,6 +17,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -271,5 +272,63 @@ class PreUpscalePipelineTest {
             assertEquals(live.uploadTile.height, reconstructed.uploadTile.height)
             assertEquals(live.usedStrategy, reconstructed.usedStrategy)
         }
+    }
+
+    @Test
+    fun planPass2DryRunPreviewPredictsResplitTileCountsAndWorkerCaps() {
+        val planner = DefaultTilePlanner()
+        val mode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            inlineUpscaleFactor = 4.0,
+            preUpscale = PreUpscaleConfig.RemoteAlchemist(upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS),
+        )
+
+        // 1. Within both 2048px and 1024px worker cap -> no re-split (1 tile at 1024x1024).
+        val smallPlan = planner.plan(
+            sourceWidth = 256,
+            sourceHeight = 256,
+            config = TileConfig(tileSize = 512, overlap = 0, scaleFactor = 4.0),
+            mode = mode,
+        )
+        val noResplit = PreUpscalePipeline.planPass2DryRunPreview(
+            plan = smallPlan,
+            mode = mode,
+            tilePlanner = planner,
+            workerMaxDimension = 1024,
+        )
+        assertFalse(noResplit.resplitApplied)
+        assertEquals(1, noResplit.tileCount)
+        assertEquals(1024, noResplit.requestWidth)
+        assertEquals(1024, noResplit.requestHeight)
+
+        // 2. Tight worker cap (256 px) on 256x256 -> 1024x1024 Pass-1 predicts 16 Pass-2 tiles <= 256x256.
+        val workerCapped = PreUpscalePipeline.planPass2DryRunPreview(
+            plan = smallPlan,
+            mode = mode,
+            tilePlanner = planner,
+            workerMaxDimension = 256,
+        )
+        assertTrue(workerCapped.resplitApplied)
+        assertEquals(16, workerCapped.tileCount)
+        assertEquals(256, workerCapped.requestWidth)
+        assertEquals(256, workerCapped.requestHeight)
+        assertEquals(256, workerCapped.workerMaxDimension)
+
+        // 3. Large tile exceeding hard 2048px ceiling (640x640 -> 2560x2560 Pass-1) predicts re-split even with no worker cap.
+        val hardCapPlan = planner.plan(
+            sourceWidth = 640,
+            sourceHeight = 640,
+            config = TileConfig(tileSize = 640, overlap = 0, scaleFactor = 4.0),
+            mode = mode,
+        )
+        val hardCapped = PreUpscalePipeline.planPass2DryRunPreview(
+            plan = hardCapPlan,
+            mode = mode,
+            tilePlanner = planner,
+            workerMaxDimension = null,
+        )
+        assertTrue(hardCapped.resplitApplied)
+        assertEquals(25, hardCapped.tileCount)
+        assertTrue(hardCapped.requestWidth <= 640 && hardCapped.requestHeight <= 640)
     }
 }
