@@ -31,6 +31,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -721,6 +726,14 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                 Column(
                     modifier = Modifier
                         .padding(18.dp)
+                        .onPreviewKeyEvent { event ->
+                            if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                                onDismissRequest()
+                                true
+                            } else {
+                                false
+                            }
+                        }
                         .dismissKeyboardOnTap(),
                     verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
                 ) {

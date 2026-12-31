@@ -73,6 +73,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
@@ -1363,6 +1368,14 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                         .padding(3.dp)
                         .focusRequester(dialogFocusRequester)
                         .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                                onDismissRequest()
+                                true
+                            } else {
+                                false
+                            }
+                        }
                         .dismissKeyboardOnTap(),
                 ) {
                     Win32TitleBar(
