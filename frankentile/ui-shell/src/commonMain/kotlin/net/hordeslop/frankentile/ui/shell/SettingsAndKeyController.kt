@@ -21,10 +21,14 @@ internal class SettingsAndKeyController(
     private val state: AppController,
 ) {
     suspend fun initialize() {
-        val loadedKey = container.secureKeyStore.readApiKey().orEmpty()
+        val loadedKey = runSuspendCatching {
+            container.secureKeyStore.readApiKey()
+        }.onFailure { err ->
+            container.logger.warn("SettingsInit", "Failed to read stored API key: ${err.message}")
+        }.getOrNull().orEmpty()
         state.storedApiKey = loadedKey
         state.hasStoredApiKey = loadedKey.isNotBlank()
-        state.cacheBytes = container.artifactCache.totalBytes()
+        refreshCacheBytes()
         if (loadedKey.isNotBlank()) {
             markApiKeyInteracted()
             validateAndSaveApiKey(loadedKey, saveIfValid = false)
@@ -32,14 +36,20 @@ internal class SettingsAndKeyController(
     }
 
     private suspend fun markApiKeyInteracted() {
-        container.settingsStore.update { current ->
-            if (current.hasInteractedWithApiKey) current else current.copy(hasInteractedWithApiKey = true)
+        runSuspendCatching {
+            container.settingsStore.update { current ->
+                if (current.hasInteractedWithApiKey) current else current.copy(hasInteractedWithApiKey = true)
+            }
+        }.onFailure { err ->
+            container.logger.warn("SettingsInit", "Failed to persist API key interaction flag: ${err.message}")
         }
     }
 
     suspend fun refreshCacheBytes() {
         state.cacheBytes = runSuspendCatching {
             container.artifactCache.totalBytes()
+        }.onFailure { err ->
+            container.logger.warn("Cache", "Failed to calculate artifact cache size: ${err.message}")
         }.getOrDefault(0L)
     }
 
