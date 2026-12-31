@@ -3,6 +3,8 @@
 package net.hordeslop.frankentile.ui.design
 
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
+import net.hordeslop.frankentile.core.model.ThemeMode
+import net.hordeslop.frankentile.core.model.VisualStyle
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -25,18 +27,51 @@ class Win32MenuModelTest {
             onSelectLayoutMode = {},
             onOpenApiKeyDialog = {},
         )
-        val nonLayoutItems = menus.flatMap { menu ->
+        val pureActionItems = menus.flatMap { menu ->
             menu.entries
                 .filterIsInstance<Win32MenuEntry.Item>()
-                .filterNot { it.label.startsWith("Layout: ") }
+                .filter { item ->
+                    !item.label.startsWith("Layout: ") &&
+                    !item.label.endsWith(" Theme") &&
+                    !item.label.endsWith(" Style") &&
+                    item.label != "Tabbed Editor" &&
+                    item.label != "Pin Job Controls" &&
+                    item.label != "History Thumbnails" &&
+                    item.label != "Keep Screen Awake"
+                }
         }
-        assertTrue(nonLayoutItems.isNotEmpty())
-        nonLayoutItems.forEach { item ->
+        assertTrue(pureActionItems.isNotEmpty())
+        pureActionItems.forEach { item ->
             assertIs<Win32MenuItemRole.Action>(
                 value = item.role,
                 message = "Menu item '${item.label}' should be Win32MenuItemRole.Action, got ${item.role}",
             )
         }
+    }
+
+    @Test
+    fun viewMenuQuickTogglesExposeToggleAndRadioRoles() {
+        val menus = buildWin32MenuSpecs(
+            destinations = sampleDestinations(),
+            layoutMode = NavigationLayoutMode.BOTTOM_BAR,
+            quickToggles = Win32MenuQuickToggles(
+                themeMode = ThemeMode.DARK,
+                visualStyle = VisualStyle.CLASSIC_WIN32,
+                tabbedEditor = true,
+            ),
+            onSelectDestinationIndex = {},
+            onSelectLayoutMode = {},
+            onOpenApiKeyDialog = {},
+        )
+        val viewMenu = menus.first { model -> model.label == "View" }
+        val tabbedItem = viewMenu.entries.filterIsInstance<Win32MenuEntry.Item>().single { it.label == "Tabbed Editor" }
+        val darkItem = viewMenu.entries.filterIsInstance<Win32MenuEntry.Item>().single { it.label == "Dark Theme" }
+
+        val toggle = assertIs<Win32MenuItemRole.Toggle>(tabbedItem.role)
+        assertTrue(toggle.checked)
+
+        val radio = assertIs<Win32MenuItemRole.Radio>(darkItem.role)
+        assertTrue(radio.selected)
     }
 
     @Test
