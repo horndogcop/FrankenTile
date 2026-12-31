@@ -713,7 +713,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         val skin = LocalFrankenTileSkin.current
         Dialog(onDismissRequest = onDismissRequest) {
             Surface(
-                modifier = modifier.fillMaxWidth().widthIn(max = 520.dp),
+                modifier = modifier.widthIn(max = 520.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(skin.metrics.dialogCornerRadius),
                 color = skin.palette.surface,
                 border = BorderStroke(skin.metrics.borderWidth, skin.palette.outline),

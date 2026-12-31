@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -90,6 +91,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -1316,6 +1318,60 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         )
     }
 
+    @Composable
+    private fun Win32DialogWindow(
+        title: String,
+        leadingIcon: ImageVector?,
+        onDismissRequest: () -> Unit,
+        maxWidth: Dp,
+        horizontalMargin: Dp,
+        bodyPadding: Dp,
+        bodySpacing: Dp,
+        dialogTag: String,
+        modifier: Modifier = Modifier,
+        content: @Composable ColumnScope.() -> Unit,
+    ) {
+        val palette = LocalFrankenTileSkin.current.palette
+        Win32ModalFocusScope {
+            Dialog(
+                onDismissRequest = onDismissRequest,
+                properties = DialogProperties(
+                    dismissOnBackPress = true,
+                    dismissOnClickOutside = true,
+                    usePlatformDefaultWidth = false,
+                ),
+            ) {
+                // Constrain widthIn(max = ...) before fillMaxWidth() so wide viewports cap
+                // modal width while narrow phones shrink cleanly within horizontalMargin.
+                Column(
+                    modifier = Modifier
+                        .padding(horizontal = horizontalMargin)
+                        .widthIn(max = maxWidth)
+                        .testTag(dialogTag)
+                        .then(modifier)
+                        .fillMaxWidth()
+                        .background(palette.surface)
+                        .win32RaisedBevel(palette)
+                        .padding(3.dp)
+                        .dismissKeyboardOnTap(),
+                ) {
+                    Win32TitleBar(
+                        title = title,
+                        active = true,
+                        palette = palette,
+                        leadingIcon = leadingIcon,
+                        onCloseClick = onDismissRequest,
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(bodyPadding),
+                        verticalArrangement = Arrangement.spacedBy(bodySpacing),
+                        content = content,
+                    )
+                }
+            }
+        }
+    }
+
     /** Modal Win32 dialog window with gradient caption bar, × button, and raised 2dp frame. */
     @Composable
     override fun DialogFrame(
@@ -1325,37 +1381,18 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         content: @Composable ColumnScope.() -> Unit,
     ) {
         val skin = LocalFrankenTileSkin.current
-        val palette = skin.palette
-        Win32ModalFocusScope {
-            Dialog(
-                onDismissRequest = onDismissRequest,
-                properties = DialogProperties(usePlatformDefaultWidth = false),
-            ) {
-                Column(
-                    modifier = modifier
-                        .padding(horizontal = 16.dp)
-                        .fillMaxWidth()
-                        .widthIn(max = 500.dp)
-                        .background(palette.surface)
-                        .win32RaisedBevel(palette)
-                        .padding(3.dp)
-                        .dismissKeyboardOnTap(),
-                ) {
-                    Win32TitleBar(
-                        title = title ?: "FrankenTile",
-                        active = true,
-                        palette = palette,
-                        leadingIcon = skin.icons.apiKey,
-                        onCloseClick = onDismissRequest,
-                    )
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        content = content,
-                    )
-                }
-            }
-        }
+        Win32DialogWindow(
+            title = title ?: "FrankenTile",
+            leadingIcon = skin.icons.apiKey,
+            onDismissRequest = onDismissRequest,
+            maxWidth = 500.dp,
+            horizontalMargin = 16.dp,
+            bodyPadding = 10.dp,
+            bodySpacing = 8.dp,
+            dialogTag = "win32_dialog_frame",
+            modifier = modifier,
+            content = content,
+        )
     }
 
     @Composable
@@ -1369,68 +1406,50 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
     ) {
         val skin = LocalFrankenTileSkin.current
         val palette = skin.palette
-        Win32ModalFocusScope {
-            Dialog(
-                onDismissRequest = onDismiss,
-                properties = DialogProperties(usePlatformDefaultWidth = false),
+        Win32DialogWindow(
+            title = title,
+            leadingIcon = skin.icons.warning,
+            onDismissRequest = onDismiss,
+            maxWidth = 420.dp,
+            horizontalMargin = 24.dp,
+            bodyPadding = 12.dp,
+            bodySpacing = 12.dp,
+            dialogTag = "win32_confirm_dialog",
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Column(
-                    modifier = Modifier
-                        .padding(horizontal = 24.dp)
-                        .fillMaxWidth()
-                        .widthIn(max = 420.dp)
-                        .background(palette.surface)
-                        .win32RaisedBevel(palette)
-                        .padding(3.dp),
-                ) {
-                    Win32TitleBar(
-                        title = title,
-                        active = true,
-                        palette = palette,
-                        leadingIcon = skin.icons.warning,
-                        onCloseClick = onDismiss,
-                    )
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Icon(
-                                imageVector = skin.icons.warning,
-                                contentDescription = null,
-                                tint = palette.warning,
-                                modifier = Modifier.size(28.dp),
-                            )
-                            Text(
-                                text = message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.ink,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Button(
-                                label = confirmLabel,
-                                onClick = onConfirm,
-                                modifier = Modifier.widthIn(min = 88.dp),
-                                enabled = true,
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            OutlinedButton(
-                                label = dismissLabel,
-                                onClick = onDismiss,
-                                modifier = Modifier.widthIn(min = 88.dp),
-                                enabled = true,
-                            )
-                        }
-                    }
-                }
+                Icon(
+                    imageVector = skin.icons.warning,
+                    contentDescription = null,
+                    tint = palette.warning,
+                    modifier = Modifier.size(28.dp),
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.ink,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Button(
+                    label = confirmLabel,
+                    onClick = onConfirm,
+                    modifier = Modifier.widthIn(min = 88.dp),
+                    enabled = true,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    label = dismissLabel,
+                    onClick = onDismiss,
+                    modifier = Modifier.widthIn(min = 88.dp),
+                    enabled = true,
+                )
             }
         }
     }
@@ -1446,68 +1465,49 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         onDismiss: () -> Unit,
     ) {
         val skin = LocalFrankenTileSkin.current
-        val palette = skin.palette
         var draft by remember(initialValue) { mutableStateOf(initialValue) }
         val trimmed = draft.trim()
         val isValid = trimmed.isNotEmpty()
 
-        Win32ModalFocusScope {
-            Dialog(
-                onDismissRequest = onDismiss,
-                properties = DialogProperties(usePlatformDefaultWidth = false),
+        Win32DialogWindow(
+            title = title,
+            leadingIcon = skin.icons.rename,
+            onDismissRequest = onDismiss,
+            maxWidth = 420.dp,
+            horizontalMargin = 24.dp,
+            bodyPadding = 12.dp,
+            bodySpacing = 10.dp,
+            dialogTag = "win32_rename_dialog",
+        ) {
+            LabeledField(
+                label = fieldLabel,
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = null,
+                isPassword = false,
+                singleLine = true,
+                keyboardType = KeyboardType.Text,
+                isError = !isValid,
+                supportingText = if (!isValid) "Name cannot be blank." else helperText,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
             ) {
-                Column(
-                    modifier = Modifier
-                        .padding(horizontal = 24.dp)
-                        .fillMaxWidth()
-                        .widthIn(max = 420.dp)
-                        .background(palette.surface)
-                        .win32RaisedBevel(palette)
-                        .padding(3.dp),
-                ) {
-                    Win32TitleBar(
-                        title = title,
-                        active = true,
-                        palette = palette,
-                        leadingIcon = skin.icons.rename,
-                        onCloseClick = onDismiss,
-                    )
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        LabeledField(
-                            label = fieldLabel,
-                            value = draft,
-                            onValueChange = { draft = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = null,
-                            isPassword = false,
-                            singleLine = true,
-                            keyboardType = KeyboardType.Text,
-                            isError = !isValid,
-                            supportingText = if (!isValid) "Name cannot be blank." else helperText,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Button(
-                                label = confirmLabel,
-                                onClick = { onConfirm(trimmed) },
-                                enabled = isValid,
-                                modifier = Modifier.widthIn(min = 88.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            OutlinedButton(
-                                label = "Cancel",
-                                onClick = onDismiss,
-                                modifier = Modifier.widthIn(min = 88.dp),
-                                enabled = true,
-                            )
-                        }
-                    }
-                }
+                Button(
+                    label = confirmLabel,
+                    onClick = { onConfirm(trimmed) },
+                    enabled = isValid,
+                    modifier = Modifier.widthIn(min = 88.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                OutlinedButton(
+                    label = "Cancel",
+                    onClick = onDismiss,
+                    modifier = Modifier.widthIn(min = 88.dp),
+                    enabled = true,
+                )
             }
         }
     }
