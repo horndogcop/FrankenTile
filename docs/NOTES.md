@@ -34,7 +34,7 @@
 
 - **iOS**: Best-effort only — compiled on `macos-latest` CI on pull requests, manual dispatch, and `v*` release tags (keeping normal `main` pushes fast); no local iOS/macOS device available for manual testing. `calf-navigation` is excluded in favor of `commonMain` Compose navigation.
 - **Desktop**: Cross-platform portable JAR/deb/msi packaging configured via Compose Desktop + `.github/workflows/release.yml`.
-- **Wasm**: Manifest-only PWA with SVG icon (no asset-caching service worker, preventing stale `skiko.wasm`/JS on GitHub Pages). Browser `<canvas>` pixel limits apply only on Wasm.
+- **Wasm**: Manifest-only PWA with SVG icon (no asset-caching service worker, preventing stale `skiko.wasm`/JS on GitHub Pages). Browser `<canvas>` pixel limits apply only on Wasm. `WasmBlobStorage` guards async IndexedDB callbacks (`atob` legacy base64, cursor scans, `onblocked`, and upgrade errors), closes DB handles cleanly via single-settlement helpers, falls back to in-memory storage on DB-level unavailability errors, and degrades reads gracefully on single-record corruption without hiding real write/quota errors.
 
 ## CI Status
 
