@@ -47,7 +47,143 @@ private fun jsPutLegacyBase64Blob(
     })()""",
 )
 
+private fun jsPutObjectValue(
+    encodedKey: String,
+    onDone: () -> Unit,
+    onErr: (String) -> Unit,
+): Unit = js(
+    """(() => {
+        try {
+            if (typeof indexedDB === 'undefined') { onDone(); return; }
+            const req = indexedDB.open('frankentile_blobs', 1);
+            req.onupgradeneeded = () => {
+                const db = req.result;
+                if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');
+            };
+            req.onerror = () => onErr('IDB open failed');
+            req.onsuccess = () => {
+                const db = req.result;
+                const tx = db.transaction('blobs', 'readwrite');
+                tx.objectStore('blobs').put({ unexpected: true, count: 1 }, encodedKey);
+                tx.oncomplete = () => { db.close(); onDone(); };
+                tx.onerror = () => { db.close(); onErr('IDB put failed'); };
+            };
+        } catch (err) {
+            onErr(String(err));
+        }
+    })()""",
+)
+
+private fun jsInstallIdbOpenMock(mode: String): Unit = js(
+    """(() => {
+        if (typeof indexedDB === 'undefined') return;
+        if (!globalThis.__ftIdbOrigSaved) {
+            globalThis.__ftIdbOrigSaved = true;
+            globalThis.__ftIdbOrigDesc = Object.getOwnPropertyDescriptor(indexedDB, 'open') || null;
+        }
+        const state = { closeCount: 0, openCount: 0 };
+        globalThis.__ftIdbMockState = state;
+        Object.defineProperty(indexedDB, 'open', {
+            configurable: true,
+            writable: true,
+            value: () => {
+                state.openCount += 1;
+                const req = {
+                    result: null,
+                    error: null,
+                    onupgradeneeded: null,
+                    onsuccess: null,
+                    onerror: null,
+                    onblocked: null,
+                };
+                setTimeout(() => {
+                    if (mode === 'blocked') {
+                        if (typeof req.onblocked === 'function') req.onblocked();
+                        return;
+                    }
+                    if (mode === 'upgradeThrows') {
+                        req.result = {
+                            objectStoreNames: { contains: () => false },
+                            createObjectStore: () => {
+                                const err = new Error('upgrade failed');
+                                err.name = 'AbortError';
+                                throw err;
+                            },
+                            close: () => { state.closeCount += 1; },
+                        };
+                        if (typeof req.onupgradeneeded === 'function') req.onupgradeneeded();
+                        return;
+                    }
+                    const db = {
+                        objectStoreNames: { contains: () => true },
+                        close: () => { state.closeCount += 1; },
+                        transaction: () => {
+                            if (mode === 'transactionThrows') {
+                                const err = new Error('The database connection is closing.');
+                                err.name = 'InvalidStateError';
+                                throw err;
+                            }
+                            return {
+                                error: null,
+                                onabort: null,
+                                oncomplete: null,
+                                onerror: null,
+                                objectStore: () => ({
+                                    get: () => {
+                                        const getReq = { result: null, error: null, onsuccess: null, onerror: null };
+                                        setTimeout(() => {
+                                            if (mode === 'corruptBase64') {
+                                                getReq.result = '!!!not-base64!!!';
+                                            }
+                                            if (typeof getReq.onsuccess === 'function') getReq.onsuccess();
+                                        }, 0);
+                                        return getReq;
+                                    },
+                                }),
+                            };
+                        },
+                    };
+                    req.result = db;
+                    if (typeof req.onsuccess === 'function') req.onsuccess();
+                }, 0);
+                return req;
+            },
+        });
+    })()""",
+)
+
+private fun jsGetIdbMockCloseCount(): Int =
+    js("(() => (globalThis.__ftIdbMockState ? globalThis.__ftIdbMockState.closeCount : -1))()")
+
+private fun jsGetIdbMockOpenCount(): Int =
+    js("(() => (globalThis.__ftIdbMockState ? globalThis.__ftIdbMockState.openCount : -1))()")
+
+private fun jsRestoreIdbOpen(): Unit = js(
+    """(() => {
+        if (typeof indexedDB === 'undefined') return;
+        if (globalThis.__ftIdbOrigSaved) {
+            if (globalThis.__ftIdbOrigDesc) {
+                Object.defineProperty(indexedDB, 'open', globalThis.__ftIdbOrigDesc);
+            } else {
+                delete indexedDB.open;
+            }
+            globalThis.__ftIdbOrigSaved = false;
+            globalThis.__ftIdbOrigDesc = null;
+        }
+        globalThis.__ftIdbMockState = null;
+    })()""",
+)
+
 class WasmPlatformContractTest {
+    private suspend fun withMockedIdbOpen(mode: String, block: suspend () -> Unit) {
+        jsInstallIdbOpenMock(mode)
+        try {
+            block()
+        } finally {
+            jsRestoreIdbOpen()
+        }
+    }
+
     @Test
     fun wasmFileBridgeCapabilitiesAndStorageNotesMatchBrowserTarget() = runTest {
         val bridge = createPlatformFileBridge()
@@ -164,5 +300,76 @@ class WasmPlatformContractTest {
             textStore.delete("wasm-settings.json")
         }
         assertNull(textStore.read("wasm-settings.json"))
+    }
+
+    @Test
+    fun wasmIndexedDbCorruptLegacyAndUnsupportedValuesDegradeWithoutDisablingIdb() = runTest {
+        val blobs = createPlatformBlobStorage()
+        val goodKey = "job/wasm-test/healthy-after-corrupt.bin"
+        val corruptB64Key = "job/wasm-test/corrupt-b64.bin"
+        val unsupportedKey = "job/wasm-test/unsupported-obj.bin"
+        val goodBytes = byteArrayOf(7, 8, 9, 10)
+        try {
+            blobs.put(goodKey, goodBytes)
+            suspendCancellableCoroutine<Unit> { cont ->
+                jsPutLegacyBase64Blob(
+                    encodedKey = PlatformCodecHelpers.encodeStorageKey(corruptB64Key),
+                    base64Value = "!!!not-base64!!!",
+                    onDone = { if (cont.isActive) cont.resume(Unit) },
+                    onErr = { msg -> if (cont.isActive) cont.resumeWithException(IllegalStateException(msg)) },
+                )
+            }
+            suspendCancellableCoroutine<Unit> { cont ->
+                jsPutObjectValue(
+                    encodedKey = PlatformCodecHelpers.encodeStorageKey(unsupportedKey),
+                    onDone = { if (cont.isActive) cont.resume(Unit) },
+                    onErr = { msg -> if (cont.isActive) cont.resumeWithException(IllegalStateException(msg)) },
+                )
+            }
+
+            // Single-record corruption must settle cleanly to null without hanging or disabling IDB.
+            assertNull(blobs.get(corruptB64Key))
+            assertNull(blobs.get(unsupportedKey))
+            assertNull(blobs.sizeOf(unsupportedKey))
+            assertContentEquals(goodBytes, blobs.get(goodKey))
+        } finally {
+            blobs.delete(goodKey)
+            blobs.delete(corruptB64Key)
+            blobs.delete(unsupportedKey)
+        }
+    }
+
+    @Test
+    fun wasmIndexedDbCorruptBase64ClosesDbHandle() = runTest {
+        withMockedIdbOpen("corruptBase64") {
+            val blobs = createPlatformBlobStorage()
+            assertNull(blobs.get("job/wasm-test/corrupt-mock.bin"))
+            assertEquals(1, jsGetIdbMockOpenCount())
+            assertEquals(1, jsGetIdbMockCloseCount())
+        }
+    }
+
+    @Test
+    fun wasmIndexedDbTransactionErrorBlockedOpenAndUpgradeErrorFallBackSafely() = runTest {
+        withMockedIdbOpen("transactionThrows") {
+            val blobs = createPlatformBlobStorage()
+            assertEquals(0L, blobs.totalBytes())
+            assertNull(blobs.get("job/wasm-test/tx-err.bin"))
+            assertEquals(1, jsGetIdbMockOpenCount())
+            assertEquals(1, jsGetIdbMockCloseCount())
+        }
+
+        withMockedIdbOpen("blocked") {
+            val blobs = createPlatformBlobStorage()
+            assertNull(blobs.get("job/wasm-test/blocked.bin"))
+            assertEquals(0L, blobs.totalBytes())
+            assertEquals(1, jsGetIdbMockOpenCount())
+        }
+
+        withMockedIdbOpen("upgradeThrows") {
+            val blobs = createPlatformBlobStorage()
+            assertNull(blobs.get("job/wasm-test/upgrade-err.bin"))
+            assertEquals(1, jsGetIdbMockOpenCount())
+        }
     }
 }
