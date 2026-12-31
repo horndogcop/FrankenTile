@@ -60,4 +60,27 @@ class Win32MenuModelTest {
         }
         assertEquals(listOf("Layout: ${NavigationLayoutMode.BOTTOM_BAR.displayLabel()}"), selectedLabels)
     }
+
+    @Test
+    fun helpMenuAboutInvokesDedicatedAboutCallbackWithoutChangingDestination() {
+        var selectedDestination: Int? = null
+        var aboutOpened = false
+        val menus = buildWin32MenuSpecs(
+            destinations = sampleDestinations(),
+            layoutMode = NavigationLayoutMode.ADAPTIVE,
+            onSelectDestinationIndex = { selectedDestination = it },
+            onSelectLayoutMode = {},
+            onOpenApiKeyDialog = {},
+            onOpenAboutDialog = { aboutOpened = true },
+        )
+        val helpMenu = menus.first { it.label == "Help" }
+        val aboutItem = helpMenu.entries
+            .filterIsInstance<Win32MenuEntry.Item>()
+            .single { it.label == "About FrankenTile…" }
+
+        aboutItem.onClick()
+
+        assertTrue(aboutOpened)
+        assertEquals(null, selectedDestination)
+    }
 }

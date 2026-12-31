@@ -419,12 +419,14 @@ fun FtDialogFrame(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     title: String? = null,
+    icon: ImageVector? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     LocalFrankenTileSkin.current.renderer.DialogFrame(
         title = title,
         onDismissRequest = onDismissRequest,
         modifier = modifier,
+        icon = icon,
         content = content,
     )
 }
@@ -481,6 +483,7 @@ fun FtNavigationShell(
     onSelectDestinationIndex: (Int) -> Unit,
     onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
     onOpenApiKeyDialog: () -> Unit,
+    onOpenAboutDialog: () -> Unit = {},
     content: @Composable (EditorTabPlacement) -> Unit,
 ) {
     LocalFrankenTileSkin.current.renderer.NavigationShell(
@@ -492,6 +495,7 @@ fun FtNavigationShell(
         onSelectDestinationIndex = onSelectDestinationIndex,
         onSelectLayoutMode = onSelectLayoutMode,
         onOpenApiKeyDialog = onOpenApiKeyDialog,
+        onOpenAboutDialog = onOpenAboutDialog,
         content = content,
     )
 }

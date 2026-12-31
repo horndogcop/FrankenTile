@@ -1401,12 +1401,13 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         title: String?,
         onDismissRequest: () -> Unit,
         modifier: Modifier,
+        icon: ImageVector?,
         content: @Composable ColumnScope.() -> Unit,
     ) {
         val skin = LocalFrankenTileSkin.current
         Win32DialogWindow(
             title = title ?: "FrankenTile",
-            leadingIcon = skin.icons.apiKey,
+            leadingIcon = icon ?: skin.icons.info,
             onDismissRequest = onDismissRequest,
             maxWidth = 500.dp,
             horizontalMargin = 16.dp,
@@ -1551,6 +1552,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         onSelectDestinationIndex: (Int) -> Unit,
         onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
         onOpenApiKeyDialog: () -> Unit,
+        onOpenAboutDialog: () -> Unit,
         content: @Composable (EditorTabPlacement) -> Unit,
     ) {
         val skin = LocalFrankenTileSkin.current
@@ -1628,6 +1630,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                         onSelectDestinationIndex = onSelectDestinationIndex,
                         onSelectLayoutMode = onSelectLayoutMode,
                         onOpenApiKeyDialog = onOpenApiKeyDialog,
+                        onOpenAboutDialog = onOpenAboutDialog,
                     )
                     Win32EtchedHorizontalDivider(palette)
                     Win32ToolbarRow(

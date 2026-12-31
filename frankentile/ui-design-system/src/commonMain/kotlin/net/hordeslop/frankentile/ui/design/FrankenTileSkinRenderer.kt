@@ -220,6 +220,7 @@ interface FrankenTileSkinRenderer {
         title: String?,
         onDismissRequest: () -> Unit,
         modifier: Modifier,
+        icon: ImageVector?,
         content: @Composable ColumnScope.() -> Unit,
     )
 
@@ -254,6 +255,7 @@ interface FrankenTileSkinRenderer {
         onSelectDestinationIndex: (Int) -> Unit,
         onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
         onOpenApiKeyDialog: () -> Unit,
+        onOpenAboutDialog: () -> Unit,
         content: @Composable (EditorTabPlacement) -> Unit,
     )
 }

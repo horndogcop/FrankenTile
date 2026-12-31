@@ -26,6 +26,7 @@ fun FrankenTileNavigationShell(
     onSelectDestination: (FrankenTileDestination) -> Unit,
     onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
     onOpenApiKeyDialog: () -> Unit,
+    onOpenAboutDialog: () -> Unit = {},
     content: @Composable (EditorTabPlacement) -> Unit,
 ) {
     val icons = LocalFrankenTileSkin.current.icons
@@ -56,6 +57,7 @@ fun FrankenTileNavigationShell(
         },
         onSelectLayoutMode = onSelectLayoutMode,
         onOpenApiKeyDialog = onOpenApiKeyDialog,
+        onOpenAboutDialog = onOpenAboutDialog,
         content = content,
     )
 }

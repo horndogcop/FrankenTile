@@ -713,6 +713,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         title: String?,
         onDismissRequest: () -> Unit,
         modifier: Modifier,
+        icon: ImageVector?,
         content: @Composable ColumnScope.() -> Unit,
     ) {
         val skin = LocalFrankenTileSkin.current
@@ -849,6 +850,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         onSelectDestinationIndex: (Int) -> Unit,
         onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
         onOpenApiKeyDialog: () -> Unit,
+        onOpenAboutDialog: () -> Unit,
         content: @Composable (EditorTabPlacement) -> Unit,
     ) {
         val skin = LocalFrankenTileSkin.current

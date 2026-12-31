@@ -40,7 +40,7 @@ abstract class GenerateBuildInfoTask : DefaultTask() {
             // SPDX-License-Identifier: Apache-2.0 OR Unlicense
             package net.hordeslop.frankentile.core.model
 
-            internal object FrankenTileBuildInfo {
+            object FrankenTileBuildInfo {
                 const val APP_VERSION: String = "$version"
                 const val APP_VERSION_CODE: Int = $versionCode
             }

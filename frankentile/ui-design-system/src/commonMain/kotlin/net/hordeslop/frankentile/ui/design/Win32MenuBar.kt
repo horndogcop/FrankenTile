@@ -92,6 +92,7 @@ internal fun buildWin32MenuSpecs(
     onSelectDestinationIndex: (Int) -> Unit,
     onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
     onOpenApiKeyDialog: () -> Unit,
+    onOpenAboutDialog: () -> Unit = {},
 ): List<Win32MenuSpec> = listOf(
     Win32MenuSpec(
         label = "File",
@@ -174,7 +175,7 @@ internal fun buildWin32MenuSpecs(
             Win32MenuEntry.Item(
                 label = "About FrankenTile…",
                 role = Win32MenuItemRole.Action,
-                onClick = { onSelectDestinationIndex(2) },
+                onClick = onOpenAboutDialog,
             ),
         ),
     ),
@@ -192,6 +193,7 @@ internal fun Win32MenuBar(
     onSelectDestinationIndex: (Int) -> Unit,
     onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
     onOpenApiKeyDialog: () -> Unit,
+    onOpenAboutDialog: () -> Unit = {},
 ) {
     val palette = skin.palette
     var openMenu by remember { mutableStateOf<String?>(null) }
@@ -201,6 +203,7 @@ internal fun Win32MenuBar(
         onSelectDestinationIndex = onSelectDestinationIndex,
         onSelectLayoutMode = onSelectLayoutMode,
         onOpenApiKeyDialog = onOpenApiKeyDialog,
+        onOpenAboutDialog = onOpenAboutDialog,
     )
 
     Row(

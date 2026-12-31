@@ -19,7 +19,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -37,12 +36,12 @@ import net.hordeslop.frankentile.core.model.formatPollIntervalSeconds
 import net.hordeslop.frankentile.core.model.parsePollIntervalSecondsToMs
 import net.hordeslop.frankentile.core.platform.platformArtifactStorageDescription
 import net.hordeslop.frankentile.core.platform.platformKeyStorageNote
+import net.hordeslop.frankentile.ui.design.AboutFrankenTileDetails
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtConfirmDialog
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
-import net.hordeslop.frankentile.ui.design.FtLinkRow
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
@@ -52,7 +51,6 @@ import androidx.compose.foundation.background
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.FtTabBar
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
-import net.hordeslop.frankentile.ui.design.ThirdPartyLicensesDialog
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatBytes
 import net.hordeslop.frankentile.ui.design.win32RaisedBevel
@@ -396,54 +394,17 @@ fun SettingsScreen(
     }
 
     val aboutCard: @Composable () -> Unit = {
-        // About Card
+        // About Card (Modern layout only; Win32 displays Help -> About FrankenTile… modal)
         FtSurfaceCard(
             title = "About FrankenTile",
             subtitle = "100% client-side tiled image upscaler for AI Horde.",
         ) {
-            FtKeyValueRow("Source License", "Apache-2.0 OR Unlicense")
-            FtKeyValueRow("Bundled Font", "Wine Tahoma (LGPL-2.1+ & Bitstream Vera)")
-            FtKeyValueRow("Client-Agent", AppSettings.DEFAULT_CLIENT_AGENT)
-            val uriHandler = LocalUriHandler.current
-            var linkError by remember { mutableStateOf<String?>(null) }
-            var showThirdPartyLicenses by remember { mutableStateOf(false) }
-            FtLinkRow(
-                label = "Source",
-                value = "github.com/horndogcop/frankentile",
-                contentDescription = "Open FrankenTile GitHub repository",
-                onClick = {
-                    runCatching { uriHandler.openUri("https://github.com/horndogcop/frankentile") }
-                        .onSuccess { linkError = null }
-                        .onFailure {
-                            linkError = "Could not open browser link; visit https://github.com/horndogcop/frankentile manually."
-                        }
-                },
-            )
-            linkError?.let { msg ->
-                FtBanner(message = msg, isError = true)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(skin.metrics.buttonGap),
-            ) {
-                FtOutlinedButton(
-                    label = "Third-Party Licenses…",
-                    onClick = { showThirdPartyLicenses = true },
-                )
-            }
-            Text(
-                text = "Distributed binaries include Wine Tahoma under LGPL-2.1-or-later and Bitstream Vera terms (not Unlicense). No telemetry, no analytics, no accounts, and no backend proxy servers.",
-                style = MaterialTheme.typography.bodySmall,
-                color = skin.palette.secondaryInk,
-            )
-            if (showThirdPartyLicenses) {
-                ThirdPartyLicensesDialog(onDismiss = { showThirdPartyLicenses = false })
-            }
+            AboutFrankenTileDetails(showBrandHeader = false)
         }
     }
 
     if (usePropertySheet) {
-        val tabs = listOf("Appearance & Defaults", "Workers & Network", "Storage & Cache", "API Key & About")
+        val tabs = listOf("Appearance & Defaults", "Workers & Network", "Storage & Cache", "API Key")
         Column(
             modifier = modifier
                 .fillMaxSize()
@@ -476,10 +437,7 @@ fun SettingsScreen(
                             endpointCard()
                         }
                         2 -> cacheCard()
-                        else -> {
-                            apiKeyCard()
-                            aboutCard()
-                        }
+                        else -> apiKeyCard()
                     }
                 }
             }

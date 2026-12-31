@@ -77,6 +77,7 @@ fun ThirdPartyLicensesDialog(onDismiss: () -> Unit) {
 
     FtDialogFrame(
         title = "Third-Party Licenses",
+        icon = skin.icons.info,
         onDismissRequest = onDismiss,
     ) {
         Column(

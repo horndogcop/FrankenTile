@@ -36,6 +36,7 @@ import net.hordeslop.frankentile.feature.history.HistoryUiState
 import net.hordeslop.frankentile.feature.settings.SettingsScreen
 import net.hordeslop.frankentile.feature.settings.SettingsUiState
 import androidx.compose.runtime.CompositionLocalProvider
+import net.hordeslop.frankentile.ui.design.AboutFrankenTileDialog
 import net.hordeslop.frankentile.ui.design.FrankenTileShellStatus
 import net.hordeslop.frankentile.ui.design.FrankenTileTheme
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileShellStatus
@@ -190,6 +191,7 @@ fun FrankenTileApp(
                     }
                 },
                 onOpenApiKeyDialog = { controller.showApiKeyDialog = true },
+                onOpenAboutDialog = { controller.showAboutDialog = true },
             ) { editorTabPlacement ->
                 Column(modifier = Modifier.fillMaxSize()) {
                     when (controller.destination) {
@@ -363,6 +365,12 @@ fun FrankenTileApp(
                 },
                 onUseAnonymous = controller::useAnonymousKey,
                 onDismiss = { controller.showApiKeyDialog = false },
+            )
+        }
+
+        if (controller.showAboutDialog) {
+            AboutFrankenTileDialog(
+                onDismiss = { controller.showAboutDialog = false },
             )
         }
             }

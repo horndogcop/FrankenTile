@@ -47,6 +47,7 @@ fun ApiKeyDialog(
     val skin = LocalFrankenTileSkin.current
     FtDialogFrame(
         title = "AI Horde API Key",
+        icon = skin.icons.apiKey,
         onDismissRequest = onDismiss,
     ) {
         Text(

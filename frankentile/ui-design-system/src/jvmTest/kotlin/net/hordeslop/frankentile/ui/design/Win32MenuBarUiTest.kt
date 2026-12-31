@@ -151,4 +151,32 @@ class Win32MenuBarUiTest {
         onNodeWithText("Selected Radio").assertIsSelected()
         onNodeWithTag("win32_menu_radio_Selected Radio", useUnmergedTree = true).assertExists()
     }
+
+    @Test
+    fun win32HelpMenuAboutOpensAboutCallback() = runComposeUiTest {
+        val skin = win32FrankenTileSkin(isDark = false)
+        var aboutOpened = 0
+        var destinationChanged = 0
+        setContent {
+            CompositionLocalProvider(LocalFrankenTileSkin provides skin) {
+                Box(modifier = Modifier.size(width = 1000.dp, height = 600.dp)) {
+                    Win32MenuBar(
+                        destinations = sampleDestinations(),
+                        layoutMode = NavigationLayoutMode.ADAPTIVE,
+                        skin = skin,
+                        onSelectDestinationIndex = { destinationChanged += 1 },
+                        onSelectLayoutMode = {},
+                        onOpenApiKeyDialog = {},
+                        onOpenAboutDialog = { aboutOpened += 1 },
+                    )
+                }
+            }
+        }
+
+        onNodeWithText("Help").performClick()
+        onNodeWithText("About FrankenTile…").performClick()
+
+        assertEquals(1, aboutOpened)
+        assertEquals(0, destinationChanged)
+    }
 }
