@@ -58,6 +58,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class JobOrchestratorFunctionalTest {
@@ -301,6 +302,7 @@ class JobOrchestratorFunctionalTest {
         overlap: Int = 32,
         autoRetry: Int = 2,
         fullSourceAlchemistPixelLimit: Long = net.hordeslop.frankentile.core.model.AppSettings.MAX_ALCHEMIST_PIXELS.toLong(),
+        maxWorkerI2iDimension: Int? = null,
     ): Harness {
         val clock = FakeClock()
         val disk = FakeAtomicTextStore()
@@ -336,6 +338,7 @@ class JobOrchestratorFunctionalTest {
                 delay(1)
             },
             fullSourceAlchemistPixelLimit = fullSourceAlchemistPixelLimit,
+            maxWorkerI2iDimension = maxWorkerI2iDimension,
         )
 
         val jobId = JobId("job-1")
@@ -1009,5 +1012,218 @@ class JobOrchestratorFunctionalTest {
         assertFalse(tile0Key in afterClear.preUpscaleCacheEntries)
         assertFalse(tile1Key in afterClear.preUpscaleCacheEntries)
         assertTrue(otherKey in afterClear.preUpscaleCacheEntries)
+    }
+
+    @Test
+    fun fullSourcePass1ResplitsToPass2TilesAndPreservesTargetOutput() = runTest {
+        val h = setupHarness(
+            sourceW = 256,
+            sourceH = 256,
+            tileSize = 256,
+            overlap = 0,
+            maxWorkerI2iDimension = 512,
+        )
+        val initial = h.repo.getById(h.jobId)!!
+        val mode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "resplit full source",
+            inlineUpscaleFactor = 4.0,
+            preUpscale = PreUpscaleConfig.RemoteAlchemist(
+                upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            ),
+        )
+        val plan = DefaultTilePlanner().plan(
+            256,
+            256,
+            TileConfig(tileSize = 256, overlap = 0, scaleFactor = 4.0),
+            mode,
+        )
+        h.repo.upsert(initial.copy(mode = mode, plan = plan))
+        h.horde.registerImage(
+            "https://r2.example.com/task-1.png",
+            SyntheticPixelFixtures.solidRgba(1024, 1024, 75, 135, 195),
+        )
+
+        h.orch.startJob(h.jobId)
+
+        val completed = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.COMPLETED, completed.status)
+        assertEquals(1, h.horde.submittedUpscalers.size, "Full-source Pass 1 must run only once")
+        val pass2Plan = assertNotNull(completed.pass2Plan)
+        assertNotNull(completed.pass2SourceBlobKey)
+        assertEquals(16, pass2Plan.tiles.size, "1024x1024 Pass-1 canvas must re-split into 16 256x256 Pass-2 tiles")
+        assertEquals(16, h.horde.submittedI2iSizes.size)
+        assertTrue(h.horde.submittedI2iSizes.all { (w, hPx) -> w <= 256 && hPx <= 256 })
+        assertTrue(h.horde.submittedI2iUploads.all { (w, hPx) -> w <= 256 && hPx <= 256 })
+
+        val outBytes = assertNotNull(h.cache.getBlob(DefaultJobOrchestrator.jobOutputBlobKey(h.jobId)))
+        val outImg = h.codec.decodeRgba(outBytes)
+        assertEquals(1024, outImg.width)
+        assertEquals(1024, outImg.height)
+    }
+
+    @Test
+    fun perTilePass1MergesAndResplitsToPass2TilesWithinLimit() = runTest {
+        val h = setupHarness(
+            sourceW = 128,
+            sourceH = 64,
+            tileSize = 64,
+            overlap = 0,
+            fullSourceAlchemistPixelLimit = 64L * 64L,
+            maxWorkerI2iDimension = 64,
+        )
+        val initial = h.repo.getById(h.jobId)!!
+        val mode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "resplit per tile",
+            inlineUpscaleFactor = 2.0,
+            preUpscale = PreUpscaleConfig.RemoteAlchemist(
+                upscaler = AlchemistUpscaler.REAL_ESRGAN_X2_PLUS,
+            ),
+        )
+        val plan = DefaultTilePlanner().plan(
+            128,
+            64,
+            TileConfig(tileSize = 64, overlap = 0, scaleFactor = 2.0),
+            mode,
+        )
+        assertEquals(2, plan.tiles.size)
+        h.repo.upsert(initial.copy(mode = mode, plan = plan))
+        h.horde.registerImage(
+            "https://r2.example.com/task-1.png",
+            SyntheticPixelFixtures.solidRgba(128, 128, 70, 120, 170),
+        )
+        h.horde.registerImage(
+            "https://r2.example.com/task-2.png",
+            SyntheticPixelFixtures.solidRgba(128, 128, 80, 130, 180),
+        )
+
+        h.orch.startJob(h.jobId)
+
+        val completed = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.COMPLETED, completed.status)
+        assertEquals(2, h.horde.submittedUpscalers.size, "Per-tile Pass 1 must run once per source tile")
+        val pass2Plan = assertNotNull(completed.pass2Plan)
+        assertEquals(8, pass2Plan.tiles.size, "Merged 256x128 Pass-1 canvas must re-split into 8 64x64 Pass-2 tiles")
+        assertEquals(8, h.horde.submittedI2iSizes.size)
+        assertTrue(h.horde.submittedI2iSizes.all { (w, hPx) -> w <= 64 && hPx <= 64 })
+
+        val outBytes = assertNotNull(h.cache.getBlob(DefaultJobOrchestrator.jobOutputBlobKey(h.jobId)))
+        val outImg = h.codec.decodeRgba(outBytes)
+        assertEquals(256, outImg.width)
+        assertEquals(128, outImg.height)
+    }
+
+    @Test
+    fun resplitJobResumeReloadsPass2SourceWithoutReRunningAlchemist() = runTest {
+        val h = setupHarness(
+            sourceW = 256,
+            sourceH = 256,
+            tileSize = 256,
+            overlap = 0,
+            autoRetry = 0,
+            maxWorkerI2iDimension = 512,
+        )
+        val initial = h.repo.getById(h.jobId)!!
+        val mode = UpscaleModeConfig.Img2Img(
+            model = "DreamShaper XL",
+            prompt = "resplit resume safety",
+            inlineUpscaleFactor = 4.0,
+            preUpscale = PreUpscaleConfig.RemoteAlchemist(
+                upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+            ),
+        )
+        val plan = DefaultTilePlanner().plan(
+            256,
+            256,
+            TileConfig(tileSize = 256, overlap = 0, scaleFactor = 4.0),
+            mode,
+        )
+        h.repo.upsert(initial.copy(mode = mode, plan = plan))
+        h.horde.registerImage(
+            "https://r2.example.com/task-1.png",
+            SyntheticPixelFixtures.solidRgba(1024, 1024, 90, 150, 210),
+        )
+        h.horde.failNextSubmits = 1
+
+        h.orch.startJob(h.jobId)
+
+        val failed = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.FAILED, failed.status)
+        assertEquals(1, h.horde.submittedUpscalers.size)
+        val pass2BlobKey = assertNotNull(failed.pass2SourceBlobKey)
+        assertNotNull(failed.pass2Plan)
+        assertNotNull(h.cache.getBlob(pass2BlobKey))
+
+        h.orch.resumeJob(h.jobId)
+
+        val completed = h.repo.getById(h.jobId)!!
+        assertEquals(JobStatus.COMPLETED, completed.status)
+        assertEquals(1, h.horde.submittedUpscalers.size, "Resuming a re-split job must not rerun Alchemist")
+        assertTrue(h.orch.activeJobState.value.pass1CacheHit)
+        val outBytes = assertNotNull(h.cache.getBlob(DefaultJobOrchestrator.jobOutputBlobKey(h.jobId)))
+        val outImg = h.codec.decodeRgba(outBytes)
+        assertEquals(1024, outImg.width)
+        assertEquals(1024, outImg.height)
+
+        h.orch.clearPreUpscaleCache(h.jobId, cacheKey = null)
+        val cleared = h.repo.getById(h.jobId)!!
+        assertNull(cleared.pass2Plan)
+        assertNull(cleared.pass2SourceBlobKey)
+        assertNull(h.cache.getBlob(pass2BlobKey))
+    }
+
+    @Test
+    fun resplitJobHandlesScaleMismatchStrategiesWithinLimit() = runTest {
+        val cases = listOf(
+            ScaleMismatchStrategy.RESIZE_BEFORE_I2I to 4,
+            ScaleMismatchStrategy.I2I_AT_NATIVE_THEN_RESIZE to 16,
+        )
+        for ((strategy, expectedTiles) in cases) {
+            val h = setupHarness(
+                sourceW = 256,
+                sourceH = 256,
+                tileSize = 256,
+                overlap = 0,
+                maxWorkerI2iDimension = 512,
+            )
+            val initial = h.repo.getById(h.jobId)!!
+            val mode = UpscaleModeConfig.Img2Img(
+                model = "DreamShaper XL",
+                prompt = "resplit mismatch $strategy",
+                inlineUpscaleFactor = 2.0,
+                preUpscale = PreUpscaleConfig.RemoteAlchemist(
+                    upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS,
+                    mismatchStrategy = strategy,
+                    reconcileFilter = LocalResizeFilter.BICUBIC_CATMULL_ROM,
+                ),
+            )
+            val plan = DefaultTilePlanner().plan(
+                256,
+                256,
+                TileConfig(tileSize = 256, overlap = 0, scaleFactor = 2.0),
+                mode,
+            )
+            h.repo.upsert(initial.copy(mode = mode, plan = plan))
+            h.horde.registerImage(
+                "https://r2.example.com/task-1.png",
+                SyntheticPixelFixtures.solidRgba(1024, 1024, 65, 125, 185),
+            )
+
+            h.orch.startJob(h.jobId)
+
+            val completed = h.repo.getById(h.jobId)!!
+            assertEquals(JobStatus.COMPLETED, completed.status, "Strategy $strategy should complete")
+            val pass2Plan = assertNotNull(completed.pass2Plan, "Strategy $strategy should persist pass2Plan")
+            assertEquals(expectedTiles, pass2Plan.tiles.size, "Unexpected Pass-2 tile count for $strategy")
+            assertTrue(
+                h.horde.submittedI2iSizes.all { (w, hPx) -> w <= 512 && hPx <= 512 },
+                "All Pass-2 requests for $strategy must stay <= 512px",
+            )
+            val outBytes = assertNotNull(h.cache.getBlob(DefaultJobOrchestrator.jobOutputBlobKey(h.jobId)))
+            val outImg = h.codec.decodeRgba(outBytes)
+            assertEquals(512, outImg.width, "Final output width for $strategy must match target")
+            assertEquals(512, outImg.height, "Final output height for $strategy must match target")
+        }
     }
 }

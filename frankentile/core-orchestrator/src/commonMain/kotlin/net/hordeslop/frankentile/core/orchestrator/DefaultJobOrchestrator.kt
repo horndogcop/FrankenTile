@@ -67,6 +67,7 @@ class DefaultJobOrchestrator(
     private val delayFn: suspend (Long) -> Unit = { delay(it) },
     private val parentScope: CoroutineScope? = null,
     private val fullSourceAlchemistPixelLimit: Long = AppSettings.MAX_ALCHEMIST_PIXELS.toLong(),
+    private val maxWorkerI2iDimension: Int? = null,
 ) : JobOrchestrator {
 
     private val _activeJobState = MutableStateFlow(ActiveJobState())
@@ -130,7 +131,10 @@ class DefaultJobOrchestrator(
         pass1Executor = pass1Executor,
         tileRunner = tileRunner,
         stitchingHelper = stitchingHelper,
+        tilePlanner = tilePlanner,
+        stitcher = stitcher,
         fullSourceAlchemistPixelLimit = fullSourceAlchemistPixelLimit,
+        maxWorkerI2iDimension = maxWorkerI2iDimension,
         clearInterruptFlags = { id ->
             stateMutex.withLock {
                 pausedJobIds.remove(id)
@@ -208,18 +212,28 @@ class DefaultJobOrchestrator(
         } else {
             activePass1CacheKeys(record)
         }
-        if (keysToClear.isEmpty()) return
+        val removedPass2Source = cacheKey == null && record.pass2SourceBlobKey != null
+        if (keysToClear.isEmpty() && !removedPass2Source) return
 
         val nextEntries = LinkedHashMap(record.preUpscaleCacheEntries)
         var changed = false
+        var clearedPass2 = false
         for (key in keysToClear) {
             val removed = nextEntries.remove(key) ?: continue
             artifactCache.deleteBlob(removed.blobKey)
+            if (removed.blobKey == record.pass2SourceBlobKey) clearedPass2 = true
+            changed = true
+        }
+        if (removedPass2Source) {
+            record.pass2SourceBlobKey?.let { artifactCache.deleteBlob(it) }
+            clearedPass2 = true
             changed = true
         }
         if (changed) {
             val updated = record.copy(
                 preUpscaleCacheEntries = nextEntries,
+                pass2Plan = if (clearedPass2) null else record.pass2Plan,
+                pass2SourceBlobKey = if (clearedPass2) null else record.pass2SourceBlobKey,
                 updatedAtEpochMs = clock.nowEpochMillis(),
             )
             jobRepository.upsert(updated)
@@ -320,7 +334,7 @@ class DefaultJobOrchestrator(
         _activeJobState.value = ActiveJobState(
             jobId = record.id,
             status = record.status,
-            totalTiles = record.plan.totalTiles,
+            totalTiles = record.effectivePlan.totalTiles,
             completedTiles = completed,
             failedTiles = failed,
             tileStatuses = statuses,

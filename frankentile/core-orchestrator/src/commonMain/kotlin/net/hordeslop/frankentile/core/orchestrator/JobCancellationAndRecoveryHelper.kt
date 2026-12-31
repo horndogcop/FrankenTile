@@ -34,7 +34,7 @@ internal class JobCancellationAndRecoveryHelper(
     suspend fun cancelActiveJobTasks(jobId: JobId, record: JobRecord): JobRecord {
         val updatedTiles = LinkedHashMap(record.tiles)
 
-        for (tile in record.plan.tiles) {
+        for (tile in record.effectivePlan.tiles) {
             val cp = updatedTiles[tile.id.value] ?: continue
             val taskId = cp.hordeTaskId
             if (taskId != null && cp.status in ACTIVE_REMOTE_TILE_STATUSES) {
@@ -244,7 +244,7 @@ internal class JobCancellationAndRecoveryHelper(
                             lastError = err.toReadableMessage(),
                         )
                     }
-                    val rect = record.plan.tiles.firstOrNull { it.id == cp.tileId }
+                    val rect = record.effectivePlan.tiles.firstOrNull { it.id == cp.tileId }
                     val reconstructed = rect?.let {
                         pass1Executor.reconstructPreUpscalePrep(
                             record = record,

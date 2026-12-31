@@ -152,10 +152,22 @@ internal class Pass1PreUpscaleExecutor(
         settings: AppSettings,
         onPass1TileComplete: suspend (cacheHit: Boolean) -> Unit,
         onUpdateCacheEntry: suspend (String, PreUpscaleCacheEntry) -> Unit,
+        pass2SourceImage: RawPixelImage? = null,
     ): UploadSpecOutcome {
         val record = recordSnapshot()
         val mode = record.mode
-        val edgePaddingMode = record.plan.config.edgePaddingMode
+        val edgePaddingMode = record.effectivePlan.config.edgePaddingMode
+
+        if (pass2SourceImage != null) {
+            val tileImage = edgePadder.extractAndPad(pass2SourceImage, rect, edgePaddingMode)
+            return UploadSpecOutcome.Ready(
+                uploadImage = tileImage,
+                requestWidth = rect.effectiveRequestWidth,
+                requestHeight = rect.effectiveRequestHeight,
+                prep = null,
+                reconcileFilter = LocalResizeFilter.BICUBIC_CATMULL_ROM,
+            )
+        }
 
         if (mode !is UpscaleModeConfig.Img2Img || mode.preUpscale is PreUpscaleConfig.None) {
             val tileImage = edgePadder.extractAndPad(preparedSource, rect, edgePaddingMode)
@@ -305,6 +317,7 @@ internal class Pass1PreUpscaleExecutor(
         sourceWidth: Int,
         sourceHeight: Int,
     ): Pair<PreUpscalePreparation, LocalResizeFilter>? {
+        if (record.pass2Plan != null) return null
         val mode = record.mode as? UpscaleModeConfig.Img2Img ?: return null
         val pre = mode.preUpscale
         val preW: Int
@@ -364,7 +377,7 @@ internal class Pass1PreUpscaleExecutor(
         return prep to reconcileFilter
     }
 
-    private fun fullSourceTileBounds(
+    internal fun fullSourceTileBounds(
         fullWidth: Int,
         fullHeight: Int,
         sourceWidth: Int,

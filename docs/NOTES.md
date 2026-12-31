@@ -29,6 +29,10 @@
    - Supports `X-Fields` header (e.g., `username,kudos,concurrency,active_generations`).
    - Invalid API keys return `HTTP 404` with `rc = "UserNotFound"` (mapped alongside `InvalidAPIKey` to `InvalidApiKey`).
    - `active_generations` lists **directly owned** requests only; shared-key requests expose aggregate counts only via `GET /api/v2/sharedkeys/{id}`.
+5. **Dual-pass Alchemist → `i2i` automatic re-split (#151)**
+   - When Pass-1 remote Alchemist output exceeds Pass-2 `i2i` limits (`AppSettings.MAX_I2I_INPUT_DIMENSION`, optional `maxWorkerI2iDimension`, or `MAX_I2I_OUTPUT_DIMENSION`), the orchestrator merges Pass-1 tiles (or reuses the full-source Pass-1 output), reconciles `RESIZE_BEFORE_I2I` (or safe `SERVER_LATENT_RESIZE`), applies Unsharp Mask once, caches the merged canvas under `pass2_merged` (`JobRecord.pass2SourceBlobKey`), persists a re-split `pass2Plan` with fresh checkpoints, and runs Pass 2 within capped tile sizes (`computePass2MaxTileSize`, floored to ×64).
+   - Direct `PreUpscalePipeline.prepareForI2i` and `DefaultTilePlanner.plan` validations still enforce the 2048 px ceiling so standalone callers keep rejecting oversized direct uploads.
+   - Resume reloads `pass2SourceBlobKey` directly with zero extra Alchemist submissions; `clearPreUpscaleCache(jobId, null)` deletes the merged blob and resets `pass2Plan`/`pass2SourceBlobKey`. `JobStitchingHelper` resizes stitched Pass-2 output back to `record.plan.outputWidth × outputHeight` when `I2I_AT_NATIVE_THEN_RESIZE` (or fallback `1.0×` scale) is used.
 
 ## Platform Notes
 

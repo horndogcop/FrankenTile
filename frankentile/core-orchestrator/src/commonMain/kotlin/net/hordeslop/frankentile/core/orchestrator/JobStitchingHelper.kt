@@ -2,13 +2,18 @@
 
 package net.hordeslop.frankentile.core.orchestrator
 
+import net.hordeslop.frankentile.core.imaging.LocalResampler
+import net.hordeslop.frankentile.core.imaging.PreUpscalePipeline
 import net.hordeslop.frankentile.core.imaging.StreamingStitcher
 import net.hordeslop.frankentile.core.imaging.TilePlanner
 import net.hordeslop.frankentile.core.model.FrankenTileError
 import net.hordeslop.frankentile.core.model.JobId
 import net.hordeslop.frankentile.core.model.JobStatus
+import net.hordeslop.frankentile.core.model.LocalResizeFilter
+import net.hordeslop.frankentile.core.model.PreUpscaleConfig
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.TileStatus
+import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.persistence.ArtifactCache
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.core.persistence.JobRepository
@@ -28,9 +33,11 @@ internal class JobStitchingHelper(
         jobId: JobId,
         record: JobRecord,
         decodedSource: RawPixelImage,
+        pass2SourceImage: RawPixelImage? = null,
     ): JobRecord {
-        val stitched = stitcher.stitch(
-            plan = record.plan,
+        val activePlan = record.effectivePlan
+        val stitchedRaw = stitcher.stitch(
+            plan = activePlan,
             tileProvider = { tile ->
                 val blobKey = record.tiles[tile.id.value]?.resultBlobKey
                     ?: error("Missing tile blob for ${tile.id.value}")
@@ -38,12 +45,13 @@ internal class JobStitchingHelper(
                     ?: error("Blob missing for ${tile.id.value}")
                 imageCodec.decodeRgba(bytes)
             },
-            sourceReference = decodedSource,
+            sourceReference = if (record.pass2Plan != null) pass2SourceImage else decodedSource,
         )
+        val stitched = resizeToTargetOutputIfNeeded(stitchedRaw, record)
         val outBytes = imageCodec.encode(
             stitched,
-            record.plan.config.uploadFormat,
-            record.plan.config.uploadQuality,
+            activePlan.config.uploadFormat,
+            activePlan.config.uploadQuality,
         )
         artifactCache.putBlob(DefaultJobOrchestrator.jobOutputBlobKey(jobId), outBytes)
 
@@ -66,12 +74,31 @@ internal class JobStitchingHelper(
         onPublish: (JobRecord, FrankenTileError?) -> Unit,
     ) {
         val record = jobRepository.getById(jobId) ?: return
-        val newPlan = tilePlanner.plan(
-            sourceWidth = record.plan.sourceWidth,
-            sourceHeight = record.plan.sourceHeight,
-            config = updatedConfig,
-            mode = record.mode,
-        )
+        val existingPass2 = record.pass2Plan
+        val newPlan = if (existingPass2 != null) {
+            val preservedConfig = updatedConfig.copy(
+                tileSize = existingPass2.config.tileSize,
+                overlap = existingPass2.config.overlap,
+                scaleFactor = existingPass2.config.scaleFactor,
+            )
+            val pass2Mode = (record.mode as? UpscaleModeConfig.Img2Img)?.copy(
+                inlineUpscaleFactor = existingPass2.config.scaleFactor,
+                preUpscale = PreUpscaleConfig.None,
+            ) ?: record.mode
+            tilePlanner.plan(
+                sourceWidth = existingPass2.sourceWidth,
+                sourceHeight = existingPass2.sourceHeight,
+                config = preservedConfig,
+                mode = pass2Mode,
+            )
+        } else {
+            tilePlanner.plan(
+                sourceWidth = record.plan.sourceWidth,
+                sourceHeight = record.plan.sourceHeight,
+                config = updatedConfig,
+                mode = record.mode,
+            )
+        }
 
         val missingTiles = newPlan.tiles.filter { rect ->
             record.tiles[rect.id.value]?.resultBlobKey == null
@@ -102,13 +129,18 @@ internal class JobStitchingHelper(
             cachedBlobs[tile.id.value] = bytes
         }
 
-        val updated = record.copy(plan = newPlan, updatedAtEpochMs = clock.nowEpochMillis())
+        val updated = if (existingPass2 != null) {
+            record.copy(pass2Plan = newPlan, updatedAtEpochMs = clock.nowEpochMillis())
+        } else {
+            record.copy(plan = newPlan, updatedAtEpochMs = clock.nowEpochMillis())
+        }
         jobRepository.upsert(updated)
 
-        val sourceBytes = artifactCache.getBlob(record.sourceBlobKey)
+        val sourceKey = if (existingPass2 != null) record.pass2SourceBlobKey else record.sourceBlobKey
+        val sourceBytes = sourceKey?.let { artifactCache.getBlob(it) }
         val sourceImage = sourceBytes?.let { imageCodec.decodeRgba(it) }
 
-        val stitched = stitcher.stitch(
+        val stitchedRaw = stitcher.stitch(
             plan = newPlan,
             tileProvider = { tile ->
                 val bytes = cachedBlobs[tile.id.value]
@@ -117,6 +149,7 @@ internal class JobStitchingHelper(
             },
             sourceReference = sourceImage,
         )
+        val stitched = resizeToTargetOutputIfNeeded(stitchedRaw, updated)
         val outputBytes = imageCodec.encode(stitched, updatedConfig.uploadFormat, updatedConfig.uploadQuality)
         artifactCache.putBlob(DefaultJobOrchestrator.jobOutputBlobKey(jobId), outputBytes)
 
@@ -129,5 +162,26 @@ internal class JobStitchingHelper(
         val finalRecord = updated.copy(tiles = newTiles, updatedAtEpochMs = clock.nowEpochMillis())
         jobRepository.upsert(finalRecord)
         onPublish(finalRecord, null)
+    }
+
+    private fun resizeToTargetOutputIfNeeded(
+        image: RawPixelImage,
+        record: JobRecord,
+    ): RawPixelImage {
+        val targetW = record.plan.outputWidth
+        val targetH = record.plan.outputHeight
+        if (image.width == targetW && image.height == targetH) return image
+        val pre = (record.mode as? UpscaleModeConfig.Img2Img)?.preUpscale
+        val configured = when (pre) {
+            is PreUpscaleConfig.RemoteAlchemist -> pre.reconcileFilter
+            is PreUpscaleConfig.Local -> pre.reconcileFilter
+            else -> LocalResizeFilter.BICUBIC_CATMULL_ROM
+        }
+        return LocalResampler.resize(
+            image,
+            targetW,
+            targetH,
+            PreUpscalePipeline.reconcileFilterFor(configured),
+        )
     }
 }

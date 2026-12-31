@@ -25,6 +25,7 @@ import kotlin.math.min
 internal const val CANCEL_JOIN_TIMEOUT_MS = 5_000L
 internal const val MIN_CONSECUTIVE_POLL_ERRORS = 3
 internal const val FULL_SOURCE_CACHE_SCOPE = "full"
+internal const val PASS2_MERGED_CACHE_SCOPE = "pass2_merged"
 
 internal val DONE_TILE_STATUSES = setOf(TileStatus.COMPLETED, TileStatus.BLENDED)
 internal val ACTIVE_REMOTE_TILE_STATUSES = setOf(TileStatus.PENDING, TileStatus.DOWNLOADING)

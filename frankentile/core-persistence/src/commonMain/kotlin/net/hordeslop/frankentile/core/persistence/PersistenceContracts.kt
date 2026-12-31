@@ -49,7 +49,13 @@ data class JobRecord(
     val updatedAtEpochMs: Long,
     val tiles: Map<String, TileCheckpoint> = emptyMap(),
     val preUpscaleCacheEntries: Map<String, PreUpscaleCacheEntry> = emptyMap(),
+    val pass2Plan: TilePlan? = null,
+    val pass2SourceBlobKey: String? = null,
 ) {
+    /** Active tile plan executed and stitched for Pass 2 (re-split plan when present). */
+    val effectivePlan: TilePlan
+        get() = pass2Plan ?: plan
+
     /** Original source filename preserved even after the user renames the job. */
     val displayOriginalFileName: String
         get() = originalFileName?.takeIf { it.isNotBlank() } ?: title
@@ -59,6 +65,7 @@ data class JobRecord(
         add(sourceBlobKey)
         thumbnailBlobKey?.let(::add)
         outputBlobKey?.let(::add)
+        pass2SourceBlobKey?.let(::add)
         tiles.values.forEach { cp ->
             cp.resultBlobKey?.let(::add)
         }
@@ -88,6 +95,8 @@ data class JobRecord(
             rect.id.value to TileCheckpoint(tileId = rect.id)
         },
         preUpscaleCacheEntries = emptyMap(),
+        pass2Plan = null,
+        pass2SourceBlobKey = null,
     )
 }
 

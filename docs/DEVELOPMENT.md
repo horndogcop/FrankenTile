@@ -132,12 +132,16 @@ flowchart LR
   STRIP --> SLICE["Slice + Overlap + Pad<br/>(Mirror / Clamp / Zero)"]
   SLICE --> MODE{"Upscale Mode"}
   MODE -->|"Alchemist (2×/4×)"| ALC["POST /interrogate/async<br/>direct forms[i].name<br/>raw b64 · ≤3072² · ≤255 tiles"]
-  MODE -->|"i2i (+ optional upscaler)"| I2I["Pre-resize locally<br/>POST /generate/async<br/>raw b64 · ≤2048² in · ≤4096² out"]
+  MODE -->|"i2i (+ optional Pass-1)"| P1["Pass-1 Pre-Upscale<br/>(Local or Alchemist)<br/>Full-source or Per-tile"]
+  P1 --> LIM{"Exceeds Pass-2<br/>input / worker cap?"}
+  LIM -->|"Yes"| RESPLIT["Merge Pass-1 + Sharpen Once<br/>Persist pass2Plan & Re-split<br/>(≤2048² / worker cap)"]
+  LIM -->|"No"| I2I["POST /generate/async<br/>raw b64 · ≤2048² in · ≤4096² out"]
+  RESPLIT --> I2I
   ALC --> DL["Immediate R2 / b64<br/>Save to BlobStorage"]
   I2I --> DL
   DL --> MATCH["Crop + Source-Anchored<br/>Linear-RGB Match"]
   MATCH --> BLEND["Premult-α Feather Mask<br/>Cosine / Smoothstep / Linear"]
-  BLEND --> STITCH["StreamingStitcher<br/>(Row-band RGBA accum.)"]
+  BLEND --> STITCH["StreamingStitcher<br/>(Row-band RGBA accum.)<br/>+ Final Target Resize if needed"]
   STITCH --> OUT["Export: Match / WebP / PNG / JPEG<br/>+ Seam Heatmap & Wipe Loupe"]
 ```
 

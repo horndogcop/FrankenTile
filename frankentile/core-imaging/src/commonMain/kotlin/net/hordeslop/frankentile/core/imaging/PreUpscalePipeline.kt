@@ -87,6 +87,33 @@ object PreUpscalePipeline {
     }
 
     /**
+     * Computes the largest safe Pass-2 `i2i` tile size (multiple of 64) respecting the
+     * configured max tile size, optional worker dimension cap, and AI Horde's 2048 px ceiling.
+     */
+    fun computePass2MaxTileSize(
+        configuredMaxTileSize: Int,
+        workerMaxDimension: Int? = null,
+    ): Int {
+        val multiple = AppSettings.I2I_DIMENSION_MULTIPLE
+        val capped = listOfNotNull(
+            configuredMaxTileSize.coerceAtLeast(multiple),
+            workerMaxDimension?.takeIf { it > 0 },
+            AppSettings.MAX_I2I_INPUT_DIMENSION,
+        ).min()
+        return ((capped / multiple) * multiple).coerceAtLeast(multiple)
+    }
+
+    /** Returns true when a Pass-1 tile's prepared Pass-2 geometry exceeds input or output caps. */
+    fun exceedsPass2Limits(
+        geometry: PreparedTileGeometry,
+        maxInputDimension: Int,
+    ): Boolean =
+        geometry.paddedWidth > maxInputDimension ||
+            geometry.paddedHeight > maxInputDimension ||
+            geometry.requestWidth > AppSettings.MAX_I2I_OUTPUT_DIMENSION ||
+            geometry.requestHeight > AppSettings.MAX_I2I_OUTPUT_DIMENSION
+
+    /**
      * Plans the upload padding and AI Horde request geometry for a pre-upscaled tile without
      * mutating pixel buffers, shared between live submission and resume recovery.
      */
@@ -225,7 +252,7 @@ object PreUpscalePipeline {
             validateBounds = true,
         )
         val contentImage = if (geometry.usedStrategy == ScaleMismatchStrategy.RESIZE_BEFORE_I2I) {
-            val safeFilter = nonFixedFilter(reconcileFilter)
+            val safeFilter = reconcileFilterFor(reconcileFilter)
             LocalResampler.resize(preUpscaledTile, targetWidth, targetHeight, safeFilter)
         } else {
             preUpscaledTile
@@ -266,7 +293,7 @@ object PreUpscalePipeline {
         if (cropped.width == targetWidth && cropped.height == targetHeight) {
             return cropped
         }
-        return LocalResampler.resize(cropped, targetWidth, targetHeight, nonFixedFilter(reconcileFilter))
+        return LocalResampler.resize(cropped, targetWidth, targetHeight, reconcileFilterFor(reconcileFilter))
     }
 
     /** Extracts a rectangular RGBA region of size `[width] x [height]` starting at `([x], [y])`. */
@@ -339,6 +366,7 @@ object PreUpscalePipeline {
         }
     }
 
-    private fun nonFixedFilter(filter: LocalResizeFilter): LocalResizeFilter =
+    /** Returns a continuous filter suitable for arbitrary reconciliation resizes. */
+    fun reconcileFilterFor(filter: LocalResizeFilter): LocalResizeFilter =
         if (filter.supportedFactors.isNotEmpty()) LocalResizeFilter.BICUBIC_CATMULL_ROM else filter
 }

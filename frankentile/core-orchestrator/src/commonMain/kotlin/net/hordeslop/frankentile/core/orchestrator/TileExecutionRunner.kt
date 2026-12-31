@@ -44,6 +44,7 @@ internal class TileExecutionRunner(
         onPass1TileComplete: suspend (cacheHit: Boolean) -> Unit,
         onUpdateCacheEntry: suspend (String, PreUpscaleCacheEntry) -> Unit,
         onCheckpoint: suspend (TileCheckpoint, FrankenTileError?) -> Unit,
+        pass2SourceImage: RawPixelImage? = null,
     ): FrankenTileError? {
         val initialRecord = recordSnapshot()
         var cp = initialRecord.tiles[rect.id.value] ?: TileCheckpoint(tileId = rect.id)
@@ -80,6 +81,7 @@ internal class TileExecutionRunner(
                         settings = settings,
                         onPass1TileComplete = onPass1TileComplete,
                         onUpdateCacheEntry = onUpdateCacheEntry,
+                        pass2SourceImage = pass2SourceImage,
                     )
                 } catch (e: CancellationException) {
                     throw e
