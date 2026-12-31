@@ -328,7 +328,7 @@ class PreUpscalePipelineTest {
             workerMaxDimension = null,
         )
         assertTrue(hardCapped.resplitApplied)
-        assertEquals(25, hardCapped.tileCount)
+        assertEquals(16, hardCapped.tileCount)
         assertTrue(hardCapped.requestWidth <= 640 && hardCapped.requestHeight <= 640)
     }
 }

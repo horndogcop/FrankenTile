@@ -172,9 +172,8 @@ internal class JobExecutionCoordinator(
         val img2ImgMode = currentRecord.mode as? UpscaleModeConfig.Img2Img
         val remotePre = img2ImgMode?.preUpscale as? PreUpscaleConfig.RemoteAlchemist
         val useFullSourcePass1 = remotePre != null &&
-            img2ImgMode != null &&
             DefaultJobOrchestrator.canRunFullSourceAlchemist(preparedSource, fullSourceAlchemistPixelLimit)
-        val resolvedWorkerCap = if (remotePre != null && img2ImgMode != null && pass2SourceImage == null) {
+        val resolvedWorkerCap = if (remotePre != null && pass2SourceImage == null) {
             maxWorkerI2iDimension
                 ?: hordeClient.fetchWorkerMaxI2iDimension(img2ImgMode.model, settings.trustedWorkers).getOrNull()
         } else {
@@ -202,7 +201,7 @@ internal class JobExecutionCoordinator(
                     pass1Total = 1
                     activePhase = JobPhase.PASS_2_UPSCALE
                     onPublish(currentRecord, null, activePhase, true, 1, 1)
-                } else if (remotePre != null && img2ImgMode != null && useFullSourcePass1) {
+                } else if (remotePre != null && useFullSourcePass1) {
                     activePhase = JobPhase.PASS_1_PRE_UPSCALE
                     pass1Total = 1
                     onPublish(currentRecord, null, activePhase, false, 0, 1)
@@ -270,7 +269,7 @@ internal class JobExecutionCoordinator(
                             onPublish(currentRecord, null, activePhase, pass1CacheHit, pass1Done, pass1Total)
                         }
                     }
-                } else if (remotePre != null && img2ImgMode != null && tilesToRun.isNotEmpty()) {
+                } else if (remotePre != null && tilesToRun.isNotEmpty()) {
                     val expectPerTileResplit = currentRecord.plan.tiles.any { rect ->
                         val geom = PreUpscalePipeline.planPreparedGeometry(
                             preUpscaledWidth = (rect.srcWidth * remotePre.upscaler.scaleFactor).coerceAtLeast(1),
