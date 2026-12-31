@@ -27,10 +27,18 @@ fun FrankenTileNavigationShell(
     onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
     onOpenApiKeyDialog: () -> Unit,
     onOpenAboutDialog: () -> Unit = {},
+    onOpenPreferencesDialog: () -> Unit = {},
     content: @Composable (EditorTabPlacement) -> Unit,
 ) {
-    val icons = LocalFrankenTileSkin.current.icons
-    val navDestinations = FrankenTileDestination.entries.map { target ->
+    val skin = LocalFrankenTileSkin.current
+    val icons = skin.icons
+    val isWin32 = skin.capabilities.usesDesktopWindowChrome
+    val visibleTargets = if (isWin32) {
+        listOf(FrankenTileDestination.EDITOR, FrankenTileDestination.HISTORY)
+    } else {
+        FrankenTileDestination.entries
+    }
+    val navDestinations = visibleTargets.map { target ->
         FtNavDestination(
             id = target.name,
             label = target.label,
@@ -42,9 +50,11 @@ fun FrankenTileNavigationShell(
         )
     }
 
+    val selectedIndex = visibleTargets.indexOf(destination).let { if (it >= 0) it else 0 }
+
     FtNavigationShell(
         destinations = navDestinations,
-        selectedDestinationIndex = destination.ordinal,
+        selectedDestinationIndex = selectedIndex,
         layoutMode = layoutMode,
         previousNonMenuLayoutMode = previousNonMenuLayoutMode,
         accountBadgeText = accountBadgeText(
@@ -53,11 +63,12 @@ fun FrankenTileNavigationShell(
             isVerifyingApiKey = isVerifyingApiKey,
         ),
         onSelectDestinationIndex = { idx ->
-            FrankenTileDestination.entries.getOrNull(idx)?.let(onSelectDestination)
+            visibleTargets.getOrNull(idx)?.let(onSelectDestination)
         },
         onSelectLayoutMode = onSelectLayoutMode,
         onOpenApiKeyDialog = onOpenApiKeyDialog,
         onOpenAboutDialog = onOpenAboutDialog,
+        onOpenPreferencesDialog = onOpenPreferencesDialog,
         content = content,
     )
 }

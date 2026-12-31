@@ -851,6 +851,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
         onOpenApiKeyDialog: () -> Unit,
         onOpenAboutDialog: () -> Unit,
+        onOpenPreferencesDialog: () -> Unit,
         content: @Composable (EditorTabPlacement) -> Unit,
     ) {
         val skin = LocalFrankenTileSkin.current

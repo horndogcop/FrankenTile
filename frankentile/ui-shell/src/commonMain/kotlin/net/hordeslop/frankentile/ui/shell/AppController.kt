@@ -58,6 +58,7 @@ internal class AppController(
     var apiKeyError by mutableStateOf<String?>(null)
     var showApiKeyDialog by mutableStateOf(false)
     var showAboutDialog by mutableStateOf(false)
+    var showPreferencesDialog by mutableStateOf(false)
     var settingsStatus by mutableStateOf<String?>(null)
     var settingsError by mutableStateOf<String?>(null)
 

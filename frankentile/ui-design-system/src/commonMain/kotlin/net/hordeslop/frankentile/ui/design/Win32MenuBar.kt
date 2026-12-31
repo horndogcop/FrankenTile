@@ -46,7 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.compose.runtime.compositionLocalOf
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
+import net.hordeslop.frankentile.core.model.ThemeMode
+import net.hordeslop.frankentile.core.model.VisualStyle
 
 /**
  * Explicit semantic role for classic Win32 drop-down menu items.
@@ -83,110 +86,211 @@ data class Win32MenuSpec(
 )
 
 /**
- * Builds the classic Win32 menu hierarchy so navigation/action commands never masquerade
- * as checkable toggles, while mutually exclusive layout choices carry [Win32MenuItemRole.Radio].
+ * State holder and action dispatchers for quick toggles embedded directly in the
+ * classic Win32 `View` drop-down menu.
  */
-internal fun buildWin32MenuSpecs(
+data class Win32MenuQuickToggles(
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val visualStyle: VisualStyle = VisualStyle.CLASSIC_WIN32,
+    val tabbedEditor: Boolean = false,
+    val pinJobControls: Boolean = false,
+    val historyThumbnails: Boolean = true,
+    val keepScreenAwake: Boolean = true,
+    val onSelectThemeMode: (ThemeMode) -> Unit = {},
+    val onSelectVisualStyle: (VisualStyle) -> Unit = {},
+    val onToggleTabbedEditor: (Boolean) -> Unit = {},
+    val onTogglePinJobControls: (Boolean) -> Unit = {},
+    val onToggleHistoryThumbnails: (Boolean) -> Unit = {},
+    val onToggleKeepScreenAwake: (Boolean) -> Unit = {},
+    val onOpenPreferencesDialog: () -> Unit = {},
+)
+
+val LocalWin32MenuQuickToggles = compositionLocalOf { Win32MenuQuickToggles() }
+
+/**
+ * Builds the classic Win32 menu hierarchy with action commands, checkable quick toggles,
+ * and mutually exclusive radio choices for Theme, Style, and Layout modes.
+ */
+fun buildWin32MenuSpecs(
     destinations: List<FtNavDestination>,
     layoutMode: NavigationLayoutMode,
     onSelectDestinationIndex: (Int) -> Unit,
     onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
     onOpenApiKeyDialog: () -> Unit,
     onOpenAboutDialog: () -> Unit = {},
-): List<Win32MenuSpec> = listOf(
-    Win32MenuSpec(
-        label = "File",
-        entries = listOf(
-            Win32MenuEntry.Item(
-                label = "Editor Workspace",
-                role = Win32MenuItemRole.Action,
-                onClick = { onSelectDestinationIndex(0) },
-            ),
-            Win32MenuEntry.Item(
-                label = "Job History",
-                role = Win32MenuItemRole.Action,
-                onClick = { onSelectDestinationIndex(1) },
-            ),
-            Win32MenuEntry.Separator,
-            Win32MenuEntry.Item(
-                label = "AI Horde API Key…",
-                role = Win32MenuItemRole.Action,
-                onClick = onOpenApiKeyDialog,
-            ),
-        ),
-    ),
-    Win32MenuSpec(
-        label = "Edit",
-        entries = listOf(
-            Win32MenuEntry.Item(
-                label = "Preferences / Settings…",
-                role = Win32MenuItemRole.Action,
-                onClick = { onSelectDestinationIndex(2) },
-            ),
-            Win32MenuEntry.Item(
-                label = "Account & API Key…",
-                role = Win32MenuItemRole.Action,
-                onClick = onOpenApiKeyDialog,
+    onOpenPreferencesDialog: () -> Unit = {},
+    quickToggles: Win32MenuQuickToggles = Win32MenuQuickToggles(),
+): List<Win32MenuSpec> {
+    val openPrefs = {
+        onOpenPreferencesDialog()
+        quickToggles.onOpenPreferencesDialog()
+    }
+    return listOf(
+        Win32MenuSpec(
+            label = "File",
+            entries = listOf(
+                Win32MenuEntry.Item(
+                    label = "Editor Workspace",
+                    role = Win32MenuItemRole.Action,
+                    onClick = { onSelectDestinationIndex(0) },
+                ),
+                Win32MenuEntry.Item(
+                    label = "Job History",
+                    role = Win32MenuItemRole.Action,
+                    onClick = { onSelectDestinationIndex(1) },
+                ),
+                Win32MenuEntry.Separator,
+                Win32MenuEntry.Item(
+                    label = "AI Horde API Key…",
+                    role = Win32MenuItemRole.Action,
+                    onClick = onOpenApiKeyDialog,
+                ),
+                Win32MenuEntry.Item(
+                    label = "Preferences…",
+                    role = Win32MenuItemRole.Action,
+                    onClick = openPrefs,
+                ),
             ),
         ),
-    ),
-    Win32MenuSpec(
-        label = "View",
-        entries = buildList {
-            destinations.forEachIndexed { idx, dest ->
+        Win32MenuSpec(
+            label = "Edit",
+            entries = listOf(
+                Win32MenuEntry.Item(
+                    label = "Preferences…",
+                    role = Win32MenuItemRole.Action,
+                    onClick = openPrefs,
+                ),
+                Win32MenuEntry.Item(
+                    label = "Account & API Key…",
+                    role = Win32MenuItemRole.Action,
+                    onClick = onOpenApiKeyDialog,
+                ),
+            ),
+        ),
+        Win32MenuSpec(
+            label = "View",
+            entries = buildList {
+                destinations.forEachIndexed { idx, dest ->
+                    add(
+                        Win32MenuEntry.Item(
+                            label = dest.label,
+                            role = Win32MenuItemRole.Action,
+                            onClick = { onSelectDestinationIndex(idx) },
+                        ),
+                    )
+                }
+                add(Win32MenuEntry.Separator)
                 add(
                     Win32MenuEntry.Item(
-                        label = dest.label,
-                        role = Win32MenuItemRole.Action,
-                        onClick = { onSelectDestinationIndex(idx) },
+                        label = "System Theme",
+                        role = Win32MenuItemRole.Radio(selected = quickToggles.themeMode == ThemeMode.SYSTEM),
+                        onClick = { quickToggles.onSelectThemeMode(ThemeMode.SYSTEM) },
                     ),
                 )
-            }
-            add(Win32MenuEntry.Separator)
-            NavigationLayoutMode.entries.forEach { mode ->
                 add(
                     Win32MenuEntry.Item(
-                        label = "Layout: ${mode.displayLabel()}",
-                        role = Win32MenuItemRole.Radio(selected = layoutMode == mode),
-                        onClick = { onSelectLayoutMode(mode) },
+                        label = "Dark Theme",
+                        role = Win32MenuItemRole.Radio(selected = quickToggles.themeMode == ThemeMode.DARK),
+                        onClick = { quickToggles.onSelectThemeMode(ThemeMode.DARK) },
                     ),
                 )
-            }
-        },
-    ),
-    Win32MenuSpec(
-        label = "Tile",
-        entries = listOf(
-            Win32MenuEntry.Item(
-                label = "Open Editor & Tile Inspector",
-                role = Win32MenuItemRole.Action,
-                onClick = { onSelectDestinationIndex(0) },
-            ),
-            Win32MenuEntry.Item(
-                label = "Inspect Saved Jobs",
-                role = Win32MenuItemRole.Action,
-                onClick = { onSelectDestinationIndex(1) },
+                add(
+                    Win32MenuEntry.Item(
+                        label = "Light Theme",
+                        role = Win32MenuItemRole.Radio(selected = quickToggles.themeMode == ThemeMode.LIGHT),
+                        onClick = { quickToggles.onSelectThemeMode(ThemeMode.LIGHT) },
+                    ),
+                )
+                add(Win32MenuEntry.Separator)
+                add(
+                    Win32MenuEntry.Item(
+                        label = "Classic Win32 Style",
+                        role = Win32MenuItemRole.Radio(selected = quickToggles.visualStyle == VisualStyle.CLASSIC_WIN32),
+                        onClick = { quickToggles.onSelectVisualStyle(VisualStyle.CLASSIC_WIN32) },
+                    ),
+                )
+                add(
+                    Win32MenuEntry.Item(
+                        label = "Modern Style",
+                        role = Win32MenuItemRole.Radio(selected = quickToggles.visualStyle == VisualStyle.MODERN),
+                        onClick = { quickToggles.onSelectVisualStyle(VisualStyle.MODERN) },
+                    ),
+                )
+                add(Win32MenuEntry.Separator)
+                add(
+                    Win32MenuEntry.Item(
+                        label = "Tabbed Editor",
+                        role = Win32MenuItemRole.Toggle(checked = quickToggles.tabbedEditor),
+                        onClick = { quickToggles.onToggleTabbedEditor(!quickToggles.tabbedEditor) },
+                    ),
+                )
+                add(
+                    Win32MenuEntry.Item(
+                        label = "Pin Job Controls",
+                        role = Win32MenuItemRole.Toggle(checked = quickToggles.pinJobControls),
+                        onClick = { quickToggles.onTogglePinJobControls(!quickToggles.pinJobControls) },
+                    ),
+                )
+                add(
+                    Win32MenuEntry.Item(
+                        label = "History Thumbnails",
+                        role = Win32MenuItemRole.Toggle(checked = quickToggles.historyThumbnails),
+                        onClick = { quickToggles.onToggleHistoryThumbnails(!quickToggles.historyThumbnails) },
+                    ),
+                )
+                add(
+                    Win32MenuEntry.Item(
+                        label = "Keep Screen Awake",
+                        role = Win32MenuItemRole.Toggle(checked = quickToggles.keepScreenAwake),
+                        onClick = { quickToggles.onToggleKeepScreenAwake(!quickToggles.keepScreenAwake) },
+                    ),
+                )
+                add(Win32MenuEntry.Separator)
+                NavigationLayoutMode.entries.forEach { mode ->
+                    add(
+                        Win32MenuEntry.Item(
+                            label = "Layout: ${mode.displayLabel()}",
+                            role = Win32MenuItemRole.Radio(selected = layoutMode == mode),
+                            onClick = { onSelectLayoutMode(mode) },
+                        ),
+                    )
+                }
+            },
+        ),
+        Win32MenuSpec(
+            label = "Tile",
+            entries = listOf(
+                Win32MenuEntry.Item(
+                    label = "Open Editor & Tile Inspector",
+                    role = Win32MenuItemRole.Action,
+                    onClick = { onSelectDestinationIndex(0) },
+                ),
+                Win32MenuEntry.Item(
+                    label = "Inspect Saved Jobs",
+                    role = Win32MenuItemRole.Action,
+                    onClick = { onSelectDestinationIndex(1) },
+                ),
             ),
         ),
-    ),
-    Win32MenuSpec(
-        label = "Help",
-        entries = listOf(
-            Win32MenuEntry.Item(
-                label = "About FrankenTile…",
-                role = Win32MenuItemRole.Action,
-                onClick = onOpenAboutDialog,
+        Win32MenuSpec(
+            label = "Help",
+            entries = listOf(
+                Win32MenuEntry.Item(
+                    label = "About FrankenTile…",
+                    role = Win32MenuItemRole.Action,
+                    onClick = onOpenAboutDialog,
+                ),
             ),
         ),
-    ),
-)
+    )
+}
 
 /**
  * Classic Win32 top menu bar (`File`, `Edit`, `View`, `Tile`, `Help`) with intrinsic-width
  * raised popups constrained to `180.dp..320.dp` so etched dividers span only the popup width.
  */
 @Composable
-internal fun Win32MenuBar(
+fun Win32MenuBar(
     destinations: List<FtNavDestination>,
     layoutMode: NavigationLayoutMode,
     skin: FrankenTileSkin,
@@ -194,6 +298,8 @@ internal fun Win32MenuBar(
     onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
     onOpenApiKeyDialog: () -> Unit,
     onOpenAboutDialog: () -> Unit = {},
+    onOpenPreferencesDialog: () -> Unit = {},
+    quickToggles: Win32MenuQuickToggles = LocalWin32MenuQuickToggles.current,
 ) {
     val palette = skin.palette
     var openMenu by remember { mutableStateOf<String?>(null) }
@@ -204,6 +310,8 @@ internal fun Win32MenuBar(
         onSelectLayoutMode = onSelectLayoutMode,
         onOpenApiKeyDialog = onOpenApiKeyDialog,
         onOpenAboutDialog = onOpenAboutDialog,
+        onOpenPreferencesDialog = onOpenPreferencesDialog,
+        quickToggles = quickToggles,
     )
 
     Row(

@@ -36,12 +36,15 @@ import net.hordeslop.frankentile.feature.history.HistoryUiState
 import net.hordeslop.frankentile.feature.settings.SettingsScreen
 import net.hordeslop.frankentile.feature.settings.SettingsUiState
 import androidx.compose.runtime.CompositionLocalProvider
+import net.hordeslop.frankentile.feature.settings.PreferencesDialog
 import net.hordeslop.frankentile.ui.design.AboutFrankenTileDialog
 import net.hordeslop.frankentile.ui.design.FrankenTileShellStatus
 import net.hordeslop.frankentile.ui.design.FrankenTileTheme
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileShellStatus
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
+import net.hordeslop.frankentile.ui.design.LocalWin32MenuQuickToggles
 import net.hordeslop.frankentile.ui.design.ProvideWin32WindowFocusState
+import net.hordeslop.frankentile.ui.design.Win32MenuQuickToggles
 import net.hordeslop.frankentile.ui.design.dismissKeyboardOnTap
 import net.hordeslop.frankentile.ui.design.formatBytes
 

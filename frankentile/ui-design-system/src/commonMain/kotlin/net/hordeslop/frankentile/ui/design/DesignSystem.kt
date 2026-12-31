@@ -484,6 +484,7 @@ fun FtNavigationShell(
     onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
     onOpenApiKeyDialog: () -> Unit,
     onOpenAboutDialog: () -> Unit = {},
+    onOpenPreferencesDialog: () -> Unit = {},
     content: @Composable (EditorTabPlacement) -> Unit,
 ) {
     LocalFrankenTileSkin.current.renderer.NavigationShell(
@@ -496,6 +497,7 @@ fun FtNavigationShell(
         onSelectLayoutMode = onSelectLayoutMode,
         onOpenApiKeyDialog = onOpenApiKeyDialog,
         onOpenAboutDialog = onOpenAboutDialog,
+        onOpenPreferencesDialog = onOpenPreferencesDialog,
         content = content,
     )
 }

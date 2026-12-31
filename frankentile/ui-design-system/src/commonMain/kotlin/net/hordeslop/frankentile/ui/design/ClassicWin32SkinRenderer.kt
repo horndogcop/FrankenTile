@@ -1559,6 +1559,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         onSelectLayoutMode: (NavigationLayoutMode) -> Unit,
         onOpenApiKeyDialog: () -> Unit,
         onOpenAboutDialog: () -> Unit,
+        onOpenPreferencesDialog: () -> Unit,
         content: @Composable (EditorTabPlacement) -> Unit,
     ) {
         val skin = LocalFrankenTileSkin.current
@@ -1619,12 +1620,20 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        Win32FlatToolbarButton(
-                            label = "Key",
-                            icon = skin.icons.apiKey,
-                            palette = palette,
-                            onClick = onOpenApiKeyDialog,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Win32FlatToolbarButton(
+                                label = "Prefs",
+                                icon = skin.icons.settings,
+                                palette = palette,
+                                onClick = onOpenPreferencesDialog,
+                            )
+                            Win32FlatToolbarButton(
+                                label = "Key",
+                                icon = skin.icons.apiKey,
+                                palette = palette,
+                                onClick = onOpenApiKeyDialog,
+                            )
+                        }
                     }
                     Win32EtchedHorizontalDivider(palette)
                 } else {
@@ -1637,6 +1646,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                         onSelectLayoutMode = onSelectLayoutMode,
                         onOpenApiKeyDialog = onOpenApiKeyDialog,
                         onOpenAboutDialog = onOpenAboutDialog,
+                        onOpenPreferencesDialog = onOpenPreferencesDialog,
                     )
                     Win32EtchedHorizontalDivider(palette)
                     Win32ToolbarRow(
@@ -1647,6 +1657,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                         skin = skin,
                         onSelectDestinationIndex = onSelectDestinationIndex,
                         onOpenApiKeyDialog = onOpenApiKeyDialog,
+                        onOpenPreferencesDialog = onOpenPreferencesDialog,
                     )
                     Win32EtchedHorizontalDivider(palette)
                 }
@@ -1683,6 +1694,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         skin: FrankenTileSkin,
         onSelectDestinationIndex: (Int) -> Unit,
         onOpenApiKeyDialog: () -> Unit,
+        onOpenPreferencesDialog: () -> Unit,
     ) {
         val palette = skin.palette
         Row(
@@ -1707,6 +1719,12 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             Spacer(modifier = Modifier.width(2.dp))
             Win32EtchedVerticalSeparator(palette = palette)
             Spacer(modifier = Modifier.width(2.dp))
+            Win32FlatToolbarButton(
+                label = "Prefs",
+                icon = skin.icons.settings,
+                palette = palette,
+                onClick = onOpenPreferencesDialog,
+            )
             Win32FlatToolbarButton(
                 label = if (isDesktop) accountBadgeText else "Key",
                 icon = skin.icons.apiKey,
