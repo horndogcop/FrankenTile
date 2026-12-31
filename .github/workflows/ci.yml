@@ -304,6 +304,47 @@ jobs:
             :core-persistence:testAndroidHostTest \
             :core-orchestrator:testAndroidHostTest
 
+      - name: Verify bundled Compose resources in Debug & Release APKs
+        working-directory: frankentile
+        run: |
+          python3 - <<'PY'
+          import glob
+          import sys
+          import zipfile
+
+          prefix = "assets/composeResources/net.hordeslop.frankentile.ui.design.resources/"
+          required = [
+              f"{prefix}files/wine_tahoma_notice.txt",
+              f"{prefix}files/wine_tahoma_bitstream_vera.txt",
+              f"{prefix}files/wine_tahoma_lgpl_2_1.txt",
+              f"{prefix}font/wine_tahoma_regular.ttf",
+              f"{prefix}font/wine_tahoma_bold.ttf",
+          ]
+          apks = [
+              *glob.glob("app-android/build/outputs/apk/debug/*.apk"),
+              *glob.glob("app-android/build/outputs/apk/release/*.apk"),
+          ]
+          if len(apks) < 2:
+              print(f"Expected both debug and release APKs, found: {apks}", file=sys.stderr)
+              sys.exit(1)
+
+          ok = True
+          for apk in sorted(apks):
+              with zipfile.ZipFile(apk, "r") as zf:
+                  sizes = {info.filename: info.file_size for info in zf.infolist()}
+                  missing = [path for path in required if sizes.get(path, 0) <= 0]
+                  if missing:
+                      present = sorted(p for p in sizes if p.startswith("assets/composeResources/"))
+                      print(f"ERROR: {apk} missing or empty bundled resources: {missing}", file=sys.stderr)
+                      print(f"Present assets/composeResources/ entries ({len(present)}): {present[:20]}", file=sys.stderr)
+                      ok = False
+                  else:
+                      print(f"Verified {len(required)} bundled Compose resources in {apk}")
+
+          if not ok:
+              sys.exit(1)
+          PY
+
       - name: Sign and verify Android APKs (Debug & Release)
         working-directory: frankentile
         env:

@@ -64,6 +64,11 @@ class FrankenTileKmpLibraryPlugin : Plugin<Project> {
                         minorApiLevel = compileSdkMinorVersion
                     }
                 }
+                if (layout.projectDirectory.dir("src/commonMain/composeResources").asFile.isDirectory) {
+                    androidResources {
+                        enable = true
+                    }
+                }
                 if (path.startsWith(":core-")) {
                     withHostTest {}
                 }

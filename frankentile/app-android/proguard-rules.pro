@@ -17,6 +17,11 @@
 -dontwarn javax.annotation.**
 -dontwarn org.slf4j.**
 
+# Keep Compose Multiplatform resource classes and string-path lookups intact under R8.
+-keep class org.jetbrains.compose.resources.** { *; }
+-keep class net.hordeslop.frankentile.ui.design.resources.Res { *; }
+-keep class net.hordeslop.frankentile.ui.design.resources.Res$* { *; }
+
 # Bundled Wine Tahoma font assets (LGPL-2.1-or-later + Bitstream Vera) are shipped
 # unencrypted as standalone Compose resource files under composeResources/font/.
 # Do not add anti-tamper checks or rules that prevent inspecting, extracting,
