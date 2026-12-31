@@ -62,8 +62,8 @@ class Win32MenuBarUiTest {
             popupBounds.width >= 180.dp && popupBounds.width <= 320.dp,
             "Expected File menu popup width in 180..320.dp, got ${popupBounds.width}",
         )
-        onNodeWithTag("win32_menu_check_Editor Workspace").assertDoesNotExist()
-        onNodeWithTag("win32_menu_check_Job History").assertDoesNotExist()
+        onNodeWithTag("win32_menu_check_Editor Workspace", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("win32_menu_check_Job History", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithText("Editor Workspace").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
     }
 
@@ -93,10 +93,10 @@ class Win32MenuBarUiTest {
             popupBounds.width >= 180.dp && popupBounds.width <= 320.dp,
             "Expected View menu popup width in 180..320.dp, got ${popupBounds.width}",
         )
-        onNodeWithTag("win32_menu_check_Editor Workspace").assertDoesNotExist()
-        onNodeWithTag("win32_menu_check_Job History").assertDoesNotExist()
-        onNodeWithTag("win32_menu_check_Settings").assertDoesNotExist()
-        onNodeWithTag("win32_menu_radio_Layout: Adaptive").assertExists()
+        onNodeWithTag("win32_menu_check_Editor Workspace", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("win32_menu_check_Job History", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("win32_menu_check_Settings", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("win32_menu_radio_Layout: Adaptive", useUnmergedTree = true).assertExists()
         onNodeWithText("Layout: Adaptive").assertIsSelected()
         onNodeWithText("Layout: Top Tabs").assertIsNotSelected()
 
@@ -142,13 +142,13 @@ class Win32MenuBarUiTest {
             }
         }
 
-        onNodeWithTag("win32_menu_check_Run Action").assertDoesNotExist()
-        onNodeWithTag("win32_menu_radio_Run Action").assertDoesNotExist()
+        onNodeWithTag("win32_menu_check_Run Action", useUnmergedTree = true).assertDoesNotExist()
+        onNodeWithTag("win32_menu_radio_Run Action", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithText("Enabled Toggle").assertIsOn()
-        onNodeWithTag("win32_menu_check_Enabled Toggle").assertExists()
+        onNodeWithTag("win32_menu_check_Enabled Toggle", useUnmergedTree = true).assertExists()
         onNodeWithText("Disabled Toggle").assertIsOff()
-        onNodeWithTag("win32_menu_check_Disabled Toggle").assertDoesNotExist()
+        onNodeWithTag("win32_menu_check_Disabled Toggle", useUnmergedTree = true).assertDoesNotExist()
         onNodeWithText("Selected Radio").assertIsSelected()
-        onNodeWithTag("win32_menu_radio_Selected Radio").assertExists()
+        onNodeWithTag("win32_menu_radio_Selected Radio", useUnmergedTree = true).assertExists()
     }
 }

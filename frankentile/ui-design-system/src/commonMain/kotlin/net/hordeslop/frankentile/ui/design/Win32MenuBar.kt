@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
@@ -373,8 +374,9 @@ internal fun Win32MenuItemRow(
                             tint = textColor,
                             modifier = Modifier
                                 .size(12.dp)
-                                .testTag("win32_menu_check_${item.label}")
-                                .clearAndSetSemantics {},
+                                .clearAndSetSemantics {
+                                    testTag = "win32_menu_check_${item.label}"
+                                },
                         )
                     } else {
                         Spacer(modifier = Modifier.width(12.dp))
@@ -385,8 +387,9 @@ internal fun Win32MenuItemRow(
                         Canvas(
                             modifier = Modifier
                                 .size(12.dp)
-                                .testTag("win32_menu_radio_${item.label}")
-                                .clearAndSetSemantics {},
+                                .clearAndSetSemantics {
+                                    testTag = "win32_menu_radio_${item.label}"
+                                },
                         ) {
                             drawCircle(
                                 color = textColor,
