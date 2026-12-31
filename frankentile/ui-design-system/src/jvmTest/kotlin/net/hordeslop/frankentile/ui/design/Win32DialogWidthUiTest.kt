@@ -15,7 +15,6 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -148,7 +147,7 @@ class Win32DialogWidthUiTest {
         onNodeWithContentDescription("Close").performClick()
         assertEquals(1, dismissCount)
 
-        onNode(isDialog()).performKeyInput { pressKey(Key.Escape) }
+        onNodeWithTag("win32_dialog_frame").performKeyInput { pressKey(Key.Escape) }
         assertEquals(2, dismissCount)
     }
 }

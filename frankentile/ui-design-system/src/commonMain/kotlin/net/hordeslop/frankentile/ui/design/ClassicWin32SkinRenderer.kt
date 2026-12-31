@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -54,6 +55,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +64,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -1332,6 +1336,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         content: @Composable ColumnScope.() -> Unit,
     ) {
         val palette = LocalFrankenTileSkin.current.palette
+        val dialogFocusRequester = remember { FocusRequester() }
         Win32ModalFocusScope {
             Dialog(
                 onDismissRequest = onDismissRequest,
@@ -1341,6 +1346,9 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     usePlatformDefaultWidth = false,
                 ),
             ) {
+                LaunchedEffect(dialogFocusRequester) {
+                    dialogFocusRequester.requestFocus()
+                }
                 // Constrain widthIn(max = ...) before fillMaxWidth() so wide viewports cap
                 // modal width while narrow phones shrink cleanly within horizontalMargin.
                 Column(
@@ -1353,6 +1361,8 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                         .background(palette.surface)
                         .win32RaisedBevel(palette)
                         .padding(3.dp)
+                        .focusRequester(dialogFocusRequester)
+                        .focusable()
                         .dismissKeyboardOnTap(),
                 ) {
                     Win32TitleBar(
