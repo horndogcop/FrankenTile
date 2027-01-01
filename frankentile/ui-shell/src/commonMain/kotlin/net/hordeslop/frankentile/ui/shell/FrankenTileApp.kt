@@ -22,6 +22,7 @@ import com.mohamedrejeb.calf.picker.rememberFilePickerLauncher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.model.AppSettings
+import net.hordeslop.frankentile.core.model.EditorColumnLayout
 import net.hordeslop.frankentile.core.model.JobStatus
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
@@ -223,12 +224,14 @@ fun FrankenTileApp(
         pinJobControls = settings.pinJobControlsToBottom,
         historyThumbnails = settings.showHistoryThumbnails,
         keepScreenAwake = settings.keepScreenAwake,
+        editorColumnLayout = settings.editorColumnLayout,
         onSelectThemeMode = { mode -> updateSettings { it.copy(themeMode = mode) } },
         onSelectVisualStyle = { style -> updateSettings { it.copy(visualStyle = style) } },
         onToggleTabbedEditor = { enabled -> updateSettings { it.copy(editorTabbedLayout = enabled) } },
         onTogglePinJobControls = { enabled -> updateSettings { it.copy(pinJobControlsToBottom = enabled) } },
         onToggleHistoryThumbnails = { enabled -> updateSettings { it.copy(showHistoryThumbnails = enabled) } },
         onToggleKeepScreenAwake = { enabled -> updateSettings { it.copy(keepScreenAwake = enabled) } },
+        onSelectEditorColumnLayout = { cols -> updateSettings { it.copy(editorColumnLayout = cols) } },
         onOpenPreferencesDialog = { controller.showPreferencesDialog = true },
     )
     FrankenTileTheme(
@@ -277,6 +280,8 @@ fun FrankenTileApp(
                                 dryRunEstimate = controller.dryRunEstimate,
                                 pinJobControlsToBottom = settings.pinJobControlsToBottom,
                                 editorTabbedLayout = settings.editorTabbedLayout,
+                                editorColumnLayout = settings.editorColumnLayout,
+                                editorSplitFraction = settings.editorSplitFraction,
                                 editorTabPlacement = editorTabPlacement,
                                 canShareOutput = container.fileBridge.supportsShare,
                                 canCopyOutput = container.clipboardBridge.supportsImageWrite,
@@ -320,6 +325,13 @@ fun FrankenTileApp(
                             onCopyOutput = {
                                 val preview = controller.outputPreview ?: return@EditorScreen
                                 controller.copyOutput(preview)
+                            },
+                            onUpdateSplitFraction = { frac ->
+                                updateSettings { it.copy(editorSplitFraction = frac) }
+                            },
+                            onCollapseToSingleColumn = { toastMsg ->
+                                controller.editorStatus = toastMsg
+                                updateSettings { it.copy(editorColumnLayout = EditorColumnLayout.SINGLE_COLUMN) }
                             },
                             onOpenInput = {
                                 activeJob?.let { controller.openInput(it) }

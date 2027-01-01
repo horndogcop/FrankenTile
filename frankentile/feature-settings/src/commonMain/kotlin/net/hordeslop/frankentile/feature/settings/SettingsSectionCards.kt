@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.AppSettings
+import net.hordeslop.frankentile.core.model.EditorColumnLayout
 import net.hordeslop.frankentile.core.model.ExportFormat
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.SaveLocationMode
@@ -220,6 +221,13 @@ fun AppearanceAndDefaultsSettingsCard(
                 text = "Adaptive uses bottom navigation (<600dp), top tabs (600–839dp), and a left navigation rail (≥840dp). Shared across Web, Desktop, Android, and iOS.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FtOptionRow(
+                label = "Editor Column Layout",
+                options = EditorColumnLayout.entries,
+                selected = s.editorColumnLayout,
+                optionLabel = EditorColumnLayout::displayLabel,
+                onSelect = { cols -> onUpdateSettings { it.copy(editorColumnLayout = cols) } },
             )
             FtOptionRow(
                 label = "Visual Style",

@@ -90,6 +90,75 @@ enum class NavigationLayoutMode {
     MENU_DRIVEN,
 }
 
+/** Controls whether the Editor workspace uses 1 or 2 columns across Modern and Classic Win32. */
+@Serializable
+enum class EditorColumnLayout {
+    ADAPTIVE,
+    SINGLE_COLUMN,
+    TWO_COLUMNS,
+}
+
+const val EDITOR_TWO_COLUMN_BREAKPOINT_DP: Float = 840f
+const val DEFAULT_WIN32_EDITOR_SPLIT_FRACTION: Float = 1.3f / 2.3f
+const val DEFAULT_MODERN_EDITOR_SPLIT_FRACTION: Float = 1.35f / 2.35f
+const val EDITOR_SPLIT_SOFT_LOW: Float = 0.14f
+const val EDITOR_SPLIT_SOFT_HIGH: Float = 0.86f
+const val EDITOR_SPLIT_DETENT_OVERSHOOT: Float = 0.08f
+
+/** Unified adaptive two-column resolution shared by Modern and Classic Win32 skins. */
+fun resolveEditorTwoColumn(layout: EditorColumnLayout, widthDp: Float): Boolean = when (layout) {
+    EditorColumnLayout.ADAPTIVE -> widthDp >= EDITOR_TWO_COLUMN_BREAKPOINT_DP
+    EditorColumnLayout.SINGLE_COLUMN -> false
+    EditorColumnLayout.TWO_COLUMNS -> true
+}
+
+/** Result of advancing the draggable Editor column splitter across the soft edge thresholds. */
+sealed interface EditorSplitDragResult {
+    data class SplitUpdate(
+        val displayFraction: Float,
+        val rawFraction: Float,
+        val stuckAtEdge: Boolean,
+    ) : EditorSplitDragResult
+
+    data object CollapseToSingleColumn : EditorSplitDragResult
+}
+
+/**
+ * Advances the Editor column split without a hard blocking wall.
+ * Near either edge ([EDITOR_SPLIT_SOFT_LOW] / [EDITOR_SPLIT_SOFT_HIGH]), the divider sticks
+ * for [EDITOR_SPLIT_DETENT_OVERSHOOT] so users can temporarily expand either pane nearly full
+ * width; continuing past that detent collapses the workspace to [EditorColumnLayout.SINGLE_COLUMN].
+ */
+fun stepEditorSplitDrag(currentRaw: Float, deltaFraction: Float): EditorSplitDragResult {
+    val raw = currentRaw + deltaFraction
+    val collapseLow = EDITOR_SPLIT_SOFT_LOW - EDITOR_SPLIT_DETENT_OVERSHOOT
+    val collapseHigh = EDITOR_SPLIT_SOFT_HIGH + EDITOR_SPLIT_DETENT_OVERSHOOT
+    return when {
+        raw < collapseLow || raw > collapseHigh -> EditorSplitDragResult.CollapseToSingleColumn
+        raw < EDITOR_SPLIT_SOFT_LOW -> EditorSplitDragResult.SplitUpdate(
+            displayFraction = EDITOR_SPLIT_SOFT_LOW,
+            rawFraction = raw,
+            stuckAtEdge = true,
+        )
+        raw > EDITOR_SPLIT_SOFT_HIGH -> EditorSplitDragResult.SplitUpdate(
+            displayFraction = EDITOR_SPLIT_SOFT_HIGH,
+            rawFraction = raw,
+            stuckAtEdge = true,
+        )
+        else -> EditorSplitDragResult.SplitUpdate(
+            displayFraction = raw,
+            rawFraction = raw,
+            stuckAtEdge = false,
+        )
+    }
+}
+
+fun editorCollapsedToastMessage(isWin32: Boolean): String = if (isWin32) {
+    "Switched to single-column layout. Re-enable two-column mode in the View menu."
+} else {
+    "Switched to single-column layout. Re-enable two-column mode in Settings."
+}
+
 enum class EditorTabPlacement {
     TOP,
     BOTTOM,

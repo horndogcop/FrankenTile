@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.compose.runtime.compositionLocalOf
+import net.hordeslop.frankentile.core.model.EditorColumnLayout
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.VisualStyle
@@ -95,12 +96,14 @@ data class Win32MenuQuickToggles(
     val pinJobControls: Boolean = false,
     val historyThumbnails: Boolean = true,
     val keepScreenAwake: Boolean = true,
+    val editorColumnLayout: EditorColumnLayout = EditorColumnLayout.ADAPTIVE,
     val onSelectThemeMode: (ThemeMode) -> Unit = {},
     val onSelectVisualStyle: (VisualStyle) -> Unit = {},
     val onToggleTabbedEditor: (Boolean) -> Unit = {},
     val onTogglePinJobControls: (Boolean) -> Unit = {},
     val onToggleHistoryThumbnails: (Boolean) -> Unit = {},
     val onToggleKeepScreenAwake: (Boolean) -> Unit = {},
+    val onSelectEditorColumnLayout: (EditorColumnLayout) -> Unit = {},
     val onOpenPreferencesDialog: () -> Unit = {},
 )
 
@@ -227,6 +230,16 @@ fun buildWin32MenuSpecs(
                             label = "Layout: ${mode.displayLabel()}",
                             role = Win32MenuItemRole.Radio(selected = layoutMode == mode),
                             onClick = { onSelectLayoutMode(mode) },
+                        ),
+                    )
+                }
+                add(Win32MenuEntry.Separator)
+                EditorColumnLayout.entries.forEach { cols ->
+                    add(
+                        Win32MenuEntry.Item(
+                            label = "Columns: ${cols.displayLabel()}",
+                            role = Win32MenuItemRole.Radio(selected = quickToggles.editorColumnLayout == cols),
+                            onClick = { quickToggles.onSelectEditorColumnLayout(cols) },
                         ),
                     )
                 }

@@ -204,3 +204,7 @@ Use `FtPropertySheet` (in `:ui-design-system`) whenever pairing `FtTabBar` with 
 ## Win32 List-View Well Pattern
 
 Use `FtListViewWell` (in `:ui-design-system`) to host scrollable `LazyColumn` collections inside Classic Win32 screens (e.g., `HistoryScreen`). Pair `Modifier.weight(1f)` on both the enclosing `FtSurfaceCard` and `FtListViewWell` so the list fills remaining viewport height across phone, tablet, and desktop windows. Render items as flat `windowBackground` rows with generous padding (`horizontal = 12.dp, vertical = 10.dp`) separated by `FtDivider` rather than nesting raised gray `FtSurfaceCard` panels inside the white sunken list box.
+
+## Adaptive Editor Column Layout & Draggable Splitter
+- Both **Modern** and **Classic Win32** skins share the same `840.dp` adaptive two-column breakpoint (`EDITOR_TWO_COLUMN_BREAKPOINT_DP`), controlled by `AppSettings.editorColumnLayout` (`ADAPTIVE`, `SINGLE_COLUMN`, `TWO_COLUMNS`).
+- Users can resize the two-column split via `FtDraggableColumnSplit` (`AppSettings.editorSplitFraction`; double-tap resets to default). Dragging near either edge sticks at the soft detent (`0.14` / `0.86`) so either pane can temporarily expand; continuing past the detent (`0.08` overshoot) switches to `SINGLE_COLUMN` and displays a toast directing the user back to Settings (Modern) or the View menu (Win32).

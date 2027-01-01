@@ -26,6 +26,7 @@ import net.hordeslop.frankentile.core.model.EdgePaddingMode
 import net.hordeslop.frankentile.core.model.ExportFormat
 import net.hordeslop.frankentile.core.model.FeatherCurve
 import net.hordeslop.frankentile.core.model.FrankenTileError
+import net.hordeslop.frankentile.core.model.EditorColumnLayout
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.ThemeMode
@@ -191,6 +192,12 @@ fun formatFrankenTileError(error: FrankenTileError): String = error.toReadableMe
 fun formatScaleFactor(scale: Double): String {
     val trimmed = formatDecimal(scale, 3).trimEnd('0').trimEnd('.')
     return "${trimmed}×"
+}
+
+fun EditorColumnLayout.displayLabel(): String = when (this) {
+    EditorColumnLayout.ADAPTIVE -> "Adaptive"
+    EditorColumnLayout.SINGLE_COLUMN -> "Single"
+    EditorColumnLayout.TWO_COLUMNS -> "Two"
 }
 
 fun NavigationLayoutMode.displayLabel(): String = when (this) {

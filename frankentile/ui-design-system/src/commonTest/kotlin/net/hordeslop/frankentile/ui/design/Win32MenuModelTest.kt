@@ -2,6 +2,7 @@
 
 package net.hordeslop.frankentile.ui.design
 
+import net.hordeslop.frankentile.core.model.EditorColumnLayout
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.VisualStyle
@@ -32,6 +33,7 @@ class Win32MenuModelTest {
                 .filterIsInstance<Win32MenuEntry.Item>()
                 .filter { item ->
                     !item.label.startsWith("Layout: ") &&
+                    !item.label.startsWith("Columns: ") &&
                     !item.label.endsWith(" Theme") &&
                     !item.label.endsWith(" Style") &&
                     item.label != "Tabbed Editor" &&
@@ -141,5 +143,27 @@ class Win32MenuModelTest {
         val prefsItem = editMenu.entries.filterIsInstance<Win32MenuEntry.Item>().single { it.label == "Preferences…" }
         prefsItem.onClick()
         assertEquals(1, prefsOpens, "Preferences menu item should fire primary callback exactly once")
+    }
+
+    @Test
+    fun viewMenuColumnEntriesExposeExclusiveRadioSelectionMatchingCurrentLayout() {
+        val menus = buildWin32MenuSpecs(
+            destinations = sampleDestinations(),
+            layoutMode = NavigationLayoutMode.ADAPTIVE,
+            quickToggles = Win32MenuQuickToggles(editorColumnLayout = EditorColumnLayout.SINGLE_COLUMN),
+            onSelectDestinationIndex = {},
+            onSelectLayoutMode = {},
+            onOpenApiKeyDialog = {},
+        )
+        val viewMenu = menus.first { it.label == "View" }
+        val columnItems = viewMenu.entries
+            .filterIsInstance<Win32MenuEntry.Item>()
+            .filter { it.label.startsWith("Columns: ") }
+        assertEquals(EditorColumnLayout.entries.size, columnItems.size)
+        val selectedLabels = columnItems.mapNotNull { item ->
+            val radio = assertIs<Win32MenuItemRole.Radio>(item.role)
+            item.label.takeIf { radio.selected }
+        }
+        assertEquals(listOf("Columns: ${EditorColumnLayout.SINGLE_COLUMN.displayLabel()}"), selectedLabels)
     }
 }

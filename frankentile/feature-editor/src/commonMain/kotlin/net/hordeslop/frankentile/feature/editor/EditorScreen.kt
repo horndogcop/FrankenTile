@@ -34,7 +34,13 @@ import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.orchestrator.ActiveJobState
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.core.platform.RawPixelImage
+import net.hordeslop.frankentile.core.model.DEFAULT_MODERN_EDITOR_SPLIT_FRACTION
+import net.hordeslop.frankentile.core.model.DEFAULT_WIN32_EDITOR_SPLIT_FRACTION
+import net.hordeslop.frankentile.core.model.EditorColumnLayout
+import net.hordeslop.frankentile.core.model.editorCollapsedToastMessage
+import net.hordeslop.frankentile.core.model.resolveEditorTwoColumn
 import net.hordeslop.frankentile.ui.design.FtBanner
+import net.hordeslop.frankentile.ui.design.FtDraggableColumnSplit
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
@@ -74,6 +80,8 @@ data class EditorUiState(
     val dryRunEstimate: DryRunEstimate? = null,
     val pinJobControlsToBottom: Boolean = false,
     val editorTabbedLayout: Boolean = false,
+    val editorColumnLayout: EditorColumnLayout = EditorColumnLayout.ADAPTIVE,
+    val editorSplitFraction: Float? = null,
     val editorTabPlacement: EditorTabPlacement = EditorTabPlacement.TOP,
     val canShareOutput: Boolean = true,
     val canCopyOutput: Boolean = true,
@@ -107,6 +115,8 @@ fun EditorScreen(
     onDuplicateJob: () -> Unit = {},
     onRenameJob: (String) -> Unit = {},
     onLoadTileOutput: suspend (blobKey: String) -> RawPixelImage? = { null },
+    onUpdateSplitFraction: (Float?) -> Unit = {},
+    onCollapseToSingleColumn: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val job = state.activeJob
@@ -317,8 +327,13 @@ fun EditorScreen(
     val effectiveTabbed = state.editorTabbedLayout || usePropertySheetTabs
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isWideLayout = maxWidth >= 840.dp
-        val isTabletOrWide = maxWidth >= 600.dp
+        val isWideLayout = resolveEditorTwoColumn(state.editorColumnLayout, maxWidth.value)
+        val isTabletOrWide = isWideLayout
+        val defaultSplit = if (usePropertySheetTabs) {
+            DEFAULT_WIN32_EDITOR_SPLIT_FRACTION
+        } else {
+            DEFAULT_MODERN_EDITOR_SPLIT_FRACTION
+        }
         Column(modifier = Modifier.fillMaxSize()) {
             if (!usePropertySheetTabs && effectiveTabbed && state.editorTabPlacement == EditorTabPlacement.TOP) {
                 subTabBar()
@@ -336,34 +351,38 @@ fun EditorScreen(
                     if (!visibleErrorText.isNullOrBlank()) {
                         FtBanner(message = visibleErrorText, isError = true)
                     }
-                    Row(
+                    FtDraggableColumnSplit(
+                        splitFraction = state.editorSplitFraction,
+                        defaultFraction = defaultSplit,
+                        onSplitFractionChange = onUpdateSplitFraction,
+                        onCollapseToSingleColumn = {
+                            onCollapseToSingleColumn(editorCollapsedToastMessage(isWin32 = true))
+                        },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(skin.metrics.panelGap),
-                    ) {
-                        previewContent(
-                            Modifier
-                                .weight(1.3f)
-                                .verticalScroll(rememberScrollState()),
-                        )
-                        FtPropertySheet(
-                            selectedIndex = activeSectionTab.ordinal,
-                            tabs = EditorSectionTab.entries.map { it.label },
-                            onSelectTab = { idx ->
-                                EditorSectionTab.entries.getOrNull(idx)?.let { activeSectionTab = it }
-                            },
-                            modifier = Modifier.weight(1f).fillMaxSize(),
-                            sheetModifier = Modifier
-                                .padding(skin.metrics.cardPadding)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
-                        ) {
-                            when (activeSectionTab) {
-                                EditorSectionTab.PREVIEW_AND_TILE -> tileInspectorContent()
-                                EditorSectionTab.UPSCALE_MODE -> modeConfigContent()
-                                EditorSectionTab.TILING -> tilingConfigContent()
+                        leftContent = { leftMod ->
+                            previewContent(leftMod.verticalScroll(rememberScrollState()))
+                        },
+                        rightContent = { rightMod ->
+                            FtPropertySheet(
+                                selectedIndex = activeSectionTab.ordinal,
+                                tabs = EditorSectionTab.entries.map { it.label },
+                                onSelectTab = { idx ->
+                                    EditorSectionTab.entries.getOrNull(idx)?.let { activeSectionTab = it }
+                                },
+                                modifier = rightMod.fillMaxSize(),
+                                sheetModifier = Modifier
+                                    .padding(skin.metrics.cardPadding)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+                            ) {
+                                when (activeSectionTab) {
+                                    EditorSectionTab.PREVIEW_AND_TILE -> tileInspectorContent()
+                                    EditorSectionTab.UPSCALE_MODE -> modeConfigContent()
+                                    EditorSectionTab.TILING -> tilingConfigContent()
+                                }
                             }
-                        }
-                    }
+                        },
+                    )
                 }
             } else {
                 Column(
@@ -387,24 +406,26 @@ fun EditorScreen(
                     when (activeSectionTab) {
                         EditorSectionTab.PREVIEW_AND_TILE -> {
                             if (isWideLayout) {
-                                Row(
+                                FtDraggableColumnSplit(
+                                    splitFraction = state.editorSplitFraction,
+                                    defaultFraction = defaultSplit,
+                                    onSplitFractionChange = onUpdateSplitFraction,
+                                    onCollapseToSingleColumn = {
+                                        onCollapseToSingleColumn(editorCollapsedToastMessage(isWin32 = false))
+                                    },
                                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                ) {
-                                    previewContent(
-                                        Modifier
-                                            .weight(1.35f)
-                                            .verticalScroll(rememberScrollState()),
-                                    )
-                                    Column(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .verticalScroll(rememberScrollState()),
-                                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    ) {
-                                        tileInspectorContent()
-                                    }
-                                }
+                                    leftContent = { leftMod ->
+                                        previewContent(leftMod.verticalScroll(rememberScrollState()))
+                                    },
+                                    rightContent = { rightMod ->
+                                        Column(
+                                            modifier = rightMod.verticalScroll(rememberScrollState()),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            tileInspectorContent()
+                                        }
+                                    },
+                                )
                             } else {
                                 Column(
                                     modifier = Modifier
@@ -444,21 +465,21 @@ fun EditorScreen(
                         }
                     }
                 } else if (isWideLayout) {
-                    Row(
+                    FtDraggableColumnSplit(
+                        splitFraction = state.editorSplitFraction,
+                        defaultFraction = defaultSplit,
+                        onSplitFractionChange = onUpdateSplitFraction,
+                        onCollapseToSingleColumn = {
+                            onCollapseToSingleColumn(editorCollapsedToastMessage(isWin32 = false))
+                        },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        previewContent(
-                            Modifier
-                                .weight(1.35f)
-                                .verticalScroll(rememberScrollState()),
-                        )
-                        controlsContent(
-                            Modifier
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState()),
-                        )
-                    }
+                        leftContent = { leftMod ->
+                            previewContent(leftMod.verticalScroll(rememberScrollState()))
+                        },
+                        rightContent = { rightMod ->
+                            controlsContent(rightMod.verticalScroll(rememberScrollState()))
+                        },
+                    )
                 } else {
                     Column(
                         modifier = Modifier

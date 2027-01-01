@@ -90,6 +90,8 @@ data class AppSettings(
     val lastNegativePrompt: String = "",
     val pinJobControlsToBottom: Boolean = false,
     val editorTabbedLayout: Boolean = false,
+    val editorColumnLayout: EditorColumnLayout = EditorColumnLayout.ADAPTIVE,
+    val editorSplitFraction: Float? = null,
     val previousNonMenuLayoutMode: NavigationLayoutMode = NavigationLayoutMode.BOTTOM_BAR,
     val showHistoryThumbnails: Boolean = true,
     val saveLocationMode: SaveLocationMode = SaveLocationMode.DOWNLOADS_SUBDIR,
