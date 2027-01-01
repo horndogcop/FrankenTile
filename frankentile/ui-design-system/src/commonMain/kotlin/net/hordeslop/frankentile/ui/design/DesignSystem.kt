@@ -4,7 +4,10 @@ package net.hordeslop.frankentile.ui.design
 
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -363,6 +366,54 @@ fun FtTabBar(
         onSelectTab = onSelectTab,
         modifier = modifier,
     )
+}
+
+/**
+ * Reusable property-sheet container pairing [FtTabBar] with a tabbed content pane.
+ * In Classic Win32 mode, delegates to [ClassicWin32SkinRenderer.PropertySheet] so the sheet's
+ * top raised bevel opens seamlessly beneath the active tab with zero double-border seam.
+ * Set `fillHeight = false` when nesting a property sheet inside a scrollable parent.
+ */
+@Composable
+fun FtPropertySheet(
+    selectedIndex: Int,
+    tabs: List<String>,
+    onSelectTab: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    sheetModifier: Modifier = Modifier,
+    fillHeight: Boolean = true,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val skin = LocalFrankenTileSkin.current
+    if (skin.capabilities.usesBeveledBorders) {
+        ClassicWin32SkinRenderer.PropertySheet(
+            selectedIndex = selectedIndex,
+            tabs = tabs,
+            onSelectTab = onSelectTab,
+            modifier = modifier,
+            sheetModifier = sheetModifier,
+            fillHeight = fillHeight,
+            verticalArrangement = verticalArrangement,
+            content = content,
+        )
+    } else {
+        Column(modifier = modifier.fillMaxWidth()) {
+            FtTabBar(
+                selectedIndex = selectedIndex,
+                tabs = tabs,
+                onSelectTab = onSelectTab,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Column(
+                modifier = (if (fillHeight) Modifier.weight(1f) else Modifier)
+                    .fillMaxWidth()
+                    .then(sheetModifier),
+                verticalArrangement = verticalArrangement,
+                content = content,
+            )
+        }
+    }
 }
 
 @Composable

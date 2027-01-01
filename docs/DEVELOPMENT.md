@@ -196,3 +196,7 @@ gradle --configuration-cache :composeApp:compileKotlinIosSimulatorArm64 # macOS 
 4. **Stage 4**: `:core-platform` native `expect`/`actual` bridges across Android, iOS *(best-effort)*, Desktop, and Wasm.
 5. **Stage 5**: `:core-orchestrator` + Compose UI features/shell (Adaptive / Top Tabs / Bottom Bar / Menu-Driven layouts & API key validation) + functional job-lifecycle tests.
 6. **Stage 6**: Row-band stress verification, Wasm PWA/bundle polish, Android R8 release verification, Desktop portable JAR/deb/msi packaging, and GitHub prerelease workflow.
+
+## Win32 Property Sheet Container Pattern
+
+Use `FtPropertySheet` (in `:ui-design-system`) whenever pairing `FtTabBar` with a tabbed Classic Win32 sheet panel. It hides the standalone `TabBar` rail, measures the active tab's clipped horizontal span across scroll offsets, and applies `Modifier.win32PropertySheetBevel(...)` so the sheet's top 2-layer raised bevel opens directly beneath the active tab with zero double-border seam. Pass `fillHeight = false` when nesting a property sheet inside a scrollable parent container (e.g., future nested Img2Img subtabs).

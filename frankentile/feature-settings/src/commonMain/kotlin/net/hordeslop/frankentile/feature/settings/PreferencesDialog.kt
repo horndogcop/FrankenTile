@@ -2,7 +2,6 @@
 
 package net.hordeslop.frankentile.feature.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,9 +25,8 @@ import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtConfirmDialog
 import net.hordeslop.frankentile.ui.design.FtDialogFrame
-import net.hordeslop.frankentile.ui.design.FtTabBar
+import net.hordeslop.frankentile.ui.design.FtPropertySheet
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
-import net.hordeslop.frankentile.ui.design.win32RaisedBevel
 
 /**
  * Authentic Win32 modal property sheet dialog housing remaining configuration options
@@ -76,25 +74,12 @@ fun PreferencesDialog(
             if (!state.statusMessage.isNullOrBlank()) FtBanner(message = state.statusMessage)
             if (!state.errorMessage.isNullOrBlank()) FtBanner(message = state.errorMessage, isError = true)
 
-            FtTabBar(
+            FtPropertySheet(
                 selectedIndex = selectedTab,
                 tabs = tabs,
                 onSelectTab = { selectedTab = it },
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .background(skin.palette.surface)
-                    .then(
-                        if (skin.capabilities.usesBeveledBorders) {
-                            Modifier.win32RaisedBevel(skin.palette)
-                        } else {
-                            Modifier
-                        },
-                    )
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                sheetModifier = Modifier
                     .padding(skin.metrics.cardPadding)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),

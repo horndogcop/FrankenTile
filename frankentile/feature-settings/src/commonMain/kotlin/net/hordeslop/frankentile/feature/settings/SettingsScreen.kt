@@ -47,13 +47,11 @@ import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
-import androidx.compose.foundation.background
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
-import net.hordeslop.frankentile.ui.design.FtTabBar
+import net.hordeslop.frankentile.ui.design.FtPropertySheet
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatBytes
-import net.hordeslop.frankentile.ui.design.win32RaisedBevel
 
 data class SettingsUiState(
     val settings: AppSettings = AppSettings(),
@@ -166,32 +164,24 @@ fun SettingsScreen(
         ) {
             if (!state.statusMessage.isNullOrBlank()) FtBanner(message = state.statusMessage)
             if (!state.errorMessage.isNullOrBlank()) FtBanner(message = state.errorMessage, isError = true)
-            Column(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                FtTabBar(
-                    selectedIndex = selectedCategory,
-                    tabs = tabs,
-                    onSelectTab = { selectedCategory = it },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .background(skin.palette.surface)
-                        .win32RaisedBevel(skin.palette)
-                        .padding(skin.metrics.cardPadding)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
-                ) {
-                    when (selectedCategory) {
-                        0 -> defaultsCard()
-                        1 -> {
-                            workersCard()
-                            endpointCard()
-                        }
-                        2 -> cacheCard()
-                        else -> apiKeyCard()
+            FtPropertySheet(
+                selectedIndex = selectedCategory,
+                tabs = tabs,
+                onSelectTab = { selectedCategory = it },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                sheetModifier = Modifier
+                    .padding(skin.metrics.cardPadding)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+            ) {
+                when (selectedCategory) {
+                    0 -> defaultsCard()
+                    1 -> {
+                        workersCard()
+                        endpointCard()
                     }
+                    2 -> cacheCard()
+                    else -> apiKeyCard()
                 }
             }
         }

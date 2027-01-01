@@ -79,6 +79,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -1170,21 +1172,111 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         onSelectTab: (Int) -> Unit,
         modifier: Modifier,
     ) {
+        Win32TabBarStrip(
+            selectedIndex = selectedIndex,
+            tabs = tabs,
+            onSelectTab = onSelectTab,
+            modifier = modifier,
+            drawBaseRail = true,
+            onActiveTabBoundsChanged = null,
+        )
+    }
+
+    /**
+     * Unified Win32 Property Sheet combining a seam-free [Win32TabBarStrip] with a raised bevel body
+     * whose top border opens directly beneath the active tab. Use `fillHeight = false` for nested
+     * property sheets placed inside a scrollable parent container.
+     */
+    @Composable
+    internal fun PropertySheet(
+        selectedIndex: Int,
+        tabs: List<String>,
+        onSelectTab: (Int) -> Unit,
+        modifier: Modifier = Modifier,
+        sheetModifier: Modifier = Modifier,
+        fillHeight: Boolean = true,
+        verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+        content: @Composable ColumnScope.() -> Unit,
+    ) {
         val palette = LocalFrankenTileSkin.current.palette
-        Box(modifier = modifier.fillMaxWidth()) {
-            // Top highlight seam line underneath inactive tabs.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(palette.raisedHighlight),
+        var activeTabSpan by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+        Column(modifier = modifier.fillMaxWidth()) {
+            Win32TabBarStrip(
+                selectedIndex = selectedIndex,
+                tabs = tabs,
+                onSelectTab = onSelectTab,
+                modifier = Modifier.fillMaxWidth().testTag("win32_property_sheet_tab_bar"),
+                drawBaseRail = false,
+                onActiveTabBoundsChanged = { activeTabSpan = it },
             )
+            val bodyBase = Modifier
+                .then(if (fillHeight) Modifier.weight(1f) else Modifier)
+                .fillMaxWidth()
+                .testTag("win32_property_sheet_body")
+                .background(palette.surface)
+                .win32PropertySheetBevel(
+                    palette = palette,
+                    activeTabStartPx = activeTabSpan?.first,
+                    activeTabEndPx = activeTabSpan?.second,
+                )
+            Column(
+                modifier = bodyBase.then(sheetModifier),
+                verticalArrangement = verticalArrangement,
+                content = content,
+            )
+        }
+    }
+
+    @Composable
+    private fun Win32TabBarStrip(
+        selectedIndex: Int,
+        tabs: List<String>,
+        onSelectTab: (Int) -> Unit,
+        modifier: Modifier,
+        drawBaseRail: Boolean,
+        onActiveTabBoundsChanged: ((Pair<Float, Float>?) -> Unit)?,
+    ) {
+        val palette = LocalFrankenTileSkin.current.palette
+        val scrollState = rememberScrollState()
+        var containerCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        var activeTabCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+
+        LaunchedEffect(scrollState.value, selectedIndex, containerCoords, activeTabCoords, tabs) {
+            if (onActiveTabBoundsChanged == null) return@LaunchedEffect
+            val parent = containerCoords
+            val child = activeTabCoords
+            if (parent != null && child != null && parent.isAttached && child.isAttached) {
+                val rect = parent.localBoundingBoxOf(child, clipBounds = true)
+                if (rect.width > 0f) {
+                    onActiveTabBoundsChanged(rect.left to rect.right)
+                } else {
+                    onActiveTabBoundsChanged(null)
+                }
+            } else {
+                onActiveTabBoundsChanged(null)
+            }
+        }
+
+        Box(
+            modifier = modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { containerCoords = it },
+        ) {
+            if (drawBaseRail) {
+                // Standalone tab rail highlight line underneath inactive tabs.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(palette.raisedHighlight),
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 2.dp),
+                    .horizontalScroll(scrollState)
+                    .padding(end = 2.dp),
                 verticalAlignment = Alignment.Bottom,
                 horizontalArrangement = Arrangement.spacedBy(1.dp),
             ) {
@@ -1195,12 +1287,23 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     Box(
                         modifier = Modifier
                             .zIndex(if (isSelected) 2f else 1f)
-                            .height(if (isSelected) 26.dp else 23.dp)
+                            .height(if (isSelected) 24.dp else 22.dp)
+                            .onGloballyPositioned { coords ->
+                                if (isSelected) {
+                                    activeTabCoords = coords
+                                    val parent = containerCoords
+                                    if (onActiveTabBoundsChanged != null && parent != null && parent.isAttached && coords.isAttached) {
+                                        val rect = parent.localBoundingBoxOf(coords, clipBounds = true)
+                                        onActiveTabBoundsChanged(if (rect.width > 0f) rect.left to rect.right else null)
+                                    }
+                                }
+                            }
                             .background(if (isSelected) palette.surface else palette.surfaceVariant)
                             .then(
                                 Modifier.drawTabBorder(
                                     palette = palette,
                                     isSelected = isSelected,
+                                    eraseBottomSeam = drawBaseRail,
                                 ),
                             )
                             .then(if (focused) Modifier.win32FocusRect(palette.focusRect, inset = 3.dp) else Modifier)
@@ -1237,19 +1340,23 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
     private fun Modifier.drawTabBorder(
         palette: FrankenTilePalette,
         isSelected: Boolean,
+        eraseBottomSeam: Boolean,
     ): Modifier = this.drawWithContent {
         drawContent()
         val px = 1.dp.toPx()
         val w = size.width
         val h = size.height
-        // Left & top highlight
-        drawLine(palette.raisedHighlight, Offset(px / 2f, px * 2f), Offset(px / 2f, h), px)
-        drawLine(palette.raisedHighlight, Offset(px * 2f, px / 2f), Offset(w - px * 2f, px / 2f), px)
-        // Right dark shadow + inner shadow
-        drawLine(palette.sunkenDarkShadow, Offset(w - px / 2f, px * 2f), Offset(w - px / 2f, h), px)
+        // Left vertical highlight & 1dp chamfered top-left corner pixel
+        drawLine(palette.raisedHighlight, Offset(px / 2f, px * 1.5f), Offset(px / 2f, h), px)
+        drawLine(palette.raisedHighlight, Offset(px, px * 1.5f), Offset(px * 2f, px * 1.5f), px)
+        // Top horizontal highlight
+        drawLine(palette.raisedHighlight, Offset(px * 1.5f, px / 2f), Offset(w - px * 2f, px / 2f), px)
+        // Top-right 1dp chamfered corner shadow + right outer/inner shadows
+        drawLine(palette.sunkenDarkShadow, Offset(w - px * 2f, px * 1.5f), Offset(w - px, px * 1.5f), px)
+        drawLine(palette.sunkenDarkShadow, Offset(w - px / 2f, px * 1.5f), Offset(w - px / 2f, h), px)
         drawLine(palette.sunkenShadow, Offset(w - px * 1.5f, px * 2f), Offset(w - px * 1.5f, h), px)
-        if (isSelected) {
-            // Erase bottom seam so active tab merges flush into the sheet face below
+        if (isSelected && eraseBottomSeam) {
+            // Erase standalone rail seam so active tab merges cleanly downward
             drawLine(palette.surface, Offset(px, h - px / 2f), Offset(w - px * 2f, h - px / 2f), px)
         }
     }

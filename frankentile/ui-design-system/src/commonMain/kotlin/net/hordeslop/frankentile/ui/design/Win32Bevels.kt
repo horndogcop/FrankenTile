@@ -133,6 +133,64 @@ fun Modifier.win32RaisedBevel(
     drawLine(palette.sunkenShadow, Offset(w - inset - px * 1.5f, inset + px), Offset(w - inset - px * 1.5f, h - inset - px), px)
 }
 
+/**
+ * Classic Win32 2-layer raised bevel for Property Sheet bodies directly beneath a `Win32TabBarStrip`.
+ * Leaves the top border open across `[activeTabStartPx + 1.dp, activeTabEndPx - 2.dp]` so the active
+ * tab merges flush into the sheet face with no double-line highlight seam underneath it.
+ * Falls back cleanly to a full raised top bevel when active tab bounds are null or clipped out.
+ */
+fun Modifier.win32PropertySheetBevel(
+    palette: FrankenTilePalette,
+    activeTabStartPx: Float? = null,
+    activeTabEndPx: Float? = null,
+): Modifier = drawWithContent {
+    drawContent()
+    val px = 1.dp.toPx()
+    val w = size.width
+    val h = size.height
+    val (gapStart, gapEnd) = if (
+        activeTabStartPx != null &&
+        activeTabEndPx != null &&
+        (activeTabEndPx - activeTabStartPx) > px * 4f &&
+        activeTabEndPx > 0f &&
+        activeTabStartPx < w
+    ) {
+        (activeTabStartPx + px).coerceIn(0f, w) to (activeTabEndPx - px * 2f).coerceIn(0f, w)
+    } else {
+        null to null
+    }
+
+    if (gapStart != null && gapEnd != null && gapEnd > gapStart) {
+        // Left of active tab
+        if (gapStart > 0f) {
+            drawLine(palette.raisedHighlight, Offset(0f, px / 2f), Offset(gapStart, px / 2f), px)
+            if (gapStart > px) {
+                drawLine(palette.raisedLight, Offset(px, px * 1.5f), Offset(gapStart, px * 1.5f), px)
+            }
+        }
+        // Right of active tab
+        if (gapEnd < w) {
+            drawLine(palette.raisedHighlight, Offset(gapEnd, px / 2f), Offset(w - px, px / 2f), px)
+            drawLine(palette.raisedLight, Offset(gapEnd, px * 1.5f), Offset(w - px, px * 1.5f), px)
+        }
+        // Open seam fill ensuring no underlying border bleeds between tab and sheet body
+        drawLine(palette.surface, Offset(gapStart, px / 2f), Offset(gapEnd, px / 2f), px)
+        drawLine(palette.surface, Offset(gapStart, px * 1.5f), Offset(gapEnd, px * 1.5f), px)
+    } else {
+        drawLine(palette.raisedHighlight, Offset(0f, px / 2f), Offset(w, px / 2f), px)
+        drawLine(palette.raisedLight, Offset(px, px * 1.5f), Offset(w - px, px * 1.5f), px)
+    }
+
+    // Left bevel: Highlight outer, Light inner
+    drawLine(palette.raisedHighlight, Offset(px / 2f, 0f), Offset(px / 2f, h), px)
+    drawLine(palette.raisedLight, Offset(px * 1.5f, px), Offset(px * 1.5f, h - px), px)
+    // Bottom & Right bevel: Dark Shadow outer, Inner Shadow inner
+    drawLine(palette.sunkenDarkShadow, Offset(0f, h - px / 2f), Offset(w, h - px / 2f), px)
+    drawLine(palette.sunkenDarkShadow, Offset(w - px / 2f, 0f), Offset(w - px / 2f, h), px)
+    drawLine(palette.sunkenShadow, Offset(px, h - px * 1.5f), Offset(w - px, h - px * 1.5f), px)
+    drawLine(palette.sunkenShadow, Offset(w - px * 1.5f, px), Offset(w - px * 1.5f, h - px), px)
+}
+
 /** Classic Win32 2-layer sunken bevel for Edit inputs, ComboBoxes, PreviewWell, and ListView panes. */
 fun Modifier.win32SunkenBevel(palette: FrankenTilePalette): Modifier = drawWithContent {
     drawContent()

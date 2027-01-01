@@ -39,12 +39,11 @@ import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
+import net.hordeslop.frankentile.ui.design.FtPropertySheet
 import net.hordeslop.frankentile.ui.design.FtTabBar
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.formatFrankenTileError
 import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
-import net.hordeslop.frankentile.ui.design.win32RaisedBevel
-import androidx.compose.foundation.background
 
 enum class EditorPreviewLayer(val label: String) {
     SOURCE("Source"),
@@ -346,23 +345,22 @@ fun EditorScreen(
                                 .weight(1.3f)
                                 .verticalScroll(rememberScrollState()),
                         )
-                        Column(modifier = Modifier.weight(1f).fillMaxSize()) {
-                            subTabBar()
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .background(skin.palette.surface)
-                                    .win32RaisedBevel(skin.palette)
-                                    .padding(skin.metrics.cardPadding)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
-                            ) {
-                                when (activeSectionTab) {
-                                    EditorSectionTab.PREVIEW_AND_TILE -> tileInspectorContent()
-                                    EditorSectionTab.UPSCALE_MODE -> modeConfigContent()
-                                    EditorSectionTab.TILING -> tilingConfigContent()
-                                }
+                        FtPropertySheet(
+                            selectedIndex = activeSectionTab.ordinal,
+                            tabs = EditorSectionTab.entries.map { it.label },
+                            onSelectTab = { idx ->
+                                EditorSectionTab.entries.getOrNull(idx)?.let { activeSectionTab = it }
+                            },
+                            modifier = Modifier.weight(1f).fillMaxSize(),
+                            sheetModifier = Modifier
+                                .padding(skin.metrics.cardPadding)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+                        ) {
+                            when (activeSectionTab) {
+                                EditorSectionTab.PREVIEW_AND_TILE -> tileInspectorContent()
+                                EditorSectionTab.UPSCALE_MODE -> modeConfigContent()
+                                EditorSectionTab.TILING -> tilingConfigContent()
                             }
                         }
                     }
