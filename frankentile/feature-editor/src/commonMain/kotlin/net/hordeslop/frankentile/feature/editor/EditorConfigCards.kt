@@ -41,6 +41,7 @@ import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
+import net.hordeslop.frankentile.ui.design.OptionPresentation
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSlider
@@ -81,6 +82,7 @@ internal fun ModeConfigCard(
             options = listOf("Alchemist", "Img2Img"),
             selected = if (isAlchemist) "Alchemist" else "Img2Img",
             optionLabel = { it },
+            presentation = OptionPresentation.RADIO,
             onSelect = { choice ->
                 if (choice == "Alchemist" && !isAlchemist) {
                     onUpdateMode(UpscaleModeConfig.Alchemist())
@@ -122,6 +124,7 @@ internal fun ModeConfigCard(
                 FtOptionRow(
                     label = "Target Output Scale (optional)",
                     options = alchemistScaleOptions,
+                    presentation = OptionPresentation.TOGGLE_BUTTONS,
                     selected = alchemistScaleOptions.firstOrNull { opt ->
                         if (opt == null) currentTarget == null
                         else currentTarget != null && abs(opt - currentTarget) < 1e-4
@@ -382,6 +385,7 @@ internal fun ModeConfigCard(
                 FtOptionRow(
                     label = "Output Scale Factor",
                     options = scaleOptions,
+                    presentation = OptionPresentation.TOGGLE_BUTTONS,
                     selected = scaleOptions.firstOrNull { abs(it - mode.inlineUpscaleFactor) < 1e-4 } ?: -1.0,
                     optionLabel = ::formatScaleFactor,
                     onSelect = { chosen ->

@@ -498,10 +498,15 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         selectedIndex: Int,
         onSelectIndex: (Int) -> Unit,
         minHeightDp: Int,
+        presentation: OptionPresentation,
     ) {
         val skin = LocalFrankenTileSkin.current
         val palette = skin.palette
-        val useRadioWells = options.size <= 4 && options.all { it.label.length <= 18 }
+        val useRadioWells = when (presentation) {
+            OptionPresentation.RADIO -> true
+            OptionPresentation.TOGGLE_BUTTONS -> false
+            OptionPresentation.AUTO -> options.size <= 4 && options.all { it.label.length <= 18 }
+        }
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
@@ -949,6 +954,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     selectedIndex = quickPresets.indexOf(selectedPreset),
                     onSelectIndex = { idx -> onSelectPreset(quickPresets[idx]) },
                     minHeightDp = 22,
+                    presentation = OptionPresentation.TOGGLE_BUTTONS,
                 )
             }
             if (!feedbackMessage.isNullOrBlank()) {

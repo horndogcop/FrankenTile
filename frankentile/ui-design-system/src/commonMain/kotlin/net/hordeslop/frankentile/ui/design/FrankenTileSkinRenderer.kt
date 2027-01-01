@@ -21,6 +21,16 @@ data class FtOptionItem(
     val enabled: Boolean = true,
 )
 
+/** Controls how [FrankenTileSkinRenderer.OptionRow] renders options in Win32 mode. */
+enum class OptionPresentation {
+    /** Automatically uses Win32 radio circles for <= 4 short options, toggle pushbuttons otherwise. */
+    AUTO,
+    /** Always renders options as mutually-exclusive Win32 radio buttons. */
+    RADIO,
+    /** Always renders options as Win32 toggle pushbuttons regardless of option count. */
+    TOGGLE_BUTTONS,
+}
+
 /** Skin-agnostic top-level navigation destination passed to [FrankenTileSkinRenderer.NavigationShell]. */
 @Immutable
 data class FtNavDestination(
@@ -103,6 +113,7 @@ interface FrankenTileSkinRenderer {
         selectedIndex: Int,
         onSelectIndex: (Int) -> Unit,
         minHeightDp: Int,
+        presentation: OptionPresentation = OptionPresentation.AUTO,
     )
 
     @Composable

@@ -203,6 +203,7 @@ fun <T> FtOptionRow(
     optionLabel: (T) -> String,
     onSelect: (T) -> Unit,
     optionEnabled: (T) -> Boolean = { true },
+    presentation: OptionPresentation = OptionPresentation.AUTO,
 ) {
     val skin = LocalFrankenTileSkin.current
     val items = options.map { opt ->
@@ -216,6 +217,7 @@ fun <T> FtOptionRow(
             if (idx in options.indices) onSelect(options[idx])
         },
         minHeightDp = skin.metrics.buttonMinHeight.value.toInt(),
+        presentation = presentation,
     )
 }
 

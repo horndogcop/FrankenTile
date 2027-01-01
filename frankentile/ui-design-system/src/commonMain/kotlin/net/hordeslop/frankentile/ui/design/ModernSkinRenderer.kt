@@ -287,6 +287,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         selectedIndex: Int,
         onSelectIndex: (Int) -> Unit,
         minHeightDp: Int,
+        presentation: OptionPresentation,
     ) {
         val skin = LocalFrankenTileSkin.current
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -499,6 +500,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                     selectedIndex = quickPresets.indexOf(selectedPreset),
                     onSelectIndex = { idx -> onSelectPreset(quickPresets[idx]) },
                     minHeightDp = skin.metrics.chipMinHeight.value.toInt(),
+                    presentation = OptionPresentation.TOGGLE_BUTTONS,
                 )
             }
             if (!feedbackMessage.isNullOrBlank()) {
