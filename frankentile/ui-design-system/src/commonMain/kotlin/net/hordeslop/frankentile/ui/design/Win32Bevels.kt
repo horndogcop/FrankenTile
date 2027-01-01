@@ -42,12 +42,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -479,12 +482,73 @@ fun Win32TitleBar(
             }
             if (onCloseClick != null) {
                 Win32CaptionButton(glyph = Win32CaptionGlyph.CLOSE, palette = palette, contentDescription = "Close", enabled = true, onClick = onCloseClick)
+            } else if (showWindowButtons) {
+                // Visual-only Close caption button on main chrome; functional wiring deferred to #179.
+                Win32CaptionButton(glyph = Win32CaptionGlyph.CLOSE, palette = palette, contentDescription = "Close", enabled = false, onClick = {})
             }
         }
     }
 }
 
 private enum class Win32CaptionGlyph { MINIMIZE, MAXIMIZE, CLOSE }
+
+@Immutable
+internal data class Win32CaptionButtonColors(
+    val face: Color,
+    val glyph: Color,
+    val disabledEtch: Color,
+)
+
+/**
+ * Resolves high-contrast face/glyph colors for Win32 caption buttons.
+ * Light mode preserves the classic silver bevel face (`#C0C0C0`) with dark ink and a crisp
+ * white etched disabled shadow. Dark mode uses a raised slate-chrome face (`surfaceVariant`)
+ * so both active and disabled glyphs remain legible without clashing against the dark titlebar.
+ */
+internal fun resolveWin32CaptionButtonColors(
+    palette: FrankenTilePalette,
+    enabled: Boolean,
+): Win32CaptionButtonColors {
+    val isDarkChrome = palette.surface.luminance() < 0.5f
+    return if (isDarkChrome) {
+        Win32CaptionButtonColors(
+            face = palette.surfaceVariant,
+            glyph = if (enabled) palette.ink else palette.secondaryInk,
+            disabledEtch = palette.sunkenDarkShadow,
+        )
+    } else {
+        Win32CaptionButtonColors(
+            face = palette.surface,
+            glyph = if (enabled) palette.ink else palette.disabledInk,
+            disabledEtch = palette.disabledHighlight,
+        )
+    }
+}
+
+private fun DrawScope.drawWin32CaptionGlyph(
+    glyph: Win32CaptionGlyph,
+    color: Color,
+    origin: Offset = Offset.Zero,
+) {
+    val s = 1.dp.toPx()
+    val w = size.width
+    val h = size.height
+    val ox = origin.x
+    val oy = origin.y
+    when (glyph) {
+        Win32CaptionGlyph.MINIMIZE -> {
+            drawRect(color, Offset(ox + 1f, oy + h - s * 2f), Size(w - 2f, s * 1.6f))
+        }
+        Win32CaptionGlyph.MAXIMIZE -> {
+            drawRect(color, Offset(ox, oy), Size(w, s * 2f))
+            drawRect(color, Offset(ox, oy), Size(w, h), style = Stroke(width = s))
+        }
+        Win32CaptionGlyph.CLOSE -> {
+            drawLine(color, Offset(ox, oy), Offset(ox + w, oy + h), s * 1.5f)
+            drawLine(color, Offset(ox + w, oy), Offset(ox, oy + h), s * 1.5f)
+        }
+    }
+}
 
 @Composable
 private fun Win32CaptionButton(
@@ -502,12 +566,12 @@ private fun Win32CaptionButton(
         Modifier.win32RaisedBevel(palette)
     }
     val offset = if (pressed && enabled) 1.dp else 0.dp
-    val glyphColor = if (enabled) palette.ink else palette.disabledInk
+    val colors = resolveWin32CaptionButtonColors(palette = palette, enabled = enabled)
 
     Box(
         modifier = Modifier
             .size(width = 16.dp, height = 14.dp)
-            .background(palette.surface, RoundedCornerShape(0.dp))
+            .background(colors.face, RoundedCornerShape(0.dp))
             .then(bevelModifier)
             .then(
                 if (enabled) {
@@ -521,26 +585,18 @@ private fun Win32CaptionButton(
                     Modifier
                 },
             )
-            .semantics { this.contentDescription = contentDescription },
+            .semantics {
+                this.contentDescription = contentDescription
+                if (!enabled) disabled()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.size(8.dp).offset(x = offset, y = offset)) {
-            val s = 1.dp.toPx()
-            val w = size.width
-            val h = size.height
-            when (glyph) {
-                Win32CaptionGlyph.MINIMIZE -> {
-                    drawRect(glyphColor, Offset(1f, h - s * 2f), Size(w - 2f, s * 1.6f))
-                }
-                Win32CaptionGlyph.MAXIMIZE -> {
-                    drawRect(glyphColor, Offset(0f, 0f), Size(w, s * 2f))
-                    drawRect(glyphColor, Offset(0f, 0f), Size(w, h), style = Stroke(width = s))
-                }
-                Win32CaptionGlyph.CLOSE -> {
-                    drawLine(glyphColor, Offset(0f, 0f), Offset(w, h), s * 1.5f)
-                    drawLine(glyphColor, Offset(w, 0f), Offset(0f, h), s * 1.5f)
-                }
+            if (!enabled) {
+                val etch = 1.dp.toPx()
+                drawWin32CaptionGlyph(glyph = glyph, color = colors.disabledEtch, origin = Offset(etch, etch))
             }
+            drawWin32CaptionGlyph(glyph = glyph, color = colors.glyph)
         }
     }
 }
