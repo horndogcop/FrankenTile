@@ -40,6 +40,7 @@ import net.hordeslop.frankentile.core.model.validateOverlapInput
 import net.hordeslop.frankentile.core.model.validateTileSizeInput
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
+import net.hordeslop.frankentile.ui.design.FtDropdownSelector
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.OptionPresentation
@@ -114,7 +115,7 @@ internal fun ModeConfigCard(
                     listOf<Double?>(null, 0.5, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0)
                 }
 
-                FtOptionRow(
+                FtDropdownSelector(
                     label = "Alchemist Upscaler",
                     options = AlchemistUpscaler.entries,
                     selected = mode.upscaler,
@@ -474,7 +475,7 @@ internal fun ModeConfigCard(
                 }
 
                 val inlineUpscalerOptions = remember { listOf<AlchemistUpscaler?>(null) + AlchemistUpscaler.entries }
-                FtOptionRow(
+                FtDropdownSelector(
                     label = "Inline Upscaler (post_processing)",
                     options = inlineUpscalerOptions,
                     selected = mode.inlineUpscaler,

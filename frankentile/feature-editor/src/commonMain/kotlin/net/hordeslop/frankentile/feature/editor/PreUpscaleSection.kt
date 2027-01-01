@@ -23,6 +23,7 @@ import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.model.preUpscaleCacheKey
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
+import net.hordeslop.frankentile.ui.design.FtDropdownSelector
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
@@ -137,7 +138,7 @@ internal fun PreUpscaleAndSharpenSection(
             }
 
             is PreUpscaleConfig.RemoteAlchemist -> {
-                FtOptionRow(
+                FtDropdownSelector(
                     label = "Pass-1 Alchemist Upscaler",
                     options = AlchemistUpscaler.entries,
                     selected = pre.upscaler,

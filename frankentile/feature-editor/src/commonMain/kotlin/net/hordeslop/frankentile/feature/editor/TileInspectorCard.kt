@@ -42,6 +42,7 @@ import net.hordeslop.frankentile.core.platform.RawPixelImage
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
+import net.hordeslop.frankentile.ui.design.FtDropdownSelector
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
@@ -225,7 +226,7 @@ internal fun TileInspectorCard(
             )
         } else {
             val currentMode = job.mode as UpscaleModeConfig.Alchemist
-            FtOptionRow(
+            FtDropdownSelector(
                 label = "Upscaler override",
                 options = listOf<AlchemistUpscaler?>(null) + AlchemistUpscaler.entries,
                 selected = upscalerOverride,

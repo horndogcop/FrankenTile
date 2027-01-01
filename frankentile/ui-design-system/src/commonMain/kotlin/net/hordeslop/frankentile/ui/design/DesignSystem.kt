@@ -14,6 +14,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -368,6 +383,96 @@ fun FtDropdownMenuRow(
         modifier = modifier,
         enabled = enabled,
     )
+}
+
+/**
+ * Shared dropdown selector wrapping [FtDropdownTrigger], [FtDropdownPopup], and [FtDropdownMenuRow]
+ * with anchor-matched popup width and single trailing chevron in Modern mode (Win32 renders its
+ * own sunken/raised combo arrow button).
+ */
+@Composable
+fun <T> FtDropdownSelector(
+    label: String,
+    options: List<T>,
+    selected: T,
+    optionLabel: (T) -> String,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    optionEnabled: (T) -> Boolean = { true },
+) {
+    val skin = LocalFrankenTileSkin.current
+    var expanded by remember { mutableStateOf(false) }
+    var anchorWidthPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    val menuWidth = with(density) { anchorWidthPx.toDp().coerceAtLeast(220.dp) }
+    val selectedText = optionLabel(selected)
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = skin.palette.secondaryInk,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { anchorWidthPx = it.width },
+        ) {
+            FtDropdownTrigger(
+                isExpanded = expanded,
+                contentDescription = "$label, current: $selectedText",
+                stateDescription = if (expanded) "Expanded" else "Collapsed",
+                onClick = { if (enabled) expanded = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = selectedText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (enabled) skin.palette.ink else skin.palette.disabledInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!skin.capabilities.usesBeveledBorders) {
+                    Icon(
+                        imageVector = if (expanded) skin.icons.expandLess else skin.icons.expandMore,
+                        contentDescription = null,
+                        tint = skin.palette.secondaryInk,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            FtDropdownPopup(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier.width(menuWidth),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    options.forEach { option ->
+                        val itemEnabled = optionEnabled(option)
+                        FtDropdownMenuRow(
+                            label = optionLabel(option),
+                            selected = option == selected,
+                            enabled = itemEnabled,
+                            onClick = {
+                                expanded = false
+                                onSelect(option)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

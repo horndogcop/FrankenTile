@@ -1045,7 +1045,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         ) {
             Column(
                 modifier = modifier
-                    .background(palette.surface)
+                    .background(win32DropdownPopupBackground(palette))
                     .win32RaisedBevel(palette)
                     .padding(2.dp),
                 content = content,

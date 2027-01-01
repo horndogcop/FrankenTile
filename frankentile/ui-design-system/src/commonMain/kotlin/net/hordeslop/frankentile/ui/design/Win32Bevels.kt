@@ -1011,3 +1011,10 @@ fun Win32FlatToolbarButton(
         )
     }
 }
+
+/**
+ * Combo/dropdown list background for [ClassicWin32SkinRenderer.DropdownPopup]. Uses
+ * [FrankenTilePalette.windowBackground] (`#FFFFFF` light / `#14171C` dark) rather than menu gray
+ * [FrankenTilePalette.surface].
+ */
+internal fun win32DropdownPopupBackground(palette: FrankenTilePalette): Color = palette.windowBackground
