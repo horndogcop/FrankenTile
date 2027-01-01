@@ -120,10 +120,6 @@ fun buildWin32MenuSpecs(
     onOpenPreferencesDialog: () -> Unit = {},
     quickToggles: Win32MenuQuickToggles = Win32MenuQuickToggles(),
 ): List<Win32MenuSpec> {
-    val openPrefs = {
-        onOpenPreferencesDialog()
-        quickToggles.onOpenPreferencesDialog()
-    }
     return listOf(
         Win32MenuSpec(
             label = "File",
@@ -144,11 +140,6 @@ fun buildWin32MenuSpecs(
                     role = Win32MenuItemRole.Action,
                     onClick = onOpenApiKeyDialog,
                 ),
-                Win32MenuEntry.Item(
-                    label = "Preferences…",
-                    role = Win32MenuItemRole.Action,
-                    onClick = openPrefs,
-                ),
             ),
         ),
         Win32MenuSpec(
@@ -157,28 +148,13 @@ fun buildWin32MenuSpecs(
                 Win32MenuEntry.Item(
                     label = "Preferences…",
                     role = Win32MenuItemRole.Action,
-                    onClick = openPrefs,
-                ),
-                Win32MenuEntry.Item(
-                    label = "Account & API Key…",
-                    role = Win32MenuItemRole.Action,
-                    onClick = onOpenApiKeyDialog,
+                    onClick = onOpenPreferencesDialog,
                 ),
             ),
         ),
         Win32MenuSpec(
             label = "View",
             entries = buildList {
-                destinations.forEachIndexed { idx, dest ->
-                    add(
-                        Win32MenuEntry.Item(
-                            label = dest.label,
-                            role = Win32MenuItemRole.Action,
-                            onClick = { onSelectDestinationIndex(idx) },
-                        ),
-                    )
-                }
-                add(Win32MenuEntry.Separator)
                 add(
                     Win32MenuEntry.Item(
                         label = "System Theme",
@@ -257,21 +233,6 @@ fun buildWin32MenuSpecs(
             },
         ),
         Win32MenuSpec(
-            label = "Tile",
-            entries = listOf(
-                Win32MenuEntry.Item(
-                    label = "Open Editor & Tile Inspector",
-                    role = Win32MenuItemRole.Action,
-                    onClick = { onSelectDestinationIndex(0) },
-                ),
-                Win32MenuEntry.Item(
-                    label = "Inspect Saved Jobs",
-                    role = Win32MenuItemRole.Action,
-                    onClick = { onSelectDestinationIndex(1) },
-                ),
-            ),
-        ),
-        Win32MenuSpec(
             label = "Help",
             entries = listOf(
                 Win32MenuEntry.Item(
@@ -285,7 +246,7 @@ fun buildWin32MenuSpecs(
 }
 
 /**
- * Classic Win32 top menu bar (`File`, `Edit`, `View`, `Tile`, `Help`) with intrinsic-width
+ * Classic Win32 top menu bar (`File`, `Edit`, `View`, `Help`) with intrinsic-width
  * raised popups constrained to `180.dp..320.dp` so etched dividers span only the popup width.
  */
 @Composable

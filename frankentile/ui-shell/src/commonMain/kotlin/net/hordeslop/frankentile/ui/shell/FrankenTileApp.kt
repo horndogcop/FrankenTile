@@ -194,13 +194,53 @@ fun FrankenTileApp(
             dimensionsText = dimsText,
         )
     }
+    val updateSettings: ((AppSettings) -> AppSettings) -> Unit = { transform ->
+        scope.launch {
+            controller.settingsError = null
+            container.settingsStore.update(transform)
+        }
+    }
+    val settingsUiState = SettingsUiState(
+        settings = settings,
+        apiKeyInput = controller.storedApiKey,
+        hasStoredApiKey = controller.hasStoredApiKey,
+        verifiedQuota = controller.settingsQuota,
+        cacheBytes = controller.cacheBytes,
+        supportedSaveLocations = container.fileBridge.supportedSaveLocations,
+        supportsCustomDirectoryPicker = container.fileBridge.supportsCustomDirectoryPicker,
+        supportsNoMediaOption = container.fileBridge.supportsNoMediaOption,
+        supportsPhotosLibraryExport = container.fileBridge.supportsPhotosLibraryExport,
+        isVerifying = controller.settingsVerifying,
+        apiKeyStatusMessage = controller.apiKeyStatus,
+        apiKeyErrorMessage = controller.apiKeyError,
+        statusMessage = controller.settingsStatus,
+        errorMessage = controller.settingsError,
+    )
+    val win32QuickToggles = Win32MenuQuickToggles(
+        themeMode = settings.themeMode,
+        visualStyle = settings.visualStyle,
+        tabbedEditor = settings.editorTabbedLayout,
+        pinJobControls = settings.pinJobControlsToBottom,
+        historyThumbnails = settings.showHistoryThumbnails,
+        keepScreenAwake = settings.keepScreenAwake,
+        onSelectThemeMode = { mode -> updateSettings { it.copy(themeMode = mode) } },
+        onSelectVisualStyle = { style -> updateSettings { it.copy(visualStyle = style) } },
+        onToggleTabbedEditor = { enabled -> updateSettings { it.copy(editorTabbedLayout = enabled) } },
+        onTogglePinJobControls = { enabled -> updateSettings { it.copy(pinJobControlsToBottom = enabled) } },
+        onToggleHistoryThumbnails = { enabled -> updateSettings { it.copy(showHistoryThumbnails = enabled) } },
+        onToggleKeepScreenAwake = { enabled -> updateSettings { it.copy(keepScreenAwake = enabled) } },
+        onOpenPreferencesDialog = { controller.showPreferencesDialog = true },
+    )
     FrankenTileTheme(
         themeMode = effectiveTheme,
         visualStyle = effectiveVisualStyle,
         systemDark = systemDark,
     ) {
         ProvideWin32WindowFocusState {
-            CompositionLocalProvider(LocalFrankenTileShellStatus provides shellStatus) {
+            CompositionLocalProvider(
+                LocalFrankenTileShellStatus provides shellStatus,
+                LocalWin32MenuQuickToggles provides win32QuickToggles,
+            ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -222,6 +262,7 @@ fun FrankenTileApp(
                 },
                 onOpenApiKeyDialog = { controller.showApiKeyDialog = true },
                 onOpenAboutDialog = { controller.showAboutDialog = true },
+                onOpenPreferencesDialog = { controller.showPreferencesDialog = true },
             ) { editorTabPlacement ->
                 Column(modifier = Modifier.fillMaxSize()) {
                     when (controller.destination) {
@@ -338,34 +379,14 @@ fun FrankenTileApp(
                         )
 
                         FrankenTileDestination.SETTINGS -> SettingsScreen(
-                            state = SettingsUiState(
-                                settings = settings,
-                                apiKeyInput = controller.storedApiKey,
-                                hasStoredApiKey = controller.hasStoredApiKey,
-                                verifiedQuota = controller.settingsQuota,
-                                cacheBytes = controller.cacheBytes,
-                                supportedSaveLocations = container.fileBridge.supportedSaveLocations,
-                                supportsCustomDirectoryPicker = container.fileBridge.supportsCustomDirectoryPicker,
-                                supportsNoMediaOption = container.fileBridge.supportsNoMediaOption,
-                                supportsPhotosLibraryExport = container.fileBridge.supportsPhotosLibraryExport,
-                                isVerifying = controller.settingsVerifying,
-                                apiKeyStatusMessage = controller.apiKeyStatus,
-                                apiKeyErrorMessage = controller.apiKeyError,
-                                statusMessage = controller.settingsStatus,
-                                errorMessage = controller.settingsError,
-                            ),
+                            state = settingsUiState,
                             onValidateAndSaveApiKey = { rawKey ->
                                 scope.launch { controller.validateAndSaveApiKey(rawKey, saveIfValid = true) }
                             },
                             onSaveApiKey = controller::saveApiKeyWithoutCheck,
                             onClearApiKey = controller::useAnonymousKey,
                             onSaveBaseUrl = controller::saveBaseUrl,
-                            onUpdateSettings = { transform ->
-                                scope.launch {
-                                    controller.settingsError = null
-                                    container.settingsStore.update(transform)
-                                }
-                            },
+                            onUpdateSettings = updateSettings,
                             onPickCustomDirectory = controller::pickCustomSaveDirectory,
                             onClearCustomDirectory = controller::clearCustomSaveDirectory,
                             onRefreshCacheSize = {
@@ -401,6 +422,30 @@ fun FrankenTileApp(
         if (controller.showAboutDialog) {
             AboutFrankenTileDialog(
                 onDismiss = { controller.showAboutDialog = false },
+            )
+        }
+
+        if (controller.showPreferencesDialog) {
+            PreferencesDialog(
+                state = settingsUiState,
+                onValidateAndSaveApiKey = { rawKey ->
+                    scope.launch { controller.validateAndSaveApiKey(rawKey, saveIfValid = true) }
+                },
+                onSaveApiKey = controller::saveApiKeyWithoutCheck,
+                onClearApiKey = controller::useAnonymousKey,
+                onSaveBaseUrl = controller::saveBaseUrl,
+                onUpdateSettings = updateSettings,
+                onPickCustomDirectory = controller::pickCustomSaveDirectory,
+                onClearCustomDirectory = controller::clearCustomSaveDirectory,
+                onRefreshCacheSize = {
+                    scope.launch {
+                        controller.refreshCacheBytes()
+                        controller.settingsStatus = "Cache size: ${formatBytes(controller.cacheBytes)}"
+                    }
+                },
+                onPurgeUnusedCache = { controller.purgeUnusedCache(jobs) },
+                onClearAllCache = { controller.clearAllCache(jobs) },
+                onDismiss = { controller.showPreferencesDialog = false },
             )
         }
             }

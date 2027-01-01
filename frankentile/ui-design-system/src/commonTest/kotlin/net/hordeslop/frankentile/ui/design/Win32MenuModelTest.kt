@@ -118,4 +118,28 @@ class Win32MenuModelTest {
         assertTrue(aboutOpened)
         assertEquals(null, selectedDestination)
     }
+
+    @Test
+    fun everyMenuItemAppearsInAtMostOneMenuAndPreferencesFiresOnce() {
+        var prefsOpens = 0
+        val menus = buildWin32MenuSpecs(
+            destinations = sampleDestinations(),
+            layoutMode = NavigationLayoutMode.ADAPTIVE,
+            onSelectDestinationIndex = {},
+            onSelectLayoutMode = {},
+            onOpenApiKeyDialog = {},
+            onOpenPreferencesDialog = { prefsOpens += 1 },
+            quickToggles = Win32MenuQuickToggles(onOpenPreferencesDialog = { prefsOpens += 100 }),
+        )
+        val labels = menus.flatMap { menu ->
+            menu.entries.filterIsInstance<Win32MenuEntry.Item>().map { it.label }
+        }
+        val duplicates = labels.groupingBy { it }.eachCount().filterValues { it > 1 }
+        assertTrue(duplicates.isEmpty(), "Expected unique menu items, found duplicates: $duplicates")
+
+        val editMenu = menus.first { it.label == "Edit" }
+        val prefsItem = editMenu.entries.filterIsInstance<Win32MenuEntry.Item>().single { it.label == "Preferences…" }
+        prefsItem.onClick()
+        assertEquals(1, prefsOpens, "Preferences menu item should fire primary callback exactly once")
+    }
 }
