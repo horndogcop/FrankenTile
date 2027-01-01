@@ -246,6 +246,15 @@ fun FtLabeledField(
     )
 }
 
+/**
+ * Skin-aware slider control.
+ *
+ * When the slider snaps to discrete values, pass either [steps] (number of interior uniform stops
+ * between the range endpoints, matching Material 3 `Slider` semantics) or explicit ordered
+ * [snapStops] (for integer/custom stop sets whose final interval may differ from the rest, such as
+ * tile overlap). Win32 trackbar ticks are derived strictly from valid stop positions so every drawn
+ * tick corresponds to a reachable thumb position.
+ */
 @Composable
 fun FtSlider(
     value: Float,
@@ -253,6 +262,8 @@ fun FtSlider(
     valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    steps: Int = 0,
+    snapStops: List<Float> = emptyList(),
 ) {
     LocalFrankenTileSkin.current.renderer.Slider(
         value = value,
@@ -260,9 +271,15 @@ fun FtSlider(
         valueRange = valueRange,
         modifier = modifier,
         enabled = enabled,
+        steps = steps,
+        snapStops = snapStops,
     )
 }
 
+/**
+ * Combined slider and numeric text input with quick preset buttons. See [FtSlider] for [steps]
+ * and [snapStops] stop-metadata semantics used to align Win32 trackbar ticks and discrete snapping.
+ */
 @Composable
 fun FtSliderNumericField(
     label: String,
@@ -278,6 +295,8 @@ fun FtSliderNumericField(
     quickPresets: List<Int> = emptyList(),
     selectedPreset: Int? = null,
     onSelectPreset: ((Int) -> Unit)? = null,
+    steps: Int = 0,
+    snapStops: List<Float> = emptyList(),
 ) {
     LocalFrankenTileSkin.current.renderer.SliderNumericField(
         label = label,
@@ -293,6 +312,8 @@ fun FtSliderNumericField(
         quickPresets = quickPresets,
         selectedPreset = selectedPreset,
         onSelectPreset = onSelectPreset,
+        steps = steps,
+        snapStops = snapStops,
     )
 }
 

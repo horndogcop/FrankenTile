@@ -725,7 +725,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         }
     }
 
-    /** Authentic Win32 trackbar: recessed 4dp channel, 4dp tick marks, 11×21dp pentagonal 3D thumb. */
+    /** Authentic Win32 trackbar: recessed 4dp channel, stop-aligned 4dp tick marks, 11×21dp pentagonal 3D thumb. */
     @Composable
     override fun Slider(
         value: Float,
@@ -733,15 +733,21 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         valueRange: ClosedFloatingPointRange<Float>,
         modifier: Modifier,
         enabled: Boolean,
+        steps: Int,
+        snapStops: List<Float>,
     ) {
         val palette = LocalFrankenTileSkin.current.palette
-        val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.0001f)
-        val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
+        val rawSpan = valueRange.endInclusive - valueRange.start
+        val span = rawSpan.coerceAtLeast(0.0001f)
+        val fraction = if (rawSpan <= 0f) 0f else ((value - valueRange.start) / span).coerceIn(0f, 1f)
+        val tickFractions = remember(valueRange, steps, snapStops) {
+            resolveWin32SliderTickFractions(valueRange, steps, snapStops)
+        }
         var trackWidthPx by remember { mutableIntStateOf(1) }
 
         fun setFromFraction(raw: Float) {
-            val clamped = raw.coerceIn(0f, 1f)
-            onValueChange(valueRange.start + clamped * span)
+            val rawTarget = if (rawSpan <= 0f) valueRange.start else valueRange.start + raw.coerceIn(0f, 1f) * span
+            onValueChange(snapSliderValue(rawTarget, valueRange, steps, snapStops))
         }
 
         Box(
@@ -752,10 +758,11 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     progressBarRangeInfo = ProgressBarRangeInfo(
                         current = value.coerceIn(valueRange.start, valueRange.endInclusive),
                         range = valueRange,
+                        steps = steps.coerceAtLeast(0),
                     )
                     if (enabled) {
                         setProgress { target ->
-                            onValueChange(target.coerceIn(valueRange.start, valueRange.endInclusive))
+                            onValueChange(snapSliderValue(target, valueRange, steps, snapStops))
                             true
                         }
                     }
@@ -763,14 +770,14 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                 .then(
                     if (enabled) {
                         Modifier
-                            .pointerInput(valueRange) {
+                            .pointerInput(valueRange, steps, snapStops) {
                                 detectTapGestures { offset ->
                                     val pad = 6.dp.toPx()
                                     val usable = (size.width - pad * 2f).coerceAtLeast(1f)
                                     setFromFraction((offset.x - pad) / usable)
                                 }
                             }
-                            .pointerInput(valueRange) {
+                            .pointerInput(valueRange, steps, snapStops) {
                                 detectHorizontalDragGestures { change, _ ->
                                     change.consume()
                                     val pad = 6.dp.toPx()
@@ -798,12 +805,11 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                 drawLine(palette.raisedHighlight, Offset(pad, channelTop + channelH), Offset(pad + usableW, channelTop + channelH), px)
                 drawLine(palette.raisedHighlight, Offset(pad + usableW, channelTop), Offset(pad + usableW, channelTop + channelH), px)
 
-                // 4dp vertical tick marks beneath track
-                val tickCount = 8
+                // 4dp vertical tick marks placed strictly on reachable stop coordinates
                 val tickTop = channelTop + channelH + 5.dp.toPx()
                 val tickBottom = tickTop + 4.dp.toPx()
-                for (i in 0..tickCount) {
-                    val tx = pad + (usableW * i / tickCount.toFloat())
+                for (tickFraction in tickFractions) {
+                    val tx = pad + usableW * tickFraction
                     drawLine(
                         color = if (enabled) palette.ink else palette.disabledInk,
                         start = Offset(tx, tickTop),
@@ -858,6 +864,8 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         quickPresets: List<Int>,
         selectedPreset: Int?,
         onSelectPreset: ((Int) -> Unit)?,
+        steps: Int,
+        snapStops: List<Float>,
     ) {
         val palette = LocalFrankenTileSkin.current.palette
         val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
@@ -888,6 +896,8 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                             stateDescription = "${valueText.ifBlank { "0" }} $unitLabel"
                         },
                     enabled = true,
+                    steps = steps,
+                    snapStops = snapStops,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

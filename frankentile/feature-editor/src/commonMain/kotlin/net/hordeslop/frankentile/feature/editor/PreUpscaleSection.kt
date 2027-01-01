@@ -283,6 +283,7 @@ internal fun PreUpscaleAndSharpenSection(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val amountSteps = (((UnsharpMaskConfig.MAX_AMOUNT - UnsharpMaskConfig.MIN_AMOUNT) * 20f).roundToInt() - 1).coerceAtLeast(0)
                 FtSlider(
                     value = usm.amount,
                     onValueChange = { raw ->
@@ -293,6 +294,7 @@ internal fun PreUpscaleAndSharpenSection(
                         onUpdateMode(mode.copy(unsharpMask = usm.copy(amount = snapped)))
                     },
                     valueRange = UnsharpMaskConfig.MIN_AMOUNT..UnsharpMaskConfig.MAX_AMOUNT,
+                    steps = amountSteps,
                     modifier = Modifier.semantics {
                         contentDescription = "Unsharp Mask Amount"
                         stateDescription = formatDecimal(usm.amount.toDouble(), 2)
@@ -304,6 +306,7 @@ internal fun PreUpscaleAndSharpenSection(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val radiusSteps = (((UnsharpMaskConfig.MAX_RADIUS_PX - UnsharpMaskConfig.MIN_RADIUS_PX) * 10f).roundToInt() - 1).coerceAtLeast(0)
                 FtSlider(
                     value = usm.radiusPx,
                     onValueChange = { raw ->
@@ -314,6 +317,7 @@ internal fun PreUpscaleAndSharpenSection(
                         onUpdateMode(mode.copy(unsharpMask = usm.copy(radiusPx = snapped)))
                     },
                     valueRange = UnsharpMaskConfig.MIN_RADIUS_PX..UnsharpMaskConfig.MAX_RADIUS_PX,
+                    steps = radiusSteps,
                     modifier = Modifier.semantics {
                         contentDescription = "Unsharp Mask Radius"
                         stateDescription = "${formatDecimal(usm.radiusPx.toDouble(), 1)} pixels"
@@ -325,6 +329,7 @@ internal fun PreUpscaleAndSharpenSection(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val thresholdSteps = (UnsharpMaskConfig.MAX_THRESHOLD - UnsharpMaskConfig.MIN_THRESHOLD - 1).coerceAtLeast(0)
                 FtSlider(
                     value = usm.threshold.toFloat(),
                     onValueChange = { raw ->
@@ -335,6 +340,7 @@ internal fun PreUpscaleAndSharpenSection(
                         onUpdateMode(mode.copy(unsharpMask = usm.copy(threshold = snapped)))
                     },
                     valueRange = UnsharpMaskConfig.MIN_THRESHOLD.toFloat()..UnsharpMaskConfig.MAX_THRESHOLD.toFloat(),
+                    steps = thresholdSteps,
                     modifier = Modifier.semantics {
                         contentDescription = "Unsharp Mask Threshold"
                         stateDescription = usm.threshold.toString()

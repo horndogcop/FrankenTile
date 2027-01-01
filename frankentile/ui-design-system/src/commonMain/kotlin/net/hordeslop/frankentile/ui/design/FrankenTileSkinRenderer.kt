@@ -126,6 +126,8 @@ interface FrankenTileSkinRenderer {
         valueRange: ClosedFloatingPointRange<Float>,
         modifier: Modifier,
         enabled: Boolean,
+        steps: Int = 0,
+        snapStops: List<Float> = emptyList(),
     )
 
     @Composable
@@ -143,6 +145,8 @@ interface FrankenTileSkinRenderer {
         quickPresets: List<Int>,
         selectedPreset: Int?,
         onSelectPreset: ((Int) -> Unit)?,
+        steps: Int = 0,
+        snapStops: List<Float> = emptyList(),
     )
 
     @Composable

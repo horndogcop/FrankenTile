@@ -522,6 +522,7 @@ internal fun EditorPreviewCard(
                             value = comparePosition.coerceIn(0f, 1f),
                             onValueChange = onComparePositionChange,
                             valueRange = 0f..1f,
+                            steps = 0,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics {
@@ -542,6 +543,7 @@ internal fun EditorPreviewCard(
                             value = comparePosition.coerceIn(0f, 1f),
                             onValueChange = onComparePositionChange,
                             valueRange = 0f..1f,
+                            steps = 0,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics {

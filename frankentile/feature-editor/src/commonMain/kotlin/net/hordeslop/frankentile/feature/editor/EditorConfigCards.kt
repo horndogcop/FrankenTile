@@ -317,6 +317,7 @@ internal fun ModeConfigCard(
                         onUpdateMode(mode.copy(denoisingStrength = snapped))
                     },
                     valueRange = 0.05f..0.95f,
+                    steps = 17,
                     modifier = Modifier.semantics {
                         contentDescription = "Denoising strength"
                         stateDescription = formatDecimal(mode.denoisingStrength.toDouble(), 2)
@@ -452,6 +453,7 @@ internal fun ModeConfigCard(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        val hiresSteps = (((UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH - 0.05f) * 20f).roundToInt() - 1).coerceAtLeast(0)
                         FtSlider(
                             value = strength,
                             onValueChange = { raw ->
@@ -462,6 +464,7 @@ internal fun ModeConfigCard(
                                 onUpdateMode(mode.copy(hiresFixDenoisingStrength = snapped))
                             },
                             valueRange = 0.05f..UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH,
+                            steps = hiresSteps,
                             modifier = Modifier.semantics {
                                 contentDescription = "Hires fix denoising strength"
                                 stateDescription = formatDecimal(strength.toDouble(), 2)
@@ -572,12 +575,42 @@ internal fun TilingConfigCard(
 
         val tileSliderMin = 256.coerceAtMost(maxPlannableTileSize(job.mode))
         val tileSliderMax = maxPlannableTileSize(job.mode).coerceAtLeast(tileSliderMin)
+        val tileSnapStops = remember(tileSliderMin, tileSliderMax) {
+            buildList {
+                var v = tileSliderMin
+                while (v < tileSliderMax) {
+                    add(v.toFloat())
+                    v += 64
+                }
+                add(tileSliderMax.toFloat())
+            }
+        }
+        val tileSteps = if (tileSliderMax > tileSliderMin && (tileSliderMax - tileSliderMin) % 64 == 0) {
+            ((tileSliderMax - tileSliderMin) / 64 - 1).coerceAtLeast(0)
+        } else {
+            0
+        }
         val tilePresets = remember(tileSliderMax) {
             listOf(256, 512, 768, 1024, 1280, 1536).filter { it <= tileSliderMax }
         }
         val tileSizeFeedback = validateTileSizeInput(tileSizeDraft, job.mode)
 
         val overlapSliderMax = min(256, (cfg.tileSize / 2) - 1).coerceAtLeast(0)
+        val overlapSnapStops = remember(overlapSliderMax) {
+            buildList {
+                var v = 0
+                while (v < overlapSliderMax) {
+                    add(v.toFloat())
+                    v += 16
+                }
+                add(overlapSliderMax.toFloat())
+            }
+        }
+        val overlapSteps = if (overlapSliderMax > 0 && overlapSliderMax % 16 == 0) {
+            (overlapSliderMax / 16 - 1).coerceAtLeast(0)
+        } else {
+            0
+        }
         val overlapPresets = remember(cfg.tileSize) {
             listOf(0, 32, 64, 96, 128, 256).filter { it < cfg.tileSize / 2 }
         }
@@ -615,6 +648,8 @@ internal fun TilingConfigCard(
                 onTileSizeDraftChange(size.toString())
                 applyTileSize(size)
             },
+            steps = tileSteps,
+            snapStops = tileSnapStops,
         )
 
         FtSliderNumericField(
@@ -648,6 +683,8 @@ internal fun TilingConfigCard(
                 onOverlapDraftChange(overlap.toString())
                 onUpdateTileConfig(cfg.copy(overlap = overlap, featherWidthPx = overlap))
             },
+            steps = overlapSteps,
+            snapStops = overlapSnapStops,
         )
 
         FtOptionRow(

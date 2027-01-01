@@ -393,11 +393,26 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         valueRange: ClosedFloatingPointRange<Float>,
         modifier: Modifier,
         enabled: Boolean,
+        steps: Int,
+        snapStops: List<Float>,
     ) {
+        val effectiveSteps = when {
+            steps > 0 -> steps
+            snapStops.size >= 2 && areSliderStopsUniform(valueRange, snapStops) -> snapStops.size - 2
+            else -> 0
+        }
         Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = onValueChange,
+            onValueChange = { raw ->
+                val target = if (snapStops.isNotEmpty() || steps > 0) {
+                    snapSliderValue(raw, valueRange, steps, snapStops)
+                } else {
+                    raw
+                }
+                onValueChange(target)
+            },
             valueRange = valueRange,
+            steps = effectiveSteps,
             enabled = enabled,
             modifier = modifier,
         )
@@ -418,6 +433,8 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         quickPresets: List<Int>,
         selectedPreset: Int?,
         onSelectPreset: ((Int) -> Unit)?,
+        steps: Int,
+        snapStops: List<Float>,
     ) {
         val skin = LocalFrankenTileSkin.current
         val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
@@ -450,6 +467,9 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                     value = sliderValue.coerceIn(sliderRange.start, sliderRange.endInclusive),
                     onValueChange = onSliderValueChange,
                     valueRange = sliderRange,
+                    enabled = true,
+                    steps = steps,
+                    snapStops = snapStops,
                     modifier = Modifier
                         .weight(1f)
                         .semantics {
