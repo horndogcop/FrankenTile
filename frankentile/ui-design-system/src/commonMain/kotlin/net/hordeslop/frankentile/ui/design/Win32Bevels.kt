@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
@@ -430,6 +431,43 @@ fun Modifier.win32DitheredTrack(palette: FrankenTilePalette): Modifier = drawBeh
             )
             c += 2
         }
+    }
+}
+
+/**
+ * Renders text whose layout slot always reserves [reservedWeight] advance width so toggling
+ * between Normal and SemiBold/Bold on active, default, or selected controls never resizes
+ * Win32 buttons, option rows, tabs, or toolbar items.
+ */
+@Composable
+internal fun Win32StableWeightText(
+    text: String,
+    style: TextStyle,
+    enabled: Boolean,
+    enabledColor: Color,
+    palette: FrankenTilePalette,
+    fontWeight: FontWeight,
+    reservedWeight: FontWeight = FontWeight.Bold,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            style = style.copy(fontWeight = reservedWeight),
+            color = Color.Transparent,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+        Win32EmbossedText(
+            text = text,
+            style = style,
+            enabled = enabled,
+            enabledColor = enabledColor,
+            palette = palette,
+            fontWeight = fontWeight,
+        )
     }
 }
 
@@ -966,13 +1004,14 @@ fun Win32FlatToolbarButton(
                 modifier = Modifier.size(14.dp).offset(x = shift, y = shift),
             )
         }
-        Win32EmbossedText(
+        Win32StableWeightText(
             text = label,
             style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
             enabled = enabled,
             enabledColor = palette.ink,
             palette = palette,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+            reservedWeight = FontWeight.Bold,
             modifier = Modifier.offset(x = shift, y = shift),
         )
     }

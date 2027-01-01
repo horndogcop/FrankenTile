@@ -332,13 +332,14 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Win32EmbossedText(
+            Win32StableWeightText(
                 text = label,
                 style = win32TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
                 enabled = enabled,
                 enabledColor = palette.ink,
                 palette = palette,
                 fontWeight = if (isDefault) FontWeight.SemiBold else FontWeight.Normal,
+                reservedWeight = FontWeight.SemiBold,
                 modifier = Modifier.offset(x = shift, y = shift),
             )
         }
@@ -598,13 +599,14 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                                 },
                             contentAlignment = Alignment.Center,
                         ) {
-                            Win32EmbossedText(
+                            Win32StableWeightText(
                                 text = option.label,
                                 style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
                                 enabled = option.enabled,
                                 enabledColor = palette.ink,
                                 palette = palette,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                reservedWeight = FontWeight.Bold,
                                 modifier = Modifier.offset(x = shift, y = shift),
                             )
                         }
@@ -1329,16 +1331,14 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                             },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
+                        Win32StableWeightText(
                             text = label,
-                            style = win32TextStyle(
-                                fontSize = 11.sp,
-                                lineHeight = 13.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            ),
-                            color = palette.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                            enabled = true,
+                            enabledColor = palette.ink,
+                            palette = palette,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            reservedWeight = FontWeight.Bold,
                         )
                     }
                 }
