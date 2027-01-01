@@ -58,7 +58,7 @@ class Win32StatusBarUiTest {
             ) {
                 Box(modifier = Modifier.size(1024.dp, 640.dp)) {
                     FtNavigationShell(
-                        destinations = listOf(FtNavDestination("Editor", skin.icons.editor)),
+                        destinations = listOf(FtNavDestination("EDITOR", "Editor", skin.icons.editor)),
                         selectedDestinationIndex = 0,
                         layoutMode = NavigationLayoutMode.ADAPTIVE,
                         previousNonMenuLayoutMode = NavigationLayoutMode.TOP_TABS,
