@@ -48,6 +48,7 @@ import net.hordeslop.frankentile.ui.design.FtSlider
 import net.hordeslop.frankentile.ui.design.FtSliderNumericField
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatDecimal
 import net.hordeslop.frankentile.ui.design.formatScaleFactor
@@ -249,13 +250,18 @@ internal fun ModeConfigCard(
                     FtOutlinedButton(label = "Estimate Kudos", onClick = { onEstimateCost(mode) })
                 }
 
-                if (selectedModelInfo != null && (!selectedModelInfo.supportsImg2Img || selectedModelInfo.inpaintingOnly)) {
+                val keepDisabled = LocalFrankenTileSkin.current.capabilities.keepDisabledActionsVisible
+                val compatibleModel = selectedModelInfo?.takeIf { it.supportsImg2Img && !it.inpaintingOnly }
+                val compatibilityIssues = compatibleModel
+                    ?.let { HordeModelCompatibility.checkCompatibilityIssues(mode, it) }
+                    .orEmpty()
+                if (selectedModelInfo != null && compatibleModel == null) {
                     FtBanner(
                         message = "'${selectedModelInfo.name}' does not support maskless img2img on AI Horde. Select an i2i-compatible model.",
                         isError = true,
                     )
-                } else if (selectedModelInfo != null) {
-                    val reqSummary = HordeModelCompatibility.formatRequirementsSummary(selectedModelInfo.requirements)
+                } else if (compatibleModel != null) {
+                    val reqSummary = HordeModelCompatibility.formatRequirementsSummary(compatibleModel.requirements)
                     if (reqSummary != null) {
                         Text(
                             text = "Model restrictions: $reqSummary",
@@ -263,19 +269,23 @@ internal fun ModeConfigCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    val issues = HordeModelCompatibility.checkCompatibilityIssues(mode, selectedModelInfo)
-                    if (issues.isNotEmpty()) {
-                        FtBanner(message = issues.joinToString(" "))
-                        FtOutlinedButton(
-                            label = "Apply Model Limits",
-                            onClick = {
-                                val clamped = HordeModelCompatibility.clampToModelRequirements(mode, selectedModelInfo)
-                                stepsText = clamped.steps.toString()
-                                cfgText = formatDecimal(clamped.cfgScale.toDouble(), 1)
-                                onUpdateMode(clamped)
-                            },
-                        )
+                    if (compatibilityIssues.isNotEmpty()) {
+                        FtBanner(message = compatibilityIssues.joinToString(" "))
                     }
+                }
+                val canApplyLimits = compatibleModel != null && compatibilityIssues.isNotEmpty()
+                if (canApplyLimits || keepDisabled) {
+                    FtOutlinedButton(
+                        label = "Apply Model Limits",
+                        enabled = canApplyLimits,
+                        onClick = {
+                            val targetModel = compatibleModel ?: return@FtOutlinedButton
+                            val clamped = HordeModelCompatibility.clampToModelRequirements(mode, targetModel)
+                            stepsText = clamped.steps.toString()
+                            cfgText = formatDecimal(clamped.cfgScale.toDouble(), 1)
+                            onUpdateMode(clamped)
+                        },
+                    )
                 }
 
                 FtLabeledField(

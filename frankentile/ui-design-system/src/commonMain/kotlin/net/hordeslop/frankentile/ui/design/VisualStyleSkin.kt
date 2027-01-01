@@ -98,6 +98,13 @@ data class FrankenTileCapabilities(
     val usesSegmentedProgress: Boolean,
     val usesCheckboxForSwitch: Boolean,
     val usesDottedFocusRect: Boolean,
+    /**
+     * When true, state-dependent action buttons (e.g. Pause, Cancel, Resume, Reconcile,
+     * Share/Copy/Open, Apply Model Limits, Clear Folder/Defaults) remain rendered in place with
+     * `enabled = false` instead of appearing and disappearing as state changes. Platform- or
+     * screen-omitted controls (such as relocated About panels) must remain completely omitted.
+     */
+    val keepDisabledActionsVisible: Boolean = false,
 )
 
 /** Complete active visual skin provided via [LocalFrankenTileSkin]. */
@@ -215,6 +222,7 @@ val ModernCapabilities = FrankenTileCapabilities(
     usesSegmentedProgress = false,
     usesCheckboxForSwitch = false,
     usesDottedFocusRect = false,
+    keepDisabledActionsVisible = false,
 )
 
 /** Builds a Typography instance with clean hierarchy matching the active skin. */
@@ -385,6 +393,7 @@ val Win32Capabilities = FrankenTileCapabilities(
     usesSegmentedProgress = true,
     usesCheckboxForSwitch = true,
     usesDottedFocusRect = true,
+    keepDisabledActionsVisible = true,
 )
 
 /**

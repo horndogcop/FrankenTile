@@ -410,14 +410,17 @@ private fun HistoryJobCard(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val keepDisabled = skin.capabilities.keepDisabledActionsVisible
+            val canResume = job.status == JobStatus.PAUSED || job.status == JobStatus.FAILED || job.status == JobStatus.CANCELLED
+            val canReconcile = pending > 0
             FtButton(label = "Open", onClick = onOpen)
             FtOutlinedButton(label = "Rename", onClick = onRename)
             FtOutlinedButton(label = "Duplicate", onClick = onDuplicate)
-            if (job.status == JobStatus.PAUSED || job.status == JobStatus.FAILED || job.status == JobStatus.CANCELLED) {
-                FtOutlinedButton(label = "Resume", onClick = onResume)
+            if (canResume || keepDisabled) {
+                FtOutlinedButton(label = "Resume", onClick = onResume, enabled = canResume)
             }
-            if (pending > 0) {
-                FtOutlinedButton(label = "Reconcile", onClick = onReconcile)
+            if (canReconcile || keepDisabled) {
+                FtOutlinedButton(label = "Reconcile", onClick = onReconcile, enabled = canReconcile)
             }
             FtOutlinedButton(label = "Delete", onClick = onDelete)
         }

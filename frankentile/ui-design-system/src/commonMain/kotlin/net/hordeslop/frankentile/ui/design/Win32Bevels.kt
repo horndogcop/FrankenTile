@@ -687,17 +687,12 @@ private fun Win32CaptionButton(
             .size(width = 16.dp, height = 14.dp)
             .background(colors.face, RoundedCornerShape(0.dp))
             .then(bevelModifier)
-            .then(
-                if (enabled) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                        role = Role.Button,
-                        onClick = onClick,
-                    )
-                } else {
-                    Modifier
-                },
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
             )
             .semantics {
                 this.contentDescription = contentDescription

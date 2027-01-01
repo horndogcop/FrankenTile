@@ -33,6 +33,7 @@ import net.hordeslop.frankentile.ui.design.FtFooterBar
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.withTabularNumerals
 
 private data class JobControlSummary(
@@ -107,28 +108,47 @@ private fun JobActionButtonsRow(
     onDuplicateJob: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val keepDisabled = LocalFrankenTileSkin.current.capabilities.keepDisabledActionsVisible
     val primaryAction = if (summary.useResumeAction) onResume else onStartUpscale
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (!summary.isRunning) {
+        if (keepDisabled) {
             FtButton(
                 label = summary.primaryLabel,
                 onClick = primaryAction,
-                enabled = !isBusy,
+                enabled = !isBusy && !summary.isRunning,
             )
-        } else {
-            FtButton(
+            FtOutlinedButton(
                 label = "Pause",
                 onClick = onPause,
+                enabled = summary.isRunning,
             )
-        }
-        if (summary.isRunning || summary.isPaused) {
             FtOutlinedButton(
                 label = "Cancel",
                 onClick = onRequestCancel,
+                enabled = summary.isRunning || summary.isPaused,
             )
+        } else {
+            if (!summary.isRunning) {
+                FtButton(
+                    label = summary.primaryLabel,
+                    onClick = primaryAction,
+                    enabled = !isBusy,
+                )
+            } else {
+                FtButton(
+                    label = "Pause",
+                    onClick = onPause,
+                )
+            }
+            if (summary.isRunning || summary.isPaused) {
+                FtOutlinedButton(
+                    label = "Cancel",
+                    onClick = onRequestCancel,
+                )
+            }
         }
         FtOutlinedButton(
             label = "Re-Stitch Offline",
@@ -140,32 +160,32 @@ private fun JobActionButtonsRow(
             onClick = onExportOutput,
             enabled = hasOutput && !isBusy,
         )
-        if (hasOutput && canShareOutput) {
+        if (canShareOutput && (hasOutput || keepDisabled)) {
             FtOutlinedButton(
                 label = "Share Output",
                 onClick = onShareOutput,
-                enabled = !isBusy,
+                enabled = hasOutput && !isBusy,
             )
         }
-        if (hasOutput && canCopyOutput) {
+        if (canCopyOutput && (hasOutput || keepDisabled)) {
             FtOutlinedButton(
                 label = "Copy Output",
                 onClick = onCopyOutput,
-                enabled = !isBusy,
+                enabled = hasOutput && !isBusy,
             )
         }
-        if (canOpenExternal && hasInput) {
+        if (canOpenExternal && (hasInput || keepDisabled)) {
             FtOutlinedButton(
                 label = "Open Input",
                 onClick = onOpenInput,
-                enabled = !isBusy,
+                enabled = hasInput && !isBusy,
             )
         }
-        if (canOpenExternal && hasOutput) {
+        if (canOpenExternal && (hasOutput || keepDisabled)) {
             FtOutlinedButton(
                 label = "Open Output",
                 onClick = onOpenOutput,
-                enabled = !isBusy,
+                enabled = hasOutput && !isBusy,
             )
         }
         FtOutlinedButton(

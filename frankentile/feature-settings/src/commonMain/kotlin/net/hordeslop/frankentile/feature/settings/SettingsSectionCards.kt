@@ -41,6 +41,7 @@ import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatBytes
 
@@ -315,10 +316,13 @@ fun AppearanceAndDefaultsSettingsCard(
                     label = if (savedUri.isNullOrBlank()) "Pick Custom Folder" else "Change Folder",
                     onClick = onPickCustomDirectory,
                 )
-                if (!savedUri.isNullOrBlank()) {
+                val keepDisabled = LocalFrankenTileSkin.current.capabilities.keepDisabledActionsVisible
+                val hasCustomFolder = !savedUri.isNullOrBlank()
+                if (hasCustomFolder || keepDisabled) {
                     FtOutlinedButton(
                         label = "Clear Folder",
                         onClick = onClearCustomDirectory,
+                        enabled = hasCustomFolder,
                     )
                 }
             }
@@ -361,10 +365,16 @@ fun AppearanceAndDefaultsSettingsCard(
                 onUpdateSettings { it.copy(rememberLastSettings = checked) }
             },
         )
-        if (s.lastTileConfig != null || s.lastModeConfig != null || s.lastPrompt.isNotEmpty() || s.lastNegativePrompt.isNotEmpty()) {
+        val keepDisabled = LocalFrankenTileSkin.current.capabilities.keepDisabledActionsVisible
+        val hasRememberedDefaults = s.lastTileConfig != null ||
+            s.lastModeConfig != null ||
+            s.lastPrompt.isNotEmpty() ||
+            s.lastNegativePrompt.isNotEmpty()
+        if (hasRememberedDefaults || keepDisabled) {
             FtOutlinedButton(
                 label = "Clear Remembered Editor Defaults",
                 onClick = { onUpdateSettings { it.clearingRememberedEditorConfig() } },
+                enabled = hasRememberedDefaults,
             )
         }
     }

@@ -318,17 +318,12 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                 .background(palette.surface)
                 .then(bevelMod)
                 .then(if (focused && enabled) Modifier.win32FocusRect(palette.focusRect, inset = 4.dp) else Modifier)
-                .then(
-                    if (enabled) {
-                        Modifier.clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onClick,
-                        )
-                    } else {
-                        Modifier
-                    },
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
                 )
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
@@ -369,17 +364,12 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                 .background(palette.surface)
                 .then(bevelMod)
                 .then(if (focused && enabled) Modifier.win32FocusRect(palette.focusRect, inset = 3.dp) else Modifier)
-                .then(
-                    if (enabled) {
-                        Modifier.clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onClick,
-                        )
-                    } else {
-                        Modifier
-                    },
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
                 )
                 .semantics { this.contentDescription = contentDescription },
             contentAlignment = Alignment.Center,
@@ -423,17 +413,12 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             modifier = modifier
                 .heightIn(min = 24.dp)
                 .then(relief)
-                .then(
-                    if (enabled) {
-                        Modifier.clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onClick,
-                        )
-                    } else {
-                        Modifier
-                    },
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
                 )
                 .padding(horizontal = 8.dp, vertical = 2.dp),
             contentAlignment = Alignment.Center,
@@ -1086,17 +1071,12 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             modifier = modifier
                 .fillMaxWidth()
                 .background(if (highlighted) palette.selectionFill else Color.Transparent)
-                .then(
-                    if (enabled) {
-                        Modifier.clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onClick,
-                        )
-                    } else {
-                        Modifier
-                    },
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
                 )
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .semantics { this.selected = selected },

@@ -58,7 +58,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
+import androidx.compose.material3.Slider as Material3Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -402,7 +402,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
             snapStops.size >= 2 && areSliderStopsUniform(valueRange, snapStops) -> snapStops.size - 2
             else -> 0
         }
-        Slider(
+        Material3Slider(
             value = value.coerceIn(valueRange.start, valueRange.endInclusive),
             onValueChange = { raw ->
                 val target = if (snapStops.isNotEmpty() || steps > 0) {
