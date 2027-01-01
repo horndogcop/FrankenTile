@@ -66,6 +66,7 @@ import net.hordeslop.frankentile.ui.design.FtSlider
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
+import net.hordeslop.frankentile.ui.design.rememberPreviewMaxHeightDp
 import net.hordeslop.frankentile.ui.design.Win32ScrollbarHorizontal
 import net.hordeslop.frankentile.ui.design.Win32ScrollbarVertical
 import net.hordeslop.frankentile.ui.design.withTabularNumerals
@@ -181,10 +182,12 @@ internal fun EditorPreviewCard(
             EditorPreviewLayer.COMPARE -> if (isCompareReady) outputBitmap else null
         }
 
+        val previewMaxHeight = rememberPreviewMaxHeightDp(heightFraction = 0.50f, minDp = 220.dp)
         val previewWellBlock: @Composable (Modifier) -> Unit = { wellMod ->
             FtPreviewWell(
                 modifier = wellMod
-                    .heightIn(min = 200.dp, max = 460.dp)
+                    .fillMaxWidth()
+                    .heightIn(min = 200.dp, max = previewMaxHeight)
                     .onSizeChanged { outerSize = it }
                     .semantics {
                         contentDescription = "Tile preview canvas showing ${previewLayer.label}"

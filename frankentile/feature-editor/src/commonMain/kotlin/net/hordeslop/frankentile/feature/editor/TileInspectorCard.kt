@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +47,7 @@ import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtThumbnailWell
+import net.hordeslop.frankentile.ui.design.rememberPreviewMaxHeightDp
 import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -375,10 +377,11 @@ private fun TilePreviewFrame(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val tilePreviewMaxHeight = rememberPreviewMaxHeightDp(heightFraction = 0.55f, minDp = 240.dp)
         FtThumbnailWell(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(160.dp),
+                .heightIn(min = 220.dp, max = tilePreviewMaxHeight),
         ) {
             if (bitmap != null) {
                 Image(
