@@ -4,9 +4,7 @@ package net.hordeslop.frankentile.feature.history
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -17,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -44,7 +44,9 @@ import net.hordeslop.frankentile.core.platform.RawPixelImage
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
 import net.hordeslop.frankentile.ui.design.FtConfirmDialog
+import net.hordeslop.frankentile.ui.design.FtDivider
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
+import net.hordeslop.frankentile.ui.design.FtListViewWell
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
@@ -56,7 +58,6 @@ import net.hordeslop.frankentile.ui.design.FtThumbnailWell
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.formatScaleFactor
 import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
-import net.hordeslop.frankentile.ui.design.win32SunkenBevel
 
 /** Bounded LRU cache of decoded history job thumbnails keyed by `thumbnailBlobKey`. */
 private class HistoryThumbnailCache(private val maxEntries: Int = 32) {
@@ -127,35 +128,43 @@ fun HistoryScreen(
                     subtitle = "Pick an image or load the synthetic sample in the Editor to create a local job checkpoint.",
                 ) {}
             } else {
-                FtSurfaceCard(title = "Saved Jobs (${state.jobs.size})") {
+                FtSurfaceCard(
+                    title = "Saved Jobs (${state.jobs.size})",
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                ) {
                     FtSwitchRow(
                         label = "Show Preview Thumbnails",
                         description = "Disable for compact text-only job rows.",
                         checked = state.showThumbnails,
                         onCheckedChange = onToggleShowThumbnails,
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(skin.palette.windowBackground)
-                            .win32SunkenBevel(skin.palette)
-                            .padding(4.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    FtListViewWell(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
                     ) {
-                        state.jobs.forEach { job ->
-                            HistoryJobCard(
-                                job = job,
-                                showThumbnail = state.showThumbnails,
-                                thumbnailCache = thumbnailCache,
-                                onLoadThumbnail = onLoadThumbnail,
-                                onOpen = { onOpenJob(job.id) },
-                                onRename = { pendingRenameJob = job },
-                                onDuplicate = { onDuplicateJob(job.id) },
-                                onResume = { onResumeJob(job.id) },
-                                onReconcile = { onReconcileJob(job.id) },
-                                onDelete = { pendingDeleteJob = job },
-                            )
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .testTag("win32_history_list"),
+                            contentPadding = PaddingValues(vertical = 2.dp),
+                        ) {
+                            itemsIndexed(state.jobs, key = { _, it -> it.id.value }) { index, job ->
+                                HistoryJobCard(
+                                    job = job,
+                                    showThumbnail = state.showThumbnails,
+                                    thumbnailCache = thumbnailCache,
+                                    onLoadThumbnail = onLoadThumbnail,
+                                    onOpen = { onOpenJob(job.id) },
+                                    onRename = { pendingRenameJob = job },
+                                    onDuplicate = { onDuplicateJob(job.id) },
+                                    onResume = { onResumeJob(job.id) },
+                                    onReconcile = { onReconcileJob(job.id) },
+                                    onDelete = { pendingDeleteJob = job },
+                                    flatListRow = true,
+                                )
+                                if (index < state.jobs.lastIndex) {
+                                    FtDivider(modifier = Modifier.padding(horizontal = 10.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -309,6 +318,7 @@ private fun HistoryJobCard(
     onResume: () -> Unit,
     onReconcile: () -> Unit,
     onDelete: () -> Unit,
+    flatListRow: Boolean = false,
 ) {
     val completed = job.tiles.values.count {
         it.status == TileStatus.COMPLETED || it.status == TileStatus.BLENDED
@@ -351,7 +361,8 @@ private fun HistoryJobCard(
         loadCompleted = true
     }
 
-    FtSurfaceCard {
+    val skin = LocalFrankenTileSkin.current
+    val body: @Composable () -> Unit = {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -409,6 +420,20 @@ private fun HistoryJobCard(
                 FtOutlinedButton(label = "Reconcile", onClick = onReconcile)
             }
             FtOutlinedButton(label = "Delete", onClick = onDelete)
+        }
+    }
+    if (flatListRow) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(skin.metrics.controlGap),
+        ) {
+            body()
+        }
+    } else {
+        FtSurfaceCard {
+            body()
         }
     }
 }

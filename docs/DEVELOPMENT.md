@@ -200,3 +200,7 @@ gradle --configuration-cache :composeApp:compileKotlinIosSimulatorArm64 # macOS 
 ## Win32 Property Sheet Container Pattern
 
 Use `FtPropertySheet` (in `:ui-design-system`) whenever pairing `FtTabBar` with a tabbed Classic Win32 sheet panel. It hides the standalone `TabBar` rail, measures the active tab's clipped horizontal span across scroll offsets, and applies `Modifier.win32PropertySheetBevel(...)` so the sheet's top 2-layer raised bevel opens directly beneath the active tab with zero double-border seam. Pass `fillHeight = false` when nesting a property sheet inside a scrollable parent container (e.g., future nested Img2Img subtabs).
+
+## Win32 List-View Well Pattern
+
+Use `FtListViewWell` (in `:ui-design-system`) to host scrollable `LazyColumn` collections inside Classic Win32 screens (e.g., `HistoryScreen`). Pair `Modifier.weight(1f)` on both the enclosing `FtSurfaceCard` and `FtListViewWell` so the list fills remaining viewport height across phone, tablet, and desktop windows. Render items as flat `windowBackground` rows with generous padding (`horizontal = 12.dp, vertical = 10.dp`) separated by `FtDivider` rather than nesting raised gray `FtSurfaceCard` panels inside the white sunken list box.

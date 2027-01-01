@@ -3,6 +3,10 @@
 package net.hordeslop.frankentile.ui.design
 
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -436,6 +440,30 @@ fun FtThumbnailWell(
         modifier = modifier,
         content = content,
     )
+}
+
+/**
+ * Reusable sunken list-view well for scrollable collections (such as saved job history).
+ * In Classic Win32 mode it renders a `windowBackground` pane with a 2-layer sunken bevel and
+ * `2.dp` inner inset so flat list rows and dividers never clip the bevel edge.
+ */
+@Composable
+fun FtListViewWell(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val skin = LocalFrankenTileSkin.current
+    val frameMod = if (skin.capabilities.usesBeveledBorders) {
+        modifier
+            .background(skin.palette.windowBackground)
+            .win32SunkenBevel(skin.palette)
+            .padding(2.dp)
+    } else {
+        modifier
+            .background(skin.palette.windowBackground)
+            .border(skin.metrics.borderWidth, skin.palette.outline)
+    }
+    Box(modifier = frameMod, content = content)
 }
 
 @Composable
