@@ -7,6 +7,8 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -390,10 +392,36 @@ val Win32Capabilities = FrankenTileCapabilities(
  * (`9, 10, 11, 12, 13, 15, 16` ppem strikes).
  */
 @Composable
-fun rememberWin32TahomaFontFamily(): FontFamily = FontFamily(
-    Font(Res.font.wine_tahoma_regular, weight = FontWeight.Normal),
-    Font(Res.font.wine_tahoma_bold, weight = FontWeight.Bold),
-)
+fun rememberWin32TahomaFontFamily(): FontFamily = remember {
+    FontFamily(
+        Font(Res.font.wine_tahoma_regular, weight = FontWeight.Normal),
+        Font(Res.font.wine_tahoma_bold, weight = FontWeight.Bold),
+    )
+}
+
+/**
+ * Builds a dense Win32 [TextStyle] that explicitly carries the active skin's `fontFamily`
+ * (bundled Wine Tahoma under `FrankenTileTheme`). Prevents raw `TextStyle(...)` call sites —
+ * notably `BasicTextField`, `Popup`, and `Dialog` scopes — from bypassing Wine Tahoma and
+ * silently falling back to the platform system font.
+ */
+@Composable
+internal fun win32TextStyle(
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    fontWeight: FontWeight? = null,
+    color: Color = Color.Unspecified,
+    tabularNumerals: Boolean = false,
+): TextStyle {
+    val base = TextStyle(
+        fontFamily = LocalFrankenTileSkin.current.typography.bodyMedium.fontFamily,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        fontWeight = fontWeight,
+        color = color,
+    )
+    return if (tabularNumerals) base.withTabularNumerals() else base
+}
 
 /**
  * Dense classic Win32 workstation typography aligned to Wine Tahoma's embedded

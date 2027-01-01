@@ -96,7 +96,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -172,7 +171,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             if (!title.isNullOrBlank()) {
                 Text(
                     text = title,
-                    style = TextStyle(
+                    style = win32TextStyle(
                         fontSize = 11.sp,
                         lineHeight = 13.sp,
                         fontWeight = FontWeight.Bold,
@@ -199,7 +198,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = title,
-                style = TextStyle(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold),
+                style = win32TextStyle(fontSize = 12.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold),
                 color = palette.ink,
                 modifier = Modifier.semantics { heading() },
             )
@@ -326,7 +325,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         ) {
             Win32EmbossedText(
                 text = label,
-                style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
+                style = win32TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
                 enabled = enabled,
                 enabledColor = palette.ink,
                 palette = palette,
@@ -430,7 +429,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         ) {
             Win32EmbossedText(
                 text = label,
-                style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
+                style = win32TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
                 enabled = enabled,
                 enabledColor = palette.accent,
                 palette = palette,
@@ -496,7 +495,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
                 text = label,
-                style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
                 color = palette.secondaryInk,
             )
             FlowRow(
@@ -555,7 +554,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                             }
                             Win32EmbossedText(
                                 text = option.label,
-                                style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                                style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
                                 enabled = option.enabled,
                                 enabledColor = palette.ink,
                                 palette = palette,
@@ -592,7 +591,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                         ) {
                             Win32EmbossedText(
                                 text = option.label,
-                                style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                                style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
                                 enabled = option.enabled,
                                 enabledColor = palette.ink,
                                 palette = palette,
@@ -636,7 +635,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         ) {
             Text(
                 text = label,
-                style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
                 color = if (isError) palette.failed else palette.ink,
             )
             Row(
@@ -662,7 +661,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     if (value.isEmpty() && !placeholder.isNullOrBlank()) {
                         Text(
                             text = placeholder,
-                            style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
+                            style = win32TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
                             color = palette.disabledInk,
                             maxLines = if (singleLine) 1 else Int.MAX_VALUE,
                             overflow = TextOverflow.Ellipsis,
@@ -673,7 +672,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                             value = value,
                             onValueChange = onValueChange,
                             singleLine = singleLine,
-                            textStyle = TextStyle(
+                            textStyle = win32TextStyle(
                                 color = palette.ink,
                                 fontSize = 11.sp,
                                 lineHeight = 14.sp,
@@ -707,7 +706,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             if (!supportingText.isNullOrBlank()) {
                 Text(
                     text = supportingText,
-                    style = TextStyle(fontSize = 10.sp, lineHeight = 13.sp),
+                    style = win32TextStyle(fontSize = 10.sp, lineHeight = 13.sp),
                     color = if (isError) palette.failed else palette.secondaryInk,
                 )
             }
@@ -858,7 +857,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         ) {
             Text(
                 text = label,
-                style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
                 color = palette.ink,
             )
             Row(
@@ -901,11 +900,12 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                             value = valueText,
                             onValueChange = onValueTextChange,
                             singleLine = true,
-                            textStyle = TextStyle(
+                            textStyle = win32TextStyle(
                                 color = palette.ink,
                                 fontSize = 11.sp,
                                 lineHeight = 14.sp,
-                            ).withTabularNumerals(),
+                                tabularNumerals = true,
+                            ),
                             cursorBrush = SolidColor(palette.ink),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier
@@ -915,7 +915,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     }
                     Text(
                         text = unitLabel,
-                        style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                        style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
                         color = palette.secondaryInk,
                     )
                 }
@@ -937,7 +937,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                 }
                 Text(
                     text = feedbackMessage,
-                    style = TextStyle(fontSize = 10.sp, lineHeight = 13.sp),
+                    style = win32TextStyle(fontSize = 10.sp, lineHeight = 13.sp),
                     color = msgColor,
                     modifier = if (isError || isWarning) {
                         Modifier.semantics {
@@ -1087,7 +1087,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             }
             Win32EmbossedText(
                 text = label,
-                style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
+                style = win32TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
                 enabled = enabled,
                 enabledColor = if (highlighted) palette.selectionText else palette.ink,
                 palette = palette,
@@ -1322,7 +1322,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     ) {
                         Text(
                             text = label,
-                            style = TextStyle(
+                            style = win32TextStyle(
                                 fontSize = 11.sp,
                                 lineHeight = 13.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -1721,7 +1721,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     ) {
                         Text(
                             text = shellStatus.dimensionsText,
-                            style = TextStyle(fontSize = 10.sp, lineHeight = 12.sp).withTabularNumerals(),
+                            style = win32TextStyle(fontSize = 10.sp, lineHeight = 12.sp, tabularNumerals = true),
                             color = palette.secondaryInk,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1869,7 +1869,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             ) {
                 Text(
                     text = statusText,
-                    style = TextStyle(fontSize = 10.sp, lineHeight = 12.sp).withTabularNumerals(),
+                    style = win32TextStyle(fontSize = 10.sp, lineHeight = 12.sp, tabularNumerals = true),
                     color = palette.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1885,7 +1885,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             ) {
                 Text(
                     text = dimensionsText,
-                    style = TextStyle(fontSize = 10.sp, lineHeight = 12.sp).withTabularNumerals(),
+                    style = win32TextStyle(fontSize = 10.sp, lineHeight = 12.sp, tabularNumerals = true),
                     color = palette.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1902,7 +1902,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             ) {
                 Text(
                     text = accountBadgeText,
-                    style = TextStyle(fontSize = 10.sp, lineHeight = 12.sp).withTabularNumerals(),
+                    style = win32TextStyle(fontSize = 10.sp, lineHeight = 12.sp, tabularNumerals = true),
                     color = palette.ink,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

@@ -403,10 +403,12 @@ fun Win32TitleBar(
         }
         Text(
             text = title,
+            style = win32TextStyle(
+                fontSize = 11.sp,
+                lineHeight = 13.sp,
+                fontWeight = FontWeight.Bold,
+            ),
             color = textColor,
-            fontSize = 11.sp,
-            lineHeight = 13.sp,
-            fontWeight = FontWeight.Bold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -775,7 +777,7 @@ fun Win32FlatToolbarButton(
         }
         Win32EmbossedText(
             text = label,
-            style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+            style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
             enabled = enabled,
             enabledColor = palette.ink,
             palette = palette,

@@ -48,3 +48,9 @@
 - GitHub Actions CI (`ci.yml`) runs license header checks, JVM tests across core modules and `:ui-shell:jvmTest`, `:app-desktop:compileKotlin`, Android Debug + R8 Release + bundled Compose resource APK check + Lint, Wasm production bundle + `:core-platform:wasmJsBrowserTest` + GitHub Pages deploy, and PR/tag iOS compilation.
 - Release packaging workflow (`release.yml`) triggers on `v*` tags to build and attach Android, Wasm, and Desktop artifacts via GitHub Release.
 - Container environment has Node.js only (no JDK/Kotlin/Gradle); full compilation and tests run in GitHub Actions CI.
+
+## Win32 Wine Tahoma Font Audit (#153)
+
+- `rememberWin32TahomaFontFamily()` now memoizes the `FontFamily` with `remember { ... }` instead of reallocating on every recomposition.
+- Audit found **25 raw `TextStyle(...)` / unstyled `Text(...)` sites** in Classic Win32 chrome & controls (`ClassicWin32SkinRenderer`, `Win32Bevels`, `Win32MenuBar`) that omitted `fontFamily`. In particular, both `BasicTextField` inputs (`LabeledField` and `SliderNumericField`) ignored `LocalTextStyle` entirely and rendered in the platform system font instead of Wine Tahoma.
+- All Win32 controls now call `win32TextStyle(...)`, which explicitly reads `LocalFrankenTileSkin.current.typography.bodyMedium.fontFamily`. (`FontFamily.Monospace` in `ThirdPartyLicensesDialog` remains intentional for verbatim license texts.)

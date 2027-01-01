@@ -40,7 +40,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -374,7 +373,7 @@ private fun Win32MenuTrigger(
     Box {
         Text(
             text = label,
-            style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
+            style = win32TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
             color = if (expanded) palette.selectionText else palette.ink,
             modifier = Modifier
                 .background(if (expanded) palette.selectionFill else Color.Transparent)
@@ -519,7 +518,7 @@ internal fun Win32MenuItemRow(
         }
         Win32EmbossedText(
             text = item.label,
-            style = TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
+            style = win32TextStyle(fontSize = 11.sp, lineHeight = 14.sp),
             enabled = item.enabled,
             enabledColor = if (highlighted) palette.selectionText else palette.ink,
             palette = palette,
