@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
@@ -1380,7 +1381,8 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             modifier = modifier
                 .background(palette.workspaceWell)
                 .win32SunkenBevel(palette)
-                .padding(2.dp),
+                .padding(2.dp)
+                .clipToBounds(),
             contentAlignment = Alignment.Center,
             content = content,
         )
@@ -1396,7 +1398,8 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
             modifier = modifier
                 .background(palette.workspaceWell)
                 .win32SunkenBevel(palette)
-                .padding(2.dp),
+                .padding(2.dp)
+                .clipToBounds(),
             contentAlignment = Alignment.Center,
             content = content,
         )
