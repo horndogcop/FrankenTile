@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -244,7 +245,7 @@ fun FrankenTilePalette.toMaterialColorScheme(isDark: Boolean): ColorScheme = if 
         outline = outline,
         outlineVariant = outlineVariant,
         error = failed,
-        onError = Color.White,
+        onError = if (failed.luminance() > 0.35f) Color(0xFF0A0C0F) else Color.White,
     )
 } else {
     lightColorScheme(
@@ -316,8 +317,8 @@ val Win32LightPalette = FrankenTilePalette(
     focusRect = Color(0xFF000000),
     queued = Color(0xFF404040),
     inFlight = Color(0xFF000080),
-    ready = Color(0xFF008000),
-    warning = Color(0xFF806000),
+    ready = Color(0xFF005C00),
+    warning = Color(0xFF5C4500),
     failed = Color(0xFF800000),
 )
 
@@ -331,8 +332,8 @@ val Win32DarkPalette = FrankenTilePalette(
     outlineVariant = Color(0xFF3B414D),
     ink = Color(0xFFECEFF4),
     secondaryInk = Color(0xFFB5BCC9),
-    accent = Color(0xFF1E40AF),
-    onAccent = Color(0xFFECEFF4),
+    accent = Color(0xFF7CC4FF),
+    onAccent = Color(0xFF0A0C0F),
     accentContainer = Color(0xFF1E40AF),
     onAccentContainer = Color(0xFFECEFF4),
     raisedHighlight = Color(0xFF525968),
@@ -351,10 +352,10 @@ val Win32DarkPalette = FrankenTilePalette(
     disabledHighlight = Color(0xFF434A57),
     focusRect = Color(0xFFECEFF4),
     queued = Color(0xFF9BA3B2),
-    inFlight = Color(0xFF60A5FA),
+    inFlight = Color(0xFF7CC4FF),
     ready = Color(0xFF4ADE80),
     warning = Color(0xFFFBBF24),
-    failed = Color(0xFFF87171),
+    failed = Color(0xFFFF9B9B),
 )
 
 val Win32Metrics = FrankenTileMetrics(
