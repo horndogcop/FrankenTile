@@ -1356,40 +1356,46 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                 }
                 // Constrain widthIn(max = ...) before fillMaxWidth() so wide viewports cap
                 // modal width while narrow phones shrink cleanly within horizontalMargin.
-                Column(
+                // Place caller modifier on an outer Box so its testTag is never shadowed by dialogTag.
+                Box(
                     modifier = Modifier
                         .padding(horizontal = horizontalMargin)
                         .widthIn(max = maxWidth)
-                        .testTag(dialogTag)
                         .then(modifier)
-                        .fillMaxWidth()
-                        .background(palette.surface)
-                        .win32RaisedBevel(palette)
-                        .padding(3.dp)
-                        .focusRequester(dialogFocusRequester)
-                        .focusable()
-                        .onPreviewKeyEvent { event ->
-                            if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
-                                onDismissRequest()
-                                true
-                            } else {
-                                false
-                            }
-                        }
-                        .dismissKeyboardOnTap(),
+                        .fillMaxWidth(),
                 ) {
-                    Win32TitleBar(
-                        title = title,
-                        active = true,
-                        palette = palette,
-                        leadingIcon = leadingIcon,
-                        onCloseClick = onDismissRequest,
-                    )
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(bodyPadding),
-                        verticalArrangement = Arrangement.spacedBy(bodySpacing),
-                        content = content,
-                    )
+                        modifier = Modifier
+                            .testTag(dialogTag)
+                            .fillMaxWidth()
+                            .background(palette.surface)
+                            .win32RaisedBevel(palette)
+                            .padding(3.dp)
+                            .focusRequester(dialogFocusRequester)
+                            .focusable()
+                            .onPreviewKeyEvent { event ->
+                                if (event.key == Key.Escape && event.type == KeyEventType.KeyDown) {
+                                    onDismissRequest()
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .dismissKeyboardOnTap(),
+                    ) {
+                        Win32TitleBar(
+                            title = title,
+                            active = true,
+                            palette = palette,
+                            leadingIcon = leadingIcon,
+                            onCloseClick = onDismissRequest,
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(bodyPadding),
+                            verticalArrangement = Arrangement.spacedBy(bodySpacing),
+                            content = content,
+                        )
+                    }
                 }
             }
         }
