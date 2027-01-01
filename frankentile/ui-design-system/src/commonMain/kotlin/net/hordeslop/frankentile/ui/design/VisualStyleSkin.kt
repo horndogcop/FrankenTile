@@ -86,6 +86,7 @@ data class FrankenTileMetrics(
     val buttonMinHeight: Dp,
     val chipMinHeight: Dp,
     val touchMinHitTarget: Dp,
+    val checkboxRowMinHeight: Dp = touchMinHitTarget,
 )
 
 /** Structural UI capability flags allowing skins to adapt control placement cleanly. */
@@ -212,6 +213,7 @@ val ModernMetrics = FrankenTileMetrics(
     buttonMinHeight = 48.dp,
     chipMinHeight = 40.dp,
     touchMinHitTarget = 48.dp,
+    checkboxRowMinHeight = 48.dp,
 )
 
 val ModernCapabilities = FrankenTileCapabilities(
@@ -383,6 +385,7 @@ val Win32Metrics = FrankenTileMetrics(
     buttonMinHeight = 26.dp,
     chipMinHeight = 24.dp,
     touchMinHitTarget = 48.dp,
+    checkboxRowMinHeight = 22.dp,
 )
 
 val Win32Capabilities = FrankenTileCapabilities(

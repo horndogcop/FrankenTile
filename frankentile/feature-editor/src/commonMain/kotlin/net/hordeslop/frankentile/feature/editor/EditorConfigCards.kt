@@ -4,6 +4,7 @@ package net.hordeslop.frankentile.feature.editor
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -162,26 +163,11 @@ internal fun ModeConfigCard(
                     } else null,
                 )
 
-                Text(
-                    text = "Optional Post-Processing Forms",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                AlchemistExtraFormsChecklist(
+                    title = "Optional Post-Processing Forms",
+                    selectedForms = mode.extraForms,
+                    onUpdateForms = { next -> onUpdateMode(mode.copy(extraForms = next)) },
                 )
-                for (form in AlchemistExtraForm.entries) {
-                    val enabled = form in mode.extraForms
-                    FtSwitchRow(
-                        label = form.apiName,
-                        checked = enabled,
-                        onCheckedChange = { checked ->
-                            val next = if (checked) {
-                                (mode.extraForms + form).distinct()
-                            } else {
-                                mode.extraForms - form
-                            }
-                            onUpdateMode(mode.copy(extraForms = next))
-                        },
-                    )
-                }
             }
 
             is UpscaleModeConfig.Img2Img -> {
@@ -739,5 +725,36 @@ internal fun TilingConfigCard(
             checked = cfg.stripTransparentRgb,
             onCheckedChange = { onUpdateTileConfig(cfg.copy(stripTransparentRgb = it)) },
         )
+    }
+}
+
+@Composable
+internal fun AlchemistExtraFormsChecklist(
+    title: String,
+    selectedForms: List<AlchemistExtraForm>,
+    onUpdateForms: (List<AlchemistExtraForm>) -> Unit,
+) {
+    val compactCheckboxes = LocalFrankenTileSkin.current.capabilities.usesCheckboxForSwitch
+    Column(verticalArrangement = Arrangement.spacedBy(if (compactCheckboxes) 1.dp else 4.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        for (form in AlchemistExtraForm.entries) {
+            val enabled = form in selectedForms
+            FtSwitchRow(
+                label = form.apiName,
+                checked = enabled,
+                onCheckedChange = { checked ->
+                    val next = if (checked) {
+                        (selectedForms + form).distinct()
+                    } else {
+                        selectedForms - form
+                    }
+                    onUpdateForms(next)
+                },
+            )
+        }
     }
 }

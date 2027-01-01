@@ -147,26 +147,13 @@ internal fun PreUpscaleAndSharpenSection(
                     },
                 )
 
-                Text(
-                    text = "Optional Pass-1 Alchemist Extra Forms",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                AlchemistExtraFormsChecklist(
+                    title = "Optional Pass-1 Alchemist Extra Forms",
+                    selectedForms = pre.extraForms,
+                    onUpdateForms = { nextForms ->
+                        onUpdateMode(mode.copy(preUpscale = pre.copy(extraForms = nextForms)))
+                    },
                 )
-                for (form in AlchemistExtraForm.entries) {
-                    val enabled = form in pre.extraForms
-                    FtSwitchRow(
-                        label = form.apiName,
-                        checked = enabled,
-                        onCheckedChange = { checked ->
-                            val nextForms = if (checked) {
-                                (pre.extraForms + form).distinct()
-                            } else {
-                                pre.extraForms - form
-                            }
-                            onUpdateMode(mode.copy(preUpscale = pre.copy(extraForms = nextForms)))
-                        },
-                    )
-                }
 
                 val fullKey = preUpscaleCacheKey(job.id, "full", pre.upscaler, pre.extraForms)
                 val fullEntry = job.preUpscaleCacheEntries[fullKey]

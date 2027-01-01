@@ -4,6 +4,7 @@ package net.hordeslop.frankentile.ui.design
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,43 +46,88 @@ fun FtSwitchRow(
     enabled: Boolean = true,
 ) {
     val skin = LocalFrankenTileSkin.current
-    val toggleRole = if (skin.capabilities.usesCheckboxForSwitch) Role.Checkbox else Role.Switch
     val primaryColor = if (enabled) skin.palette.ink else skin.palette.disabledInk
     val secondaryColor = if (enabled) skin.palette.secondaryInk else skin.palette.disabledInk
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = skin.metrics.touchMinHitTarget)
-            .toggleable(
-                value = checked,
-                enabled = enabled,
-                role = toggleRole,
-                onValueChange = onCheckedChange,
-            )
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(skin.metrics.controlGap),
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = primaryColor,
-            )
-            if (!description.isNullOrBlank()) {
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondaryColor,
+    if (skin.capabilities.usesCheckboxForSwitch) {
+        val hasDesc = !description.isNullOrBlank()
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = skin.metrics.checkboxRowMinHeight)
+                .toggleable(
+                    value = checked,
+                    enabled = enabled,
+                    role = Role.Checkbox,
+                    onValueChange = onCheckedChange,
+                )
+                .padding(vertical = 2.dp),
+            verticalAlignment = if (hasDesc) Alignment.Top else Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                modifier = if (hasDesc) Modifier.padding(top = 1.dp) else Modifier,
+            ) {
+                FtSwitch(
+                    checked = checked,
+                    onCheckedChange = onCheckedChange,
+                    enabled = enabled,
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(1.dp),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = primaryColor,
+                )
+                if (hasDesc) {
+                    Text(
+                        text = description!!,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondaryColor,
+                    )
+                }
+            }
         }
-        FtSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            enabled = enabled,
-            modifier = Modifier.clearAndSetSemantics {},
-        )
+    } else {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .heightIn(min = skin.metrics.touchMinHitTarget)
+                .toggleable(
+                    value = checked,
+                    enabled = enabled,
+                    role = Role.Switch,
+                    onValueChange = onCheckedChange,
+                )
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(skin.metrics.controlGap),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = primaryColor,
+                )
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = secondaryColor,
+                    )
+                }
+            }
+            FtSwitch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                enabled = enabled,
+                modifier = Modifier.clearAndSetSemantics {},
+            )
+        }
     }
 }
 
