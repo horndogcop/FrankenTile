@@ -392,11 +392,10 @@ val Win32Capabilities = FrankenTileCapabilities(
  * (`9, 10, 11, 12, 13, 15, 16` ppem strikes).
  */
 @Composable
-fun rememberWin32TahomaFontFamily(): FontFamily = remember {
-    FontFamily(
-        Font(Res.font.wine_tahoma_regular, weight = FontWeight.Normal),
-        Font(Res.font.wine_tahoma_bold, weight = FontWeight.Bold),
-    )
+fun rememberWin32TahomaFontFamily(): FontFamily {
+    val regular = Font(Res.font.wine_tahoma_regular, weight = FontWeight.Normal)
+    val bold = Font(Res.font.wine_tahoma_bold, weight = FontWeight.Bold)
+    return remember(regular, bold) { FontFamily(regular, bold) }
 }
 
 /**
