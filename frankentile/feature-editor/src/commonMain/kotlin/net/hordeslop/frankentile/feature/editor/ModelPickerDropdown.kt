@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,72 +92,54 @@ internal fun SearchableI2iModelDropdown(
     val menuWidth = with(density) { anchorWidthPx.toDp().coerceAtLeast(280.dp) }
 
     val skin = LocalFrankenTileSkin.current
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .onSizeChanged { anchorWidthPx = it.width },
+    val headerCaption = when {
+        isLoadingModels -> "i2i Model · loading active models…"
+        i2iModels.isNotEmpty() -> "i2i Model · ${i2iModels.size} compatible"
+        else -> "i2i Model · tap Refresh Models to load"
+    }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        FtDropdownTrigger(
-            isExpanded = expanded,
-            contentDescription = "Select i2i model, current: $selectedModelName",
-            stateDescription = if (expanded) "Expanded" else "Collapsed",
-            onClick = {
-                showAllMatches = false
-                expanded = true
-            },
-            modifier = Modifier.fillMaxWidth(),
+        Text(
+            text = headerCaption,
+            style = MaterialTheme.typography.labelMedium.withTabularNumerals(),
+            color = skin.palette.secondaryInk,
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { anchorWidthPx = it.width },
         ) {
-            Column(
-                modifier = Modifier.weight(1f).padding(end = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            FtDropdownTrigger(
+                isExpanded = expanded,
+                contentDescription = "Select i2i model, current: $selectedModelName",
+                stateDescription = if (expanded) "Expanded" else "Collapsed",
+                onClick = {
+                    showAllMatches = false
+                    expanded = true
+                },
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                val headerCaption = when {
-                    isLoadingModels -> "i2i Model · loading active models…"
-                    i2iModels.isNotEmpty() -> "i2i Model · ${i2iModels.size} compatible"
-                    else -> "i2i Model · tap Refresh Models to load"
-                }
-                Text(
-                    text = headerCaption,
-                    style = MaterialTheme.typography.labelSmall.withTabularNumerals(),
-                    color = skin.palette.secondaryInk,
-                )
                 Text(
                     text = selectedModelName,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = skin.palette.ink,
-                    fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
                 )
-                if (selectedInfo != null) {
-                    val baselineLabel = HordeModelCompatibility.formatBaselineLabel(selectedInfo.baseline)
-                    val resLabel = selectedInfo.nativeResolution?.let { " · ${it}px" } ?: ""
-                    val nsfwLabel = if (selectedInfo.nsfw) " · NSFW" else ""
-                    val workerLabel = if (selectedInfo.workerCount == 0) "0w (offline)" else "${selectedInfo.workerCount}w"
-                    Text(
-                        text = "$workerLabel · $baselineLabel$resLabel$nsfwLabel",
-                        style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
-                        color = skin.palette.secondaryInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                if (!skin.capabilities.usesBeveledBorders) {
+                    Icon(
+                        imageVector = if (expanded) skin.icons.expandLess else skin.icons.expandMore,
+                        contentDescription = null,
+                        tint = skin.palette.secondaryInk,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .testTag("i2i_model_modern_chevron"),
                     )
-                    if (selectedInfo.workerCount == 0) {
-                        Text(
-                            text = "No active workers online; jobs will wait until a worker supports this model.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = skin.palette.secondaryInk,
-                        )
-                    }
                 }
             }
-            Icon(
-                imageVector = if (expanded) skin.icons.expandLess else skin.icons.expandMore,
-                contentDescription = null,
-                tint = skin.palette.secondaryInk,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-
         FtDropdownPopup(
             expanded = expanded,
             onDismissRequest = { expanded = false },
@@ -322,6 +305,30 @@ internal fun SearchableI2iModelDropdown(
                         )
                     }
                 }
+            }
+        }
+        }
+        if (selectedInfo != null) {
+            val baselineLabel = HordeModelCompatibility.formatBaselineLabel(selectedInfo.baseline)
+            val resLabel = selectedInfo.nativeResolution?.let { " · ${it}px" } ?: ""
+            val nsfwLabel = if (selectedInfo.nsfw) " · NSFW" else ""
+            val workerLabel = if (selectedInfo.workerCount == 0) "0w (offline)" else "${selectedInfo.workerCount}w"
+            val reqLabel = HordeModelCompatibility.formatRequirementsSummary(selectedInfo.requirements)
+                ?.let { " · $it" }
+                ?: ""
+            Text(
+                text = "$workerLabel · $baselineLabel$resLabel$nsfwLabel$reqLabel",
+                style = MaterialTheme.typography.bodySmall.withTabularNumerals(),
+                color = skin.palette.secondaryInk,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (selectedInfo.workerCount == 0) {
+                Text(
+                    text = "No active workers online; jobs will wait until a worker supports this model.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = skin.palette.secondaryInk,
+                )
             }
         }
     }
