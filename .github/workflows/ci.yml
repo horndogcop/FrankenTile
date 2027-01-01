@@ -223,7 +223,7 @@ jobs:
 
       - name: Upload commit and workflow fingerprint artifact
         if: steps.dedupe.outputs.upload_fingerprint == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ci-fingerprint-${{ steps.dedupe.outputs.tree_sha }}-${{ steps.dedupe.outputs.workflow_sha }}
           path: ${{ runner.temp }}/ci-fp/fingerprint.json
@@ -411,7 +411,7 @@ jobs:
         id: restore_wasm
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.prepare.outputs.skip_wasm_build == 'true'
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: wasm-dist-${{ needs.prepare.outputs.tree_sha }}-${{ needs.prepare.outputs.workflow_sha }}
           run-id: ${{ needs.prepare.outputs.wasm_run_id }}
@@ -469,7 +469,7 @@ jobs:
 
       - name: Upload Wasm distribution artifact for reuse
         if: success() && steps.wasm_state.outputs.restored != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: wasm-dist-${{ needs.prepare.outputs.tree_sha }}-${{ needs.prepare.outputs.workflow_sha }}
           path: frankentile/app-wasm/build/dist/wasmJs/productionExecutable
