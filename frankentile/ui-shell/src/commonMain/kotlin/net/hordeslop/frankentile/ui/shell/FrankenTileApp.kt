@@ -47,6 +47,7 @@ import net.hordeslop.frankentile.ui.design.ProvideWin32WindowFocusState
 import net.hordeslop.frankentile.ui.design.Win32MenuQuickToggles
 import net.hordeslop.frankentile.ui.design.dismissKeyboardOnTap
 import net.hordeslop.frankentile.ui.design.formatBytes
+import net.hordeslop.frankentile.ui.design.formatDecimal
 
 enum class FrankenTileDestination(val label: String) {
     EDITOR("Editor"),
@@ -150,22 +151,48 @@ fun FrankenTileApp(
 
     val effectiveTheme = themeMode ?: settings.themeMode
     val effectiveVisualStyle = visualStyle ?: settings.visualStyle
-    val shellStatus = remember(activeJob, activeJobState) {
+    val shellStatus = remember(
+        activeJob,
+        activeJobState,
+        controller.settingsQuota,
+        controller.hasStoredApiKey,
+        controller.settingsVerifying,
+    ) {
         val dimsText = activeJob?.let { job ->
             "${job.plan.sourceWidth}×${job.plan.sourceHeight} → ${job.plan.outputWidth}×${job.plan.outputHeight} · ${job.plan.totalTiles} tile(s)"
         } ?: "No image loaded"
-        val statusText = when {
-            activeJobState.status == JobStatus.RUNNING ->
-                "Running · ${activeJobState.completedTiles}/${activeJobState.totalTiles} tiles"
-            activeJobState.status == JobStatus.PAUSED ->
-                "Paused · ${activeJobState.completedTiles}/${activeJobState.totalTiles} tiles"
-            activeJobState.status == JobStatus.COMPLETED -> "Completed"
-            activeJobState.status == JobStatus.FAILED -> "Failed"
-            activeJobState.status == JobStatus.CANCELLED -> "Cancelled"
-            activeJob != null -> "Ready · ${activeJob.title}"
+        val statusText = when (activeJobState.status) {
+            JobStatus.RUNNING -> "Running"
+            JobStatus.PAUSED -> "Paused"
+            JobStatus.COMPLETED -> "Completed"
+            JobStatus.FAILED -> "Failed"
+            JobStatus.CANCELLED -> "Cancelled"
             else -> "Ready"
         }
-        FrankenTileShellStatus(statusText = statusText, dimensionsText = dimsText)
+        val tileCountText = when {
+            activeJobState.status == JobStatus.RUNNING || activeJobState.status == JobStatus.PAUSED ->
+                "${activeJobState.completedTiles}/${activeJobState.totalTiles} tiles"
+            activeJob != null -> "${activeJob.plan.totalTiles} tile(s)"
+            else -> "—"
+        }
+        val quota = controller.settingsQuota
+        val userIdText = when {
+            controller.settingsVerifying -> "Checking Key…"
+            quota != null -> quota.username?.takeIf { it.isNotBlank() } ?: "Anonymous#0"
+            controller.hasStoredApiKey -> "Unverified Key"
+            else -> "Anonymous"
+        }
+        val kudosText = quota?.let { "${formatDecimal(it.kudos, 1)} kudos" } ?: "—"
+        FrankenTileShellStatus(
+            statusText = statusText,
+            jobNameText = activeJob?.title ?: "—",
+            currentSizeText = activeJob?.let { "${it.plan.sourceWidth}×${it.plan.sourceHeight}" } ?: "—",
+            newSizeText = activeJob?.let { "${it.plan.outputWidth}×${it.plan.outputHeight}" } ?: "—",
+            tileCountText = tileCountText,
+            userIdText = userIdText,
+            kudosText = kudosText,
+            dimensionsText = dimsText,
+        )
     }
     FrankenTileTheme(
         themeMode = effectiveTheme,

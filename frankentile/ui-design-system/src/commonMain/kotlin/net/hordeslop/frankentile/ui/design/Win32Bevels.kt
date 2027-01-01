@@ -56,12 +56,71 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/** Live status text pushed by the active shell so desktop skins can populate a bottom status bar. */
+/**
+ * Live single-item status pane values pushed by the active shell so Classic Win32
+ * renders 7 discrete fixed-width sunken panes (`Status`, `Job Name`, `Current Size`,
+ * `New Size`, `Tile Count`, `User ID`, `Kudos`) without packing unrelated fields together.
+ */
 @Immutable
 data class FrankenTileShellStatus(
     val statusText: String = "Ready",
+    val jobNameText: String = "—",
+    val currentSizeText: String = "—",
+    val newSizeText: String = "—",
+    val tileCountText: String = "—",
+    val userIdText: String = "Anonymous",
+    val kudosText: String = "—",
     val dimensionsText: String = "No image loaded",
 )
+
+/** Discrete single-item panes rendered in [ClassicWin32SkinRenderer]'s bottom status bar. */
+enum class Win32StatusPane(
+    val testTag: String,
+    val fixedWidth: Dp,
+) {
+    STATUS("win32_status_pane_status", 84.dp),
+    JOB_NAME("win32_status_pane_job_name", 140.dp),
+    CURRENT_SIZE("win32_status_pane_current_size", 96.dp),
+    NEW_SIZE("win32_status_pane_new_size", 96.dp),
+    TILE_COUNT("win32_status_pane_tile_count", 88.dp),
+    USER_ID("win32_status_pane_user_id", 128.dp),
+    KUDOS("win32_status_pane_kudos", 92.dp),
+}
+
+private val WIN32_STATUS_DROP_ORDER = listOf(
+    Win32StatusPane.TILE_COUNT,
+    Win32StatusPane.CURRENT_SIZE,
+    Win32StatusPane.NEW_SIZE,
+    Win32StatusPane.JOB_NAME,
+    Win32StatusPane.USER_ID,
+    Win32StatusPane.KUDOS,
+)
+
+/**
+ * Returns the subset of [Win32StatusPane] entries (preserving display order) that fit cleanly
+ * inside [availableWidthDp] without wrapping or crushing high-priority panes.
+ */
+fun resolveVisibleWin32StatusPanes(
+    availableWidthDp: Float,
+    showResizeGrip: Boolean,
+): List<Win32StatusPane> {
+    val gapDp = 2f
+    val gripDp = if (showResizeGrip) 18f else 0f
+    val active = Win32StatusPane.entries.toMutableList()
+    fun totalWidth(): Float {
+        if (active.isEmpty()) return gripDp
+        val panesWidth = active.sumOf { it.fixedWidth.value.toDouble() }.toFloat()
+        val gaps = gapDp * active.size
+        return panesWidth + gaps + gripDp
+    }
+    for (candidate in WIN32_STATUS_DROP_ORDER) {
+        if (totalWidth() <= availableWidthDp) break
+        if (active.size > 1) {
+            active.remove(candidate)
+        }
+    }
+    return active
+}
 
 val LocalFrankenTileShellStatus = compositionLocalOf { FrankenTileShellStatus() }
 

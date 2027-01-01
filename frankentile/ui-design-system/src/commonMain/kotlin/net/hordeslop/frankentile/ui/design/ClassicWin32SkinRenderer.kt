@@ -1781,9 +1781,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
 
                 // Multi-pane classic bottom Status Bar
                 Win32StatusBar(
-                    statusText = shellStatus.statusText,
-                    dimensionsText = shellStatus.dimensionsText,
-                    accountBadgeText = accountBadgeText,
+                    shellStatus = shellStatus,
                     palette = palette,
                     showResizeGrip = !isPhone,
                     onClickAccount = onOpenApiKeyDialog,
@@ -1843,73 +1841,67 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
 
     @Composable
     private fun Win32StatusBar(
-        statusText: String,
-        dimensionsText: String,
-        accountBadgeText: String,
+        shellStatus: FrankenTileShellStatus,
         palette: FrankenTilePalette,
         showResizeGrip: Boolean,
         onClickAccount: () -> Unit,
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(20.dp)
                 .background(palette.surface)
                 .padding(top = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .weight(1.1f)
-                    .fillMaxHeight()
-                    .win32ThinSunken(palette)
-                    .padding(horizontal = 5.dp),
-                contentAlignment = Alignment.CenterStart,
+            val visiblePanes = resolveVisibleWin32StatusPanes(
+                availableWidthDp = maxWidth.value,
+                showResizeGrip = showResizeGrip,
+            )
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Text(
-                    text = statusText,
-                    style = win32TextStyle(fontSize = 10.sp, lineHeight = 12.sp, tabularNumerals = true),
-                    color = palette.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1.2f)
-                    .fillMaxHeight()
-                    .win32ThinSunken(palette)
-                    .padding(horizontal = 5.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = dimensionsText,
-                    style = win32TextStyle(fontSize = 10.sp, lineHeight = 12.sp, tabularNumerals = true),
-                    color = palette.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .win32ThinSunken(palette)
-                    .clickable(onClick = onClickAccount)
-                    .padding(horizontal = 5.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(
-                    text = accountBadgeText,
-                    style = win32TextStyle(fontSize = 10.sp, lineHeight = 12.sp, tabularNumerals = true),
-                    color = palette.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (showResizeGrip) {
-                Win32ResizeGrip(palette = palette)
+                visiblePanes.forEach { pane ->
+                    val text = when (pane) {
+                        Win32StatusPane.STATUS -> shellStatus.statusText
+                        Win32StatusPane.JOB_NAME -> shellStatus.jobNameText
+                        Win32StatusPane.CURRENT_SIZE -> shellStatus.currentSizeText
+                        Win32StatusPane.NEW_SIZE -> shellStatus.newSizeText
+                        Win32StatusPane.TILE_COUNT -> shellStatus.tileCountText
+                        Win32StatusPane.USER_ID -> shellStatus.userIdText
+                        Win32StatusPane.KUDOS -> shellStatus.kudosText
+                    }
+                    val isAccountPane = pane == Win32StatusPane.USER_ID || pane == Win32StatusPane.KUDOS
+                    val widthMod = if (visiblePanes.size == 1) {
+                        Modifier.weight(1f)
+                    } else {
+                        Modifier.width(pane.fixedWidth)
+                    }
+                    Box(
+                        modifier = widthMod
+                            .fillMaxHeight()
+                            .testTag(pane.testTag)
+                            .win32ThinSunken(palette)
+                            .then(if (isAccountPane) Modifier.clickable(onClick = onClickAccount) else Modifier)
+                            .padding(horizontal = 5.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        Text(
+                            text = text,
+                            style = win32TextStyle(fontSize = 10.sp, lineHeight = 12.sp, tabularNumerals = true),
+                            color = palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (visiblePanes.size > 1) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                if (showResizeGrip) {
+                    Win32ResizeGrip(palette = palette)
+                }
             }
         }
     }
