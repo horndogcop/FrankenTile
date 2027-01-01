@@ -222,11 +222,20 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         val palette = skin.palette
         val icon = if (isError) skin.icons.error else skin.icons.info
         val accent = if (isError) palette.failed else palette.accent
+        val surfaceStyle = resolveWin32SurfaceStyle(
+            role = if (isError) Win32InsetSurfaceRole.ERROR_BANNER else Win32InsetSurfaceRole.INFO_BANNER,
+            palette = palette,
+        )
+        val borderMod = if (surfaceStyle.borderKind == Win32InsetBorderKind.ERROR_ETCHED) {
+            Modifier.border(1.dp, palette.failed).padding(1.dp).border(1.dp, palette.raisedHighlight)
+        } else {
+            Modifier.win32ThinSunken(palette)
+        }
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .background(if (isError) palette.windowBackground else palette.raisedLight)
-                .win32ThinSunken(palette)
+                .background(surfaceStyle.background)
+                .then(borderMod)
                 .padding(horizontal = 8.dp, vertical = 5.dp)
                 .semantics {
                     liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
@@ -1393,17 +1402,26 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         )
     }
 
+    /**
+     * Read-only inset container for statistics cards, license viewers, and informational details.
+     * Deliberately uses `surfaceVariant` + [win32EtchedFrame] rather than `windowBackground` +
+     * [win32SunkenBevel] so read-only content never masquerades as an editable Win32 Edit box.
+     */
     @Composable
     override fun InsetWell(
         modifier: Modifier,
         content: @Composable ColumnScope.() -> Unit,
     ) {
         val palette = LocalFrankenTileSkin.current.palette
+        val surfaceStyle = resolveWin32SurfaceStyle(
+            role = Win32InsetSurfaceRole.READ_ONLY_WELL,
+            palette = palette,
+        )
         Column(
             modifier = modifier
                 .fillMaxWidth()
-                .background(palette.windowBackground)
-                .win32ThinSunken(palette)
+                .background(surfaceStyle.background)
+                .win32EtchedFrame(palette)
                 .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp),
             content = content,

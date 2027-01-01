@@ -467,6 +467,12 @@ fun FtListViewWell(
     Box(modifier = frameMod, content = content)
 }
 
+/**
+ * Read-only inset container for statistics cards (`FtQuotaSummaryCard`), informational panels,
+ * and license viewers (`ThirdPartyLicensesDialog`). Distinct from [FtListViewWell] and editable
+ * text fields: in Classic Win32 mode it uses `surfaceVariant` with an etched groove frame so
+ * non-editable readouts are never confused with active `windowBackground` input fields.
+ */
 @Composable
 fun FtInsetWell(
     modifier: Modifier = Modifier,

@@ -198,6 +198,14 @@ interface FrankenTileSkinRenderer {
         content: @Composable BoxScope.() -> Unit,
     )
 
+    /**
+     * Read-only container for non-editable summary stats, info boxes, and copyable document
+     * text (such as account quota cards and third-party license viewers).
+     *
+     * Skins must visually distinguish this container from editable text inputs (for example,
+     * Classic Win32 uses `surfaceVariant` with an etched frame instead of `windowBackground`
+     * with a 2-layer sunken bevel).
+     */
     @Composable
     fun InsetWell(
         modifier: Modifier,

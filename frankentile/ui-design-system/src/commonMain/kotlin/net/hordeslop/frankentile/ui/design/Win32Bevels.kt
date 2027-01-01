@@ -317,6 +317,82 @@ fun Modifier.win32ThinSunken(palette: FrankenTilePalette): Modifier = drawWithCo
     drawLine(palette.raisedHighlight, Offset(w - px / 2f, 0f), Offset(w - px / 2f, h), px)
 }
 
+/**
+ * Classic Win32 2dp etched groove border for read-only inset containers (statistics panels,
+ * info wells, license viewers, and read-only banners), keeping them visually distinct from
+ * editable `BasicTextField` inputs that use `windowBackground` + [win32SunkenBevel].
+ */
+fun Modifier.win32EtchedFrame(palette: FrankenTilePalette): Modifier = drawWithContent {
+    drawContent()
+    val px = 1.dp.toPx()
+    val w = size.width
+    val h = size.height
+    drawRect(
+        color = palette.sunkenShadow,
+        topLeft = Offset(px / 2f, px / 2f),
+        size = Size((w - px).coerceAtLeast(0f), (h - px).coerceAtLeast(0f)),
+        style = Stroke(width = px),
+    )
+    if (w > px * 3f && h > px * 3f) {
+        drawRect(
+            color = palette.raisedHighlight,
+            topLeft = Offset(px * 1.5f, px * 1.5f),
+            size = Size((w - px * 3f).coerceAtLeast(0f), (h - px * 3f).coerceAtLeast(0f)),
+            style = Stroke(width = px),
+        )
+    }
+}
+
+/** Semantic Win32 surface role separating editable inputs from read-only inset containers. */
+internal enum class Win32InsetSurfaceRole {
+    EDITABLE_INPUT,
+    INFO_BANNER,
+    ERROR_BANNER,
+    READ_ONLY_WELL,
+}
+
+/** Border treatment associated with a [Win32InsetSurfaceRole]. */
+internal enum class Win32InsetBorderKind {
+    DEEP_SUNKEN,
+    THIN_SUNKEN,
+    ETCHED,
+    ERROR_ETCHED,
+}
+
+@Immutable
+internal data class Win32SurfaceStyle(
+    val background: Color,
+    val borderKind: Win32InsetBorderKind,
+)
+
+/**
+ * Resolves the background fill and bevel/border treatment for Classic Win32 inset surfaces.
+ * Editable inputs retain `windowBackground` with a 2-layer [win32SunkenBevel]; read-only
+ * statistics cards, license viewers, and banners use `surface` / `surfaceVariant` with etched
+ * or thin recessed borders so users never mistake static readouts for editable text fields.
+ */
+internal fun resolveWin32SurfaceStyle(
+    role: Win32InsetSurfaceRole,
+    palette: FrankenTilePalette,
+): Win32SurfaceStyle = when (role) {
+    Win32InsetSurfaceRole.EDITABLE_INPUT -> Win32SurfaceStyle(
+        background = palette.windowBackground,
+        borderKind = Win32InsetBorderKind.DEEP_SUNKEN,
+    )
+    Win32InsetSurfaceRole.INFO_BANNER -> Win32SurfaceStyle(
+        background = palette.surfaceVariant,
+        borderKind = Win32InsetBorderKind.THIN_SUNKEN,
+    )
+    Win32InsetSurfaceRole.ERROR_BANNER -> Win32SurfaceStyle(
+        background = palette.surface,
+        borderKind = Win32InsetBorderKind.ERROR_ETCHED,
+    )
+    Win32InsetSurfaceRole.READ_ONLY_WELL -> Win32SurfaceStyle(
+        background = palette.surfaceVariant,
+        borderKind = Win32InsetBorderKind.ETCHED,
+    )
+}
+
 /** 1dp dotted Win32 keyboard focus rectangle inset inside buttons, tabs, or trackbars. */
 fun Modifier.win32FocusRect(
     color: Color,
