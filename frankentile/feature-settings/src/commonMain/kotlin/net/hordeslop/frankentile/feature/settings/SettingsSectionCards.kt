@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,8 +28,10 @@ import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.VisualStyle
+import net.hordeslop.frankentile.core.model.CONCURRENT_TILES_SLIDER_STEPS
 import net.hordeslop.frankentile.core.model.formatPollIntervalSeconds
 import net.hordeslop.frankentile.core.model.parsePollIntervalSecondsToMs
+import net.hordeslop.frankentile.core.model.validateMaxConcurrentTilesInput
 import net.hordeslop.frankentile.core.platform.platformArtifactStorageDescription
 import net.hordeslop.frankentile.core.platform.platformKeyStorageNote
 import net.hordeslop.frankentile.ui.design.FtBanner
@@ -39,11 +42,13 @@ import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtQuotaSummaryCard
+import net.hordeslop.frankentile.ui.design.FtSliderNumericField
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatBytes
+import kotlin.math.roundToInt
 
 @Composable
 fun ApiKeySettingsCard(
@@ -135,12 +140,38 @@ fun WorkersAndConcurrencySettingsCard(
             checked = settings.slowWorkers,
             onCheckedChange = { checked -> onUpdateSettings { it.copy(slowWorkers = checked) } },
         )
-        FtOptionRow(
+        var concurrentDraft by remember { mutableStateOf(settings.maxConcurrentTiles.toString()) }
+        LaunchedEffect(settings.maxConcurrentTiles) {
+            if (concurrentDraft.trim().toIntOrNull() != settings.maxConcurrentTiles) {
+                concurrentDraft = settings.maxConcurrentTiles.toString()
+            }
+        }
+        val concurrentFeedback = validateMaxConcurrentTilesInput(concurrentDraft)
+        val isWin32Skin = LocalFrankenTileSkin.current.capabilities.usesBeveledBorders
+        FtSliderNumericField(
             label = "Max Concurrent Tiles",
-            options = listOf(1, 2, 3, 4, 6),
-            selected = settings.maxConcurrentTiles,
-            optionLabel = { it.toString() },
-            onSelect = { cap -> onUpdateSettings { it.copy(maxConcurrentTiles = cap) } },
+            valueText = concurrentDraft,
+            onValueTextChange = { raw ->
+                concurrentDraft = raw
+                val check = validateMaxConcurrentTilesInput(raw)
+                val parsed = check.parsedValue
+                if (check.isApplicable && parsed != null) {
+                    onUpdateSettings { it.copy(maxConcurrentTiles = parsed) }
+                }
+            },
+            sliderValue = settings.maxConcurrentTiles.toFloat()
+                .coerceIn(AppSettings.MIN_CONCURRENT_TILES.toFloat(), AppSettings.MAX_CONCURRENT_TILES_SLIDER.toFloat()),
+            sliderRange = AppSettings.MIN_CONCURRENT_TILES.toFloat()..AppSettings.MAX_CONCURRENT_TILES_SLIDER.toFloat(),
+            onSliderValueChange = { raw ->
+                val snapped = raw.roundToInt().coerceIn(AppSettings.MIN_CONCURRENT_TILES, AppSettings.MAX_CONCURRENT_TILES_SLIDER)
+                concurrentDraft = snapped.toString()
+                onUpdateSettings { it.copy(maxConcurrentTiles = snapped) }
+            },
+            unitLabel = "tiles",
+            feedbackSeverity = concurrentFeedback.severity,
+            feedbackMessage = concurrentFeedback.message,
+            steps = CONCURRENT_TILES_SLIDER_STEPS,
+            fieldWidthDp = if (isWin32Skin) 44 else 92,
         )
         FtOptionRow(
             label = "Auto-Retry Count",

@@ -100,7 +100,9 @@ data class AppSettings(
     val iosSaveToPhotos: Boolean = false,
 ) {
     init {
-        require(maxConcurrentTiles >= 1) { "maxConcurrentTiles must be at least 1" }
+        require(maxConcurrentTiles in MIN_CONCURRENT_TILES..MAX_CONCURRENT_TILES) {
+            "maxConcurrentTiles must be in $MIN_CONCURRENT_TILES..$MAX_CONCURRENT_TILES"
+        }
         require(minPollIntervalMs >= 100L) { "minPollIntervalMs must be at least 100ms" }
         require(maxPollIntervalMs >= minPollIntervalMs) { "maxPollIntervalMs must be >= minPollIntervalMs" }
         require(autoRetryCount in 0..5) { "autoRetryCount must be in 0..5" }
@@ -173,5 +175,9 @@ data class AppSettings(
         const val MAX_SCALE_FACTOR = 4.0
         const val MAX_ALCHEMIST_PIXELS = 3072 * 3072
         const val MAX_ALCHEMIST_SERVER_TILES = 255
+        const val MIN_CONCURRENT_TILES = 1
+        const val DEFAULT_CONCURRENT_TILES = 2
+        const val MAX_CONCURRENT_TILES_SLIDER = 20
+        const val MAX_CONCURRENT_TILES = 30
     }
 }

@@ -161,6 +161,43 @@ fun validateCfgScaleInput(rawText: String): OutputScaleInputFeedback {
     )
 }
 
+/** Interior stop count for integer concurrent tile slider 1..20 (19 intervals = 18 interior steps). */
+const val CONCURRENT_TILES_SLIDER_STEPS: Int = 18
+
+fun validateMaxConcurrentTilesInput(rawText: String): TilingInputFeedback {
+    val trimmed = rawText.trim()
+    val parsed = trimmed.toIntOrNull()
+        ?: return TilingInputFeedback(
+            parsedValue = null,
+            isApplicable = false,
+            severity = ConfigFeedbackSeverity.ERROR,
+            message = "Enter a whole number (${AppSettings.MIN_CONCURRENT_TILES}–${AppSettings.MAX_CONCURRENT_TILES}).",
+        )
+    if (parsed !in AppSettings.MIN_CONCURRENT_TILES..AppSettings.MAX_CONCURRENT_TILES) {
+        return TilingInputFeedback(
+            parsedValue = parsed,
+            isApplicable = false,
+            severity = ConfigFeedbackSeverity.ERROR,
+            message = "Must be between ${AppSettings.MIN_CONCURRENT_TILES} and ${AppSettings.MAX_CONCURRENT_TILES}.",
+        )
+    }
+    return if (parsed > AppSettings.MAX_CONCURRENT_TILES_SLIDER) {
+        TilingInputFeedback(
+            parsedValue = parsed,
+            isApplicable = true,
+            severity = ConfigFeedbackSeverity.WARNING,
+            message = "Above ${AppSettings.MAX_CONCURRENT_TILES_SLIDER} concurrent tiles may hit AI Horde rate limits faster.",
+        )
+    } else {
+        TilingInputFeedback(
+            parsedValue = parsed,
+            isApplicable = true,
+            severity = ConfigFeedbackSeverity.NONE,
+            message = null,
+        )
+    }
+}
+
 fun validateOverlapInput(rawText: String, tileSize: Int): TilingInputFeedback {
     val maxAllowed = ((tileSize / 2) - 1).coerceAtLeast(0)
     val trimmed = rawText.trim()
