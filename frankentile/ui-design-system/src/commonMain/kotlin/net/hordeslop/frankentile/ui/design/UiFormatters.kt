@@ -23,11 +23,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.ColorMatchMode
+import net.hordeslop.frankentile.core.model.ContrastLevel
 import net.hordeslop.frankentile.core.model.EdgePaddingMode
 import net.hordeslop.frankentile.core.model.ExportFormat
 import net.hordeslop.frankentile.core.model.FeatherCurve
 import net.hordeslop.frankentile.core.model.FrankenTileError
 import net.hordeslop.frankentile.core.model.EditorColumnLayout
+import net.hordeslop.frankentile.core.model.MaterialPaletteVariant
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ScaleMismatchStrategy
 import net.hordeslop.frankentile.core.model.ThemeMode
@@ -262,6 +264,26 @@ fun ThemeMode.displayLabel(): String = when (this) {
 fun VisualStyle.displayLabel(): String = when (this) {
     VisualStyle.MODERN -> "Modern"
     VisualStyle.CLASSIC_WIN32 -> "Classic Win32"
+}
+
+fun MaterialPaletteVariant.displayLabel(): String = when (this) {
+    MaterialPaletteVariant.DEFAULT -> "Default (Teal)"
+    MaterialPaletteVariant.MONOCHROME -> "Monochrome"
+    MaterialPaletteVariant.NEUTRAL -> "Neutral"
+    MaterialPaletteVariant.TONAL_SPOT -> "Tonal Spot"
+    MaterialPaletteVariant.VIBRANT -> "Vibrant"
+    MaterialPaletteVariant.EXPRESSIVE -> "Expressive"
+    MaterialPaletteVariant.FIDELITY -> "Fidelity"
+    MaterialPaletteVariant.CONTENT -> "Content"
+    MaterialPaletteVariant.RAINBOW -> "Rainbow"
+    MaterialPaletteVariant.FRUIT_SALAD -> "Fruit Salad"
+}
+
+fun ContrastLevel.displayLabel(): String = when (this) {
+    ContrastLevel.REDUCED -> "Reduced"
+    ContrastLevel.DEFAULT -> "Default"
+    ContrastLevel.MEDIUM -> "Medium"
+    ContrastLevel.HIGH -> "High"
 }
 
 fun ExportFormat.displayLabel(): String = when (this) {

@@ -217,3 +217,10 @@ Use `FtListViewWell` (in `:ui-design-system`) to host scrollable `LazyColumn` co
 ## Nested Img2Img Property-Sheet Subtabs (#176)
 - When `skin.capabilities.prefersPropertySheetSubTabs` is `true` (Classic Win32) and `UpscaleModeConfig.Img2Img` is active, `ModeConfigCard` nests `FtPropertySheet(..., fillHeight = false)` inside the `Upscale Mode` tab with three subtabs: **Prompt & Model**, **Pre-Upscale & USM**, and **Hires & Flags**.
 - Subtab selection is remembered per `job.id`; switching to `Alchemist` exits the `Img2Img` branch immediately so nested subtabs never linger. The Modern skin keeps all Img2Img controls inline.
+
+## Material 3 Palette Variants, Contrast Levels & Dynamic Color (#178)
+- `AppSettings` persists `materialPaletteVariant` (`MaterialPaletteVariant`), `contrastLevel` (`ContrastLevel`), `seedColorArgb`, and `useDynamicColor` with backward-compatible defaults (`DEFAULT`, `DEFAULT`, `#0F766E`, `false`).
+- `Material3PaletteGenerator.kt` (in `:ui-design-system`) provides a pure-KMP OKLCH tonal scheme generator covering all 10 variants (`Default`, `Monochrome`, `Neutral`, `Tonal Spot`, `Vibrant`, `Expressive`, `Fidelity`, `Content`, `Rainbow`, `Fruit Salad`) and 4 contrast levels (`Reduced`, `Default`, `Medium`, `High`) with WCAG 2.1 contrast enforcement across `ink`, `secondaryInk`, `onAccent`, `onAccentContainer`, and status colors.
+- `PlatformDynamicColor` (`expect`/`actual`) reads Android 12+ (`API 31+`) `dynamicDarkColorScheme` / `dynamicLightColorScheme` when enabled and derives a contrast-safe `FrankenTilePalette` via `fromExternalMaterialColorScheme`. Other targets return `false`/`null` and hide the toggle.
+- `FrankenTileSkin` carries the full `materialColorScheme` so distinct `primary`, `secondary`, and `tertiary` hues flow into `MaterialTheme.colorScheme`. Controls appear only when `VisualStyle.MODERN` is active.
+

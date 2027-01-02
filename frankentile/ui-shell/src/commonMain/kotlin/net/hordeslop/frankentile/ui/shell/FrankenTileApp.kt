@@ -251,6 +251,10 @@ fun FrankenTileApp(
         themeMode = effectiveTheme,
         visualStyle = effectiveVisualStyle,
         systemDark = systemDark,
+        materialPaletteVariant = settings.materialPaletteVariant,
+        contrastLevel = settings.contrastLevel,
+        seedColorArgb = settings.seedColorArgb,
+        useDynamicColor = settings.useDynamicColor,
     ) {
         ProvideWin32WindowFocusState {
             CompositionLocalProvider(

@@ -39,7 +39,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.KeyboardType
 import net.hordeslop.frankentile.core.model.ConfigFeedbackSeverity
+import net.hordeslop.frankentile.core.model.ContrastLevel
+import net.hordeslop.frankentile.core.model.DEFAULT_SEED_COLOR_ARGB
 import net.hordeslop.frankentile.core.model.EditorTabPlacement
+import net.hordeslop.frankentile.core.model.MaterialPaletteVariant
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.VisualStyle
@@ -71,6 +74,10 @@ fun FrankenTileTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     visualStyle: VisualStyle = VisualStyle.MODERN,
     systemDark: Boolean = true,
+    materialPaletteVariant: MaterialPaletteVariant = MaterialPaletteVariant.DEFAULT,
+    contrastLevel: ContrastLevel = ContrastLevel.DEFAULT,
+    seedColorArgb: Long = DEFAULT_SEED_COLOR_ARGB,
+    useDynamicColor: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val useDark = when (themeMode) {
@@ -78,7 +85,21 @@ fun FrankenTileTheme(
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
     }
-    val baseSkin = resolveFrankenTileSkin(style = visualStyle, isDark = useDark)
+    val dynamicScheme = if (visualStyle == VisualStyle.MODERN && useDynamicColor) {
+        rememberPlatformDynamicColorScheme(isDark = useDark)
+    } else {
+        null
+    }
+    val baseSkin = remember(visualStyle, useDark, materialPaletteVariant, contrastLevel, seedColorArgb, dynamicScheme) {
+        resolveFrankenTileSkin(
+            style = visualStyle,
+            isDark = useDark,
+            materialPaletteVariant = materialPaletteVariant,
+            contrastLevel = contrastLevel,
+            seedColorArgb = seedColorArgb,
+            dynamicColorScheme = dynamicScheme,
+        )
+    }
     val skin = if (visualStyle == VisualStyle.CLASSIC_WIN32) {
         val win32Font = rememberWin32TahomaFontFamily()
         baseSkin.copy(typography = win32Typography(fontFamily = win32Font))
@@ -87,7 +108,7 @@ fun FrankenTileTheme(
     }
     CompositionLocalProvider(LocalFrankenTileSkin provides skin) {
         MaterialTheme(
-            colorScheme = skin.palette.toMaterialColorScheme(isDark = useDark),
+            colorScheme = skin.materialColorScheme ?: skin.palette.toMaterialColorScheme(isDark = useDark),
             typography = skin.typography,
             content = content,
         )

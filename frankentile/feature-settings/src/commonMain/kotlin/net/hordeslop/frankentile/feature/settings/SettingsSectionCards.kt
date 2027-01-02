@@ -2,11 +2,19 @@
 
 package net.hordeslop.frankentile.feature.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,27 +23,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.model.AppSettings
+import net.hordeslop.frankentile.core.model.CURATED_SEED_COLORS
+import net.hordeslop.frankentile.core.model.ContrastLevel
 import net.hordeslop.frankentile.core.model.EditorColumnLayout
 import net.hordeslop.frankentile.core.model.ExportFormat
+import net.hordeslop.frankentile.core.model.MaterialPaletteVariant
 import net.hordeslop.frankentile.core.model.NavigationLayoutMode
 import net.hordeslop.frankentile.core.model.SaveLocationMode
 import net.hordeslop.frankentile.core.model.ThemeMode
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.VisualStyle
 import net.hordeslop.frankentile.core.model.CONCURRENT_TILES_SLIDER_STEPS
+import net.hordeslop.frankentile.core.model.formatHexSeedColor
 import net.hordeslop.frankentile.core.model.formatPollIntervalSeconds
+import net.hordeslop.frankentile.core.model.parseHexSeedColor
 import net.hordeslop.frankentile.core.model.parsePollIntervalSecondsToMs
 import net.hordeslop.frankentile.core.model.validateMaxConcurrentTilesInput
 import net.hordeslop.frankentile.core.platform.platformArtifactStorageDescription
 import net.hordeslop.frankentile.core.platform.platformKeyStorageNote
 import net.hordeslop.frankentile.ui.design.FtBanner
 import net.hordeslop.frankentile.ui.design.FtButton
+import net.hordeslop.frankentile.ui.design.FtDropdownSelector
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
@@ -48,6 +67,8 @@ import net.hordeslop.frankentile.ui.design.FtSwitchRow
 import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.displayLabel
 import net.hordeslop.frankentile.ui.design.formatBytes
+import net.hordeslop.frankentile.ui.design.platformSupportsDynamicColor
+import net.hordeslop.frankentile.ui.design.wcagContrastRatio
 import kotlin.math.roundToInt
 
 @Composable
@@ -275,6 +296,12 @@ fun AppearanceAndDefaultsSettingsCard(
                 optionLabel = ThemeMode::displayLabel,
                 onSelect = { mode -> onUpdateSettings { it.copy(themeMode = mode) } },
             )
+            if (s.visualStyle == VisualStyle.MODERN) {
+                ModernMaterialPaletteControls(
+                    settings = s,
+                    onUpdateSettings = onUpdateSettings,
+                )
+            }
             FtSwitchRow(
                 label = "Keep screen awake while running",
                 checked = s.keepScreenAwake,
@@ -468,3 +495,130 @@ fun CacheManagementSettingsCard(
         }
     }
 }
+
+@Composable
+private fun ModernMaterialPaletteControls(
+    settings: AppSettings,
+    onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
+) {
+    val skin = LocalFrankenTileSkin.current
+    val supportsDynamicColor = remember { platformSupportsDynamicColor() }
+    var hexDraft by remember(settings.seedColorArgb) {
+        mutableStateOf(formatHexSeedColor(settings.seedColorArgb))
+    }
+    val parsedHex = parseHexSeedColor(hexDraft)
+    val hexInvalid = hexDraft.isNotBlank() && parsedHex == null
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(skin.metrics.controlGap),
+    ) {
+        FtDropdownSelector(
+            label = "Palette Variant",
+            options = MaterialPaletteVariant.entries,
+            selected = settings.materialPaletteVariant,
+            optionLabel = MaterialPaletteVariant::displayLabel,
+            onSelect = { variant ->
+                onUpdateSettings { it.copy(materialPaletteVariant = variant) }
+            },
+        )
+        FtOptionRow(
+            label = "Contrast Level",
+            options = ContrastLevel.entries,
+            selected = settings.contrastLevel,
+            optionLabel = ContrastLevel::displayLabel,
+            onSelect = { contrast ->
+                onUpdateSettings { it.copy(contrastLevel = contrast) }
+            },
+        )
+        if (supportsDynamicColor) {
+            FtSwitchRow(
+                label = "Use Dynamic Color (Material You)",
+                description = "Derives Modern palette accents and surfaces from your Android 12+ wallpaper.",
+                checked = settings.useDynamicColor,
+                onCheckedChange = { enabled ->
+                    onUpdateSettings { it.copy(useDynamicColor = enabled) }
+                },
+            )
+        }
+        if (!supportsDynamicColor || !settings.useDynamicColor) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Seed Color",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CURATED_SEED_COLORS.forEach { preset ->
+                        val isSelected = (settings.seedColorArgb or 0xFF000000L) == preset.argb
+                        val swatchColor = Color(preset.argb.toInt())
+                        val checkColor = if (wcagContrastRatio(Color.White, swatchColor) >= wcagContrastRatio(Color.Black, swatchColor)) {
+                            Color.White
+                        } else {
+                            Color.Black
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(swatchColor)
+                                .border(
+                                    width = if (isSelected) 2.5.dp else 1.dp,
+                                    color = if (isSelected) skin.palette.ink else skin.palette.outline,
+                                    shape = CircleShape,
+                                )
+                                .clickable(role = Role.RadioButton) {
+                                    onUpdateSettings { it.copy(seedColorArgb = preset.argb) }
+                                }
+                                .semantics {
+                                    contentDescription = "Seed color ${preset.name}"
+                                    selected = isSelected
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = skin.icons.check,
+                                    contentDescription = null,
+                                    tint = checkColor,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    FtLabeledField(
+                        label = "Custom Seed Hex",
+                        value = hexDraft,
+                        onValueChange = { hexDraft = it },
+                        placeholder = "#0F766E",
+                        isError = hexInvalid,
+                        supportingText = if (hexInvalid) "Use #RRGGBB hex format." else null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FtOutlinedButton(
+                        label = "Apply",
+                        enabled = parsedHex != null && parsedHex != (settings.seedColorArgb or 0xFF000000L),
+                        onClick = {
+                            val argb = parsedHex ?: return@FtOutlinedButton
+                            hexDraft = formatHexSeedColor(argb)
+                            onUpdateSettings { it.copy(seedColorArgb = argb) }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+

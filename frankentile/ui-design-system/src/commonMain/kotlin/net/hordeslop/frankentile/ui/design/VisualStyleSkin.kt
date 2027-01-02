@@ -19,6 +19,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import net.hordeslop.frankentile.core.model.ContrastLevel
+import net.hordeslop.frankentile.core.model.DEFAULT_SEED_COLOR_ARGB
+import net.hordeslop.frankentile.core.model.MaterialPaletteVariant
 import net.hordeslop.frankentile.core.model.VisualStyle
 import net.hordeslop.frankentile.ui.design.resources.Res
 import net.hordeslop.frankentile.ui.design.resources.wine_tahoma_bold
@@ -119,6 +122,7 @@ data class FrankenTileSkin(
     val typography: Typography,
     val icons: FrankenTileIconSet,
     val renderer: FrankenTileSkinRenderer,
+    val materialColorScheme: ColorScheme? = null,
 )
 
 /** Applies OpenType tabular numerals for aligned dimensions, counts, and kudos readouts. */
@@ -285,16 +289,32 @@ fun FrankenTilePalette.toMaterialColorScheme(isDark: Boolean): ColorScheme = if 
     )
 }
 
-fun modernFrankenTileSkin(isDark: Boolean): FrankenTileSkin = FrankenTileSkin(
-    style = VisualStyle.MODERN,
-    isDark = isDark,
-    palette = if (isDark) ModernDarkPalette else ModernLightPalette,
-    metrics = ModernMetrics,
-    capabilities = ModernCapabilities,
-    typography = modernTypography(),
-    icons = DefaultFrankenTileIcons,
-    renderer = ModernSkinRenderer,
-)
+fun modernFrankenTileSkin(
+    isDark: Boolean,
+    materialPaletteVariant: MaterialPaletteVariant = MaterialPaletteVariant.DEFAULT,
+    contrastLevel: ContrastLevel = ContrastLevel.DEFAULT,
+    seedColorArgb: Long = DEFAULT_SEED_COLOR_ARGB,
+    dynamicColorScheme: ColorScheme? = null,
+): FrankenTileSkin {
+    val generated = generateModernTheme(
+        variant = materialPaletteVariant,
+        contrastLevel = contrastLevel,
+        seedColorArgb = seedColorArgb,
+        isDark = isDark,
+        dynamicColorScheme = dynamicColorScheme,
+    )
+    return FrankenTileSkin(
+        style = VisualStyle.MODERN,
+        isDark = isDark,
+        palette = generated.palette,
+        metrics = ModernMetrics,
+        capabilities = ModernCapabilities,
+        typography = modernTypography(),
+        icons = DefaultFrankenTileIcons,
+        renderer = ModernSkinRenderer,
+        materialColorScheme = generated.colorScheme,
+    )
+}
 
 val Win32LightPalette = FrankenTilePalette(
     windowBackground = Color(0xFFFFFFFF),
@@ -477,8 +497,18 @@ fun win32FrankenTileSkin(isDark: Boolean): FrankenTileSkin = FrankenTileSkin(
 fun resolveFrankenTileSkin(
     style: VisualStyle,
     isDark: Boolean,
+    materialPaletteVariant: MaterialPaletteVariant = MaterialPaletteVariant.DEFAULT,
+    contrastLevel: ContrastLevel = ContrastLevel.DEFAULT,
+    seedColorArgb: Long = DEFAULT_SEED_COLOR_ARGB,
+    dynamicColorScheme: ColorScheme? = null,
 ): FrankenTileSkin = when (style) {
-    VisualStyle.MODERN -> modernFrankenTileSkin(isDark)
+    VisualStyle.MODERN -> modernFrankenTileSkin(
+        isDark = isDark,
+        materialPaletteVariant = materialPaletteVariant,
+        contrastLevel = contrastLevel,
+        seedColorArgb = seedColorArgb,
+        dynamicColorScheme = dynamicColorScheme,
+    )
     VisualStyle.CLASSIC_WIN32 -> win32FrankenTileSkin(isDark)
 }
 
