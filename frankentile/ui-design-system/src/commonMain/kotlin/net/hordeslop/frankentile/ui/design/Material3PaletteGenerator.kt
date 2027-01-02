@@ -69,10 +69,10 @@ fun generateModernTheme(
     val contrastDelta = contrastLevel.level
 
     val targetPrimaryRatio = when (contrastLevel) {
-        ContrastLevel.REDUCED -> 4.5f
+        ContrastLevel.REDUCED -> 4.6f
         ContrastLevel.DEFAULT -> 7.0f
         ContrastLevel.MEDIUM -> 9.0f
-        ContrastLevel.HIGH -> 12.0f
+        ContrastLevel.HIGH -> 12.5f
     }
     val targetSecondaryRatio = when (contrastLevel) {
         ContrastLevel.REDUCED -> 3.8f
@@ -81,13 +81,13 @@ fun generateModernTheme(
         ContrastLevel.HIGH -> 7.5f
     }
     val targetOnAccentRatio = when (contrastLevel) {
-        ContrastLevel.REDUCED -> 4.5f
+        ContrastLevel.REDUCED -> 4.6f
         ContrastLevel.DEFAULT -> 4.6f
         ContrastLevel.MEDIUM -> 6.0f
         ContrastLevel.HIGH -> 7.5f
     }
     val targetContainerTextRatio = when (contrastLevel) {
-        ContrastLevel.REDUCED -> 4.5f
+        ContrastLevel.REDUCED -> 4.6f
         ContrastLevel.DEFAULT -> 5.0f
         ContrastLevel.MEDIUM -> 6.5f
         ContrastLevel.HIGH -> 8.0f
@@ -147,10 +147,28 @@ fun generateModernTheme(
         tertiaryContainerRaw = oklchToColor((containerL - 0.01).coerceIn(0.82, 0.95), (spec.tertiaryChroma * 0.45).coerceAtLeast(0.0), spec.tertiaryHue)
     }
 
-    val rawInk = if (isDark) oklchToColor(0.94, spec.neutralChroma * 0.4, spec.neutralHue)
-    else oklchToColor(0.18, spec.neutralChroma * 0.5, spec.neutralHue)
-    val rawSecondaryInk = if (isDark) oklchToColor(0.75, spec.neutralChroma * 0.6, spec.neutralHue)
-    else oklchToColor(0.42, spec.neutralChroma * 0.6, spec.neutralHue)
+    val rawInkL = when (contrastLevel) {
+        ContrastLevel.REDUCED -> if (isDark) 0.78 else 0.40
+        ContrastLevel.DEFAULT -> if (isDark) 0.91 else 0.22
+        ContrastLevel.MEDIUM -> if (isDark) 0.95 else 0.14
+        ContrastLevel.HIGH -> if (isDark) 0.99 else 0.04
+    }
+    val rawSecondaryInkL = when (contrastLevel) {
+        ContrastLevel.REDUCED -> if (isDark) 0.64 else 0.50
+        ContrastLevel.DEFAULT -> if (isDark) 0.74 else 0.42
+        ContrastLevel.MEDIUM -> if (isDark) 0.80 else 0.34
+        ContrastLevel.HIGH -> if (isDark) 0.88 else 0.24
+    }
+    val rawInk = oklchToColor(
+        rawInkL,
+        spec.neutralChroma * if (isDark) 0.4 else 0.5,
+        spec.neutralHue,
+    )
+    val rawSecondaryInk = oklchToColor(
+        rawSecondaryInkL,
+        spec.neutralChroma * 0.6,
+        spec.neutralHue,
+    )
 
     val ink = ensureContrast(
         fg = ensureContrast(rawInk, windowBg, targetPrimaryRatio, preferLighter = isDark),
