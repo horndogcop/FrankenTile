@@ -42,6 +42,8 @@ import net.hordeslop.frankentile.core.platform.createPlatformClipboardBridge
 import net.hordeslop.frankentile.core.platform.createPlatformClock
 import net.hordeslop.frankentile.core.platform.createPlatformFileBridge
 import net.hordeslop.frankentile.core.platform.createPlatformImageCodec
+import net.hordeslop.frankentile.core.platform.FullscreenController
+import net.hordeslop.frankentile.core.platform.createPlatformFullscreenController
 import net.hordeslop.frankentile.core.platform.createPlatformKeepAwake
 import net.hordeslop.frankentile.core.platform.createPlatformLogger
 import net.hordeslop.frankentile.core.platform.createPlatformSecureKeyStore
@@ -59,6 +61,7 @@ class AppContainer(
     val atomicTextStore: AtomicTextStore = createPlatformAtomicTextStore(),
     val backgroundGuard: BackgroundGuard = createPlatformBackgroundGuard(),
     val keepAwake: KeepAwake = createPlatformKeepAwake(),
+    val fullscreenController: FullscreenController = createPlatformFullscreenController(),
     val clock: PlatformClock = createPlatformClock(),
     val logger: PlatformLogger = createPlatformLogger(),
     val httpClient: HttpClient = createDefaultHordeHttpClient(),

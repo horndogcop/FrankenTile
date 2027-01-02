@@ -166,4 +166,38 @@ class Win32MenuModelTest {
         }
         assertEquals(listOf("Columns: ${EditorColumnLayout.SINGLE_COLUMN.displayLabel()}"), selectedLabels)
     }
+
+    @Test
+    fun viewMenuFullscreenToggleAppearsOnlyWhenSupported() {
+        val unsupported = buildWin32MenuSpecs(
+            destinations = sampleDestinations(),
+            layoutMode = NavigationLayoutMode.ADAPTIVE,
+            quickToggles = Win32MenuQuickToggles(fullscreenSupported = false),
+            onSelectDestinationIndex = {},
+            onSelectLayoutMode = {},
+            onOpenApiKeyDialog = {},
+        )
+        val unsupportedView = unsupported.first { it.label == "View" }
+        assertTrue(unsupportedView.entries.filterIsInstance<Win32MenuEntry.Item>().none { it.label == "Fullscreen" })
+
+        var toggled = false
+        val supported = buildWin32MenuSpecs(
+            destinations = sampleDestinations(),
+            layoutMode = NavigationLayoutMode.ADAPTIVE,
+            quickToggles = Win32MenuQuickToggles(
+                fullscreenSupported = true,
+                isFullscreen = true,
+                onToggleFullscreen = { toggled = true },
+            ),
+            onSelectDestinationIndex = {},
+            onSelectLayoutMode = {},
+            onOpenApiKeyDialog = {},
+        )
+        val supportedView = supported.first { it.label == "View" }
+        val fsItem = supportedView.entries.filterIsInstance<Win32MenuEntry.Item>().single { it.label == "Fullscreen" }
+        val role = assertIs<Win32MenuItemRole.Toggle>(fsItem.role)
+        assertTrue(role.checked)
+        fsItem.onClick()
+        assertTrue(toggled)
+    }
 }

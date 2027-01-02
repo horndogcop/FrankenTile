@@ -214,6 +214,18 @@ fun FrankenTileApp(
             container.settingsStore.update(transform)
         }
     }
+    val isFullscreen by container.fullscreenController.isFullscreen.collectAsState()
+    var fullscreenError by remember { mutableStateOf<String?>(null) }
+    val toggleFullscreen: () -> Unit = {
+        scope.launch {
+            fullscreenError = null
+            container.fullscreenController.toggle().onFailure { t ->
+                val message = "Could not toggle fullscreen: ${t.message ?: "Blocked by browser."}"
+                fullscreenError = message
+                activeToastMessage = message
+            }
+        }
+    }
     val settingsUiState = SettingsUiState(
         settings = settings,
         apiKeyInput = controller.storedApiKey,
@@ -224,6 +236,9 @@ fun FrankenTileApp(
         supportsCustomDirectoryPicker = container.fileBridge.supportsCustomDirectoryPicker,
         supportsNoMediaOption = container.fileBridge.supportsNoMediaOption,
         supportsPhotosLibraryExport = container.fileBridge.supportsPhotosLibraryExport,
+        supportsFullscreen = container.fullscreenController.isSupported,
+        isFullscreen = isFullscreen,
+        fullscreenError = fullscreenError,
         isVerifying = controller.settingsVerifying,
         apiKeyStatusMessage = controller.apiKeyStatus,
         apiKeyErrorMessage = controller.apiKeyError,
@@ -238,12 +253,15 @@ fun FrankenTileApp(
         historyThumbnails = settings.showHistoryThumbnails,
         keepScreenAwake = settings.keepScreenAwake,
         editorColumnLayout = settings.editorColumnLayout,
+        fullscreenSupported = container.fullscreenController.isSupported,
+        isFullscreen = isFullscreen,
         onSelectThemeMode = { mode -> updateSettings { it.copy(themeMode = mode) } },
         onSelectVisualStyle = { style -> updateSettings { it.copy(visualStyle = style) } },
         onToggleTabbedEditor = { enabled -> updateSettings { it.copy(editorTabbedLayout = enabled) } },
         onTogglePinJobControls = { enabled -> updateSettings { it.copy(pinJobControlsToBottom = enabled) } },
         onToggleHistoryThumbnails = { enabled -> updateSettings { it.copy(showHistoryThumbnails = enabled) } },
         onToggleKeepScreenAwake = { enabled -> updateSettings { it.copy(keepScreenAwake = enabled) } },
+        onToggleFullscreen = toggleFullscreen,
         onSelectEditorColumnLayout = { cols -> updateSettings { it.copy(editorColumnLayout = cols) } },
         onOpenPreferencesDialog = { controller.showPreferencesDialog = true },
     )
@@ -420,6 +438,7 @@ fun FrankenTileApp(
                             onUpdateSettings = updateSettings,
                             onPickCustomDirectory = controller::pickCustomSaveDirectory,
                             onClearCustomDirectory = controller::clearCustomSaveDirectory,
+                            onToggleFullscreen = toggleFullscreen,
                             onRefreshCacheSize = {
                                 scope.launch {
                                     controller.refreshCacheBytes()

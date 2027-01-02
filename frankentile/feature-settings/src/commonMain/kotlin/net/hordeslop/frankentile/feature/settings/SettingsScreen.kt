@@ -66,6 +66,9 @@ data class SettingsUiState(
     val supportsCustomDirectoryPicker: Boolean = false,
     val supportsNoMediaOption: Boolean = false,
     val supportsPhotosLibraryExport: Boolean = false,
+    val supportsFullscreen: Boolean = false,
+    val isFullscreen: Boolean = false,
+    val fullscreenError: String? = null,
     val isVerifying: Boolean = false,
     val apiKeyStatusMessage: String? = null,
     val apiKeyErrorMessage: String? = null,
@@ -83,6 +86,7 @@ fun SettingsScreen(
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onPickCustomDirectory: () -> Unit = {},
     onClearCustomDirectory: () -> Unit = {},
+    onToggleFullscreen: () -> Unit = {},
     onRefreshCacheSize: () -> Unit,
     onPurgeUnusedCache: () -> Unit,
     onClearAllCache: () -> Unit,
@@ -126,6 +130,7 @@ fun SettingsScreen(
             onUpdateSettings = onUpdateSettings,
             onPickCustomDirectory = onPickCustomDirectory,
             onClearCustomDirectory = onClearCustomDirectory,
+            onToggleFullscreen = onToggleFullscreen,
         )
     }
 

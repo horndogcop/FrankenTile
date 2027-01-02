@@ -97,12 +97,15 @@ data class Win32MenuQuickToggles(
     val historyThumbnails: Boolean = true,
     val keepScreenAwake: Boolean = true,
     val editorColumnLayout: EditorColumnLayout = EditorColumnLayout.ADAPTIVE,
+    val fullscreenSupported: Boolean = false,
+    val isFullscreen: Boolean = false,
     val onSelectThemeMode: (ThemeMode) -> Unit = {},
     val onSelectVisualStyle: (VisualStyle) -> Unit = {},
     val onToggleTabbedEditor: (Boolean) -> Unit = {},
     val onTogglePinJobControls: (Boolean) -> Unit = {},
     val onToggleHistoryThumbnails: (Boolean) -> Unit = {},
     val onToggleKeepScreenAwake: (Boolean) -> Unit = {},
+    val onToggleFullscreen: () -> Unit = {},
     val onSelectEditorColumnLayout: (EditorColumnLayout) -> Unit = {},
     val onOpenPreferencesDialog: () -> Unit = {},
 )
@@ -223,6 +226,15 @@ fun buildWin32MenuSpecs(
                         onClick = { quickToggles.onToggleKeepScreenAwake(!quickToggles.keepScreenAwake) },
                     ),
                 )
+                if (quickToggles.fullscreenSupported) {
+                    add(
+                        Win32MenuEntry.Item(
+                            label = "Fullscreen",
+                            role = Win32MenuItemRole.Toggle(checked = quickToggles.isFullscreen),
+                            onClick = quickToggles.onToggleFullscreen,
+                        ),
+                    )
+                }
                 add(Win32MenuEntry.Separator)
                 NavigationLayoutMode.entries.forEach { mode ->
                     add(

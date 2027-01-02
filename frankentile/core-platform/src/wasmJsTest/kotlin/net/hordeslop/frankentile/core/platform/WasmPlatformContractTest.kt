@@ -372,4 +372,15 @@ class WasmPlatformContractTest {
             assertEquals(1, jsGetIdbMockOpenCount())
         }
     }
+
+    @Test
+    fun wasmFullscreenControllerDegradesGracefullyWhenUnsupportedOrInactive() = runTest {
+        val controller = createPlatformFullscreenController()
+        assertFalse(controller.isFullscreen.value)
+        // Exiting while not fullscreen must succeed safely without throwing.
+        assertTrue(controller.exit().isSuccess)
+        if (!controller.isSupported) {
+            assertTrue(controller.enter().isFailure)
+        }
+    }
 }

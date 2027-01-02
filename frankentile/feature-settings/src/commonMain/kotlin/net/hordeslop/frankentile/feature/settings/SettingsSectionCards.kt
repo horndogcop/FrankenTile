@@ -250,6 +250,7 @@ fun AppearanceAndDefaultsSettingsCard(
     onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     onPickCustomDirectory: () -> Unit = {},
     onClearCustomDirectory: () -> Unit = {},
+    onToggleFullscreen: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val s = settings
@@ -307,6 +308,17 @@ fun AppearanceAndDefaultsSettingsCard(
                 checked = s.keepScreenAwake,
                 onCheckedChange = { checked -> onUpdateSettings { it.copy(keepScreenAwake = checked) } },
             )
+            if (state.supportsFullscreen) {
+                FtSwitchRow(
+                    label = "Fullscreen",
+                    description = "Uses the browser Fullscreen API (press Esc to exit).",
+                    checked = state.isFullscreen,
+                    onCheckedChange = { onToggleFullscreen() },
+                )
+                if (!state.fullscreenError.isNullOrBlank()) {
+                    FtBanner(message = state.fullscreenError, isError = true)
+                }
+            }
             FtSwitchRow(
                 label = "Pin job controls to bottom of Editor",
                 description = "Keeps the progress bar and action buttons anchored at the bottom while scrolling.",
