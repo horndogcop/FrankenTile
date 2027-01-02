@@ -21,6 +21,22 @@ internal data class PreviewViewportState(
     val percentLabel: String
         get() = "${(scale * 100f).roundToInt()}%"
 
+    /**
+     * Calculates the effective zoom scale relative to the image's native pixel resolution
+     * before stretch-to-fit sizing inside the preview well.
+     */
+    fun effectiveScale(contentWidth: Int, nativeWidth: Int): Float {
+        if (contentWidth <= 0 || nativeWidth <= 0) return scale
+        return (contentWidth.toFloat() * scale) / nativeWidth.toFloat()
+    }
+
+    /**
+     * Formatted percentage readout representing physical zoom relative to the image's
+     * native pixel dimensions (100% = 1:1 native pixels).
+     */
+    fun effectivePercentLabel(contentWidth: Int, nativeWidth: Int): String =
+        "${(effectiveScale(contentWidth, nativeWidth) * 100f).roundToInt()}%"
+
     fun clamped(viewportSize: IntSize): PreviewViewportState {
         val safeScale = scale.coerceIn(MIN_PREVIEW_ZOOM, MAX_PREVIEW_ZOOM)
         if (safeScale <= MIN_PREVIEW_ZOOM + 0.001f || viewportSize.width <= 0 || viewportSize.height <= 0) {

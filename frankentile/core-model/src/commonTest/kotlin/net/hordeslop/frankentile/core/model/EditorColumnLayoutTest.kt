@@ -26,24 +26,40 @@ class EditorColumnLayoutTest {
     }
 
     @Test
-    fun softThresholdSticksNearEdgesAndCollapsesWhenOvershot() {
-        val mid = assertIs<EditorSplitDragResult.SplitUpdate>(stepEditorSplitDrag(0.5f, 0.1f))
+    fun softThresholdAllowsContinuousDragPast25PercentAndCollapsesOnRelease() {
+        val mid = stepEditorSplitDrag(0.5f, 0.1f)
         assertEquals(0.6f, mid.displayFraction, 0.0001f)
+        assertFalse(mid.inCollapseZone)
         assertFalse(mid.stuckAtEdge)
+        val updateMid = assertIs<EditorSplitDragResult.SplitUpdate>(resolveEditorSplitRelease(mid.displayFraction))
+        assertEquals(0.6f, updateMid.displayFraction, 0.0001f)
 
-        val stickLeft = assertIs<EditorSplitDragResult.SplitUpdate>(stepEditorSplitDrag(0.20f, -0.10f))
-        assertEquals(EDITOR_SPLIT_SOFT_LOW, stickLeft.displayFraction, 0.0001f)
-        assertTrue(stickLeft.stuckAtEdge)
+        // Dragging past 0.25 moves smoothly but flags collapse zone
+        val pastLeft = stepEditorSplitDrag(0.30f, -0.10f)
+        assertEquals(0.20f, pastLeft.displayFraction, 0.0001f)
+        assertTrue(pastLeft.inCollapseZone)
+        assertTrue(pastLeft.stuckAtEdge)
+        assertIs<EditorSplitDragResult.CollapseToSingleColumn>(resolveEditorSplitRelease(pastLeft.displayFraction))
 
-        val collapseLeft = stepEditorSplitDrag(stickLeft.rawFraction, -0.06f)
-        assertIs<EditorSplitDragResult.CollapseToSingleColumn>(collapseLeft)
+        // Dragging back inside 25%..75% clears collapse zone and preserves two-column mode
+        val backToSafe = stepEditorSplitDrag(pastLeft.displayFraction, 0.15f)
+        assertEquals(0.35f, backToSafe.displayFraction, 0.0001f)
+        assertFalse(backToSafe.inCollapseZone)
+        assertIs<EditorSplitDragResult.SplitUpdate>(resolveEditorSplitRelease(backToSafe.displayFraction))
 
-        val stickRight = assertIs<EditorSplitDragResult.SplitUpdate>(stepEditorSplitDrag(0.80f, 0.10f))
-        assertEquals(EDITOR_SPLIT_SOFT_HIGH, stickRight.displayFraction, 0.0001f)
-        assertTrue(stickRight.stuckAtEdge)
+        // Dragging past 0.75 moves smoothly and collapses on release
+        val pastRight = stepEditorSplitDrag(0.70f, 0.10f)
+        assertEquals(0.80f, pastRight.displayFraction, 0.0001f)
+        assertTrue(pastRight.inCollapseZone)
+        assertIs<EditorSplitDragResult.CollapseToSingleColumn>(resolveEditorSplitRelease(pastRight.displayFraction))
 
-        val collapseRight = stepEditorSplitDrag(stickRight.rawFraction, 0.06f)
-        assertIs<EditorSplitDragResult.CollapseToSingleColumn>(collapseRight)
+        // Extreme overshoot clamps visually inside 0.05..0.95 while staying in collapse zone
+        val clampedLow = stepEditorSplitDrag(0.10f, -0.50f)
+        assertEquals(EDITOR_SPLIT_MIN_DRAG_FRACTION, clampedLow.displayFraction, 0.0001f)
+        assertTrue(clampedLow.inCollapseZone)
+        val clampedHigh = stepEditorSplitDrag(0.90f, 0.50f)
+        assertEquals(EDITOR_SPLIT_MAX_DRAG_FRACTION, clampedHigh.displayFraction, 0.0001f)
+        assertTrue(clampedHigh.inCollapseZone)
     }
 
     @Test

@@ -10,8 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.mohamedrejeb.calf.core.LocalPlatformContext
 import com.mohamedrejeb.calf.io.getName
@@ -20,6 +23,7 @@ import com.mohamedrejeb.calf.picker.FilePickerFileType
 import com.mohamedrejeb.calf.picker.FilePickerSelectionMode
 import com.mohamedrejeb.calf.picker.rememberFilePickerLauncher
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.EditorColumnLayout
@@ -46,6 +50,7 @@ import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.LocalWin32MenuQuickToggles
 import net.hordeslop.frankentile.ui.design.ProvideWin32WindowFocusState
 import net.hordeslop.frankentile.ui.design.Win32MenuQuickToggles
+import net.hordeslop.frankentile.ui.design.FtToastOverlay
 import net.hordeslop.frankentile.ui.design.dismissKeyboardOnTap
 import net.hordeslop.frankentile.ui.design.formatBytes
 import net.hordeslop.frankentile.ui.design.formatDecimal
@@ -74,6 +79,14 @@ fun FrankenTileApp(
     val settings by container.settingsStore.settings.collectAsState(initial = AppSettings())
     val jobs by container.jobRepository.jobs.collectAsState(initial = emptyList())
     val activeJobState by container.jobOrchestrator.activeJobState.collectAsState()
+    var activeToastMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(activeToastMessage) {
+        if (activeToastMessage != null) {
+            delay(4500L)
+            activeToastMessage = null
+        }
+    }
 
     // Keep synchronous settings cache in sync for KtorHordeClient providers.
     LaunchedEffect(settings) {
@@ -330,6 +343,7 @@ fun FrankenTileApp(
                                 updateSettings { it.copy(editorSplitFraction = frac) }
                             },
                             onCollapseToSingleColumn = { toastMsg ->
+                                activeToastMessage = toastMsg
                                 controller.editorStatus = toastMsg
                                 updateSettings { it.copy(editorColumnLayout = EditorColumnLayout.SINGLE_COLUMN) }
                             },
@@ -460,6 +474,14 @@ fun FrankenTileApp(
                 onDismiss = { controller.showPreferencesDialog = false },
             )
         }
+                    val toast = activeToastMessage
+                    if (toast != null) {
+                        FtToastOverlay(
+                            message = toast,
+                            onDismiss = { activeToastMessage = null },
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                        )
+                    }
             }
         }
     }

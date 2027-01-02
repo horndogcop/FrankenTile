@@ -182,6 +182,12 @@ internal fun EditorPreviewCard(
             EditorPreviewLayer.COMPARE -> if (isCompareReady) outputBitmap else null
         }
 
+        val isOutput = previewLayer == EditorPreviewLayer.OUTPUT || previewLayer == EditorPreviewLayer.COMPARE
+        val nativeWidth = (if (isOutput) job.plan.outputWidth else job.plan.sourceWidth)
+            .takeIf { it > 0 }
+            ?: (bitmapToShow?.width ?: 0)
+        val effectiveZoomLabel = viewportState.effectivePercentLabel(contentSize.width, nativeWidth)
+
         val previewMaxHeight = rememberPreviewMaxHeightDp(heightFraction = 0.50f, minDp = 220.dp)
         val previewWellBlock: @Composable (Modifier) -> Unit = { wellMod ->
             FtPreviewWell(
@@ -191,7 +197,7 @@ internal fun EditorPreviewCard(
                     .onSizeChanged { outerSize = it }
                     .semantics {
                         contentDescription = "Tile preview canvas showing ${previewLayer.label}"
-                        stateDescription = "Zoom ${viewportState.percentLabel}"
+                        stateDescription = "Zoom $effectiveZoomLabel"
                     }
                 .pointerInput(Unit) {
                     detectTransformGestures { centroid, pan, zoom, _ ->
@@ -249,7 +255,6 @@ internal fun EditorPreviewCard(
                 },
         ) {
             if (bitmapToShow != null) {
-                val isOutput = previewLayer == EditorPreviewLayer.OUTPUT || previewLayer == EditorPreviewLayer.COMPARE
                 Box(
                     modifier = Modifier
                         .aspectRatio(aspect, matchHeightConstraintsFirst = false)
@@ -482,11 +487,11 @@ internal fun EditorPreviewCard(
                 enabled = bitmapToShow != null && viewportState.scale > MIN_PREVIEW_ZOOM + 0.001f,
             )
             Text(
-                text = viewportState.percentLabel,
+                text = effectiveZoomLabel,
                 style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
                 color = skin.palette.ink,
                 modifier = Modifier.semantics {
-                    contentDescription = "Preview zoom level ${viewportState.percentLabel}"
+                    contentDescription = "Preview zoom level $effectiveZoomLabel"
                 },
             )
             FtIconButton(

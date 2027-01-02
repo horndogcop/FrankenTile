@@ -101,8 +101,10 @@ enum class EditorColumnLayout {
 const val EDITOR_TWO_COLUMN_BREAKPOINT_DP: Float = 840f
 const val DEFAULT_WIN32_EDITOR_SPLIT_FRACTION: Float = 1.3f / 2.3f
 const val DEFAULT_MODERN_EDITOR_SPLIT_FRACTION: Float = 1.35f / 2.35f
-const val EDITOR_SPLIT_SOFT_LOW: Float = 0.14f
-const val EDITOR_SPLIT_SOFT_HIGH: Float = 0.86f
+const val EDITOR_SPLIT_SOFT_LOW: Float = 0.25f
+const val EDITOR_SPLIT_SOFT_HIGH: Float = 0.75f
+const val EDITOR_SPLIT_MIN_DRAG_FRACTION: Float = 0.05f
+const val EDITOR_SPLIT_MAX_DRAG_FRACTION: Float = 0.95f
 const val EDITOR_SPLIT_DETENT_OVERSHOOT: Float = 0.08f
 
 /** Unified adaptive two-column resolution shared by Modern and Classic Win32 skins. */
@@ -118,40 +120,46 @@ sealed interface EditorSplitDragResult {
         val displayFraction: Float,
         val rawFraction: Float,
         val stuckAtEdge: Boolean,
+        val inCollapseZone: Boolean = stuckAtEdge,
     ) : EditorSplitDragResult
 
     data object CollapseToSingleColumn : EditorSplitDragResult
 }
 
 /**
- * Advances the Editor column split without a hard blocking wall.
- * Near either edge ([EDITOR_SPLIT_SOFT_LOW] / [EDITOR_SPLIT_SOFT_HIGH]), the divider sticks
- * for [EDITOR_SPLIT_DETENT_OVERSHOOT] so users can temporarily expand either pane nearly full
- * width; continuing past that detent collapses the workspace to [EditorColumnLayout.SINGLE_COLUMN].
+ * Advances the Editor column split continuously across the workspace.
+ * When dragged past the 25% threshold ([EDITOR_SPLIT_SOFT_LOW] / [EDITOR_SPLIT_SOFT_HIGH]),
+ * [EditorSplitDragResult.SplitUpdate.inCollapseZone] is set to true to show collapse feedback,
+ * while continuing to move the divider smoothly without blocking. Snapping to
+ * [EditorColumnLayout.SINGLE_COLUMN] happens on release via [resolveEditorSplitRelease].
  */
-fun stepEditorSplitDrag(currentRaw: Float, deltaFraction: Float): EditorSplitDragResult {
-    val raw = currentRaw + deltaFraction
-    val collapseLow = EDITOR_SPLIT_SOFT_LOW - EDITOR_SPLIT_DETENT_OVERSHOOT
-    val collapseHigh = EDITOR_SPLIT_SOFT_HIGH + EDITOR_SPLIT_DETENT_OVERSHOOT
-    return when {
-        raw < collapseLow || raw > collapseHigh -> EditorSplitDragResult.CollapseToSingleColumn
-        raw < EDITOR_SPLIT_SOFT_LOW -> EditorSplitDragResult.SplitUpdate(
-            displayFraction = EDITOR_SPLIT_SOFT_LOW,
-            rawFraction = raw,
-            stuckAtEdge = true,
-        )
-        raw > EDITOR_SPLIT_SOFT_HIGH -> EditorSplitDragResult.SplitUpdate(
-            displayFraction = EDITOR_SPLIT_SOFT_HIGH,
-            rawFraction = raw,
-            stuckAtEdge = true,
-        )
-        else -> EditorSplitDragResult.SplitUpdate(
-            displayFraction = raw,
-            rawFraction = raw,
+fun stepEditorSplitDrag(currentRaw: Float, deltaFraction: Float): EditorSplitDragResult.SplitUpdate {
+    val raw = (currentRaw + deltaFraction).coerceIn(EDITOR_SPLIT_MIN_DRAG_FRACTION, EDITOR_SPLIT_MAX_DRAG_FRACTION)
+    val inCollapseZone = raw < EDITOR_SPLIT_SOFT_LOW || raw > EDITOR_SPLIT_SOFT_HIGH
+    return EditorSplitDragResult.SplitUpdate(
+        displayFraction = raw,
+        rawFraction = raw,
+        stuckAtEdge = inCollapseZone,
+        inCollapseZone = inCollapseZone,
+    )
+}
+
+/**
+ * Resolves the final state of an Editor column split gesture upon release.
+ * Snaps to [EditorSplitDragResult.CollapseToSingleColumn] if released in the collapse zone
+ * (< 25% or > 75%), or commits the split fraction if released within the safe two-column range.
+ */
+fun resolveEditorSplitRelease(finalFraction: Float): EditorSplitDragResult =
+    if (finalFraction < EDITOR_SPLIT_SOFT_LOW || finalFraction > EDITOR_SPLIT_SOFT_HIGH) {
+        EditorSplitDragResult.CollapseToSingleColumn
+    } else {
+        EditorSplitDragResult.SplitUpdate(
+            displayFraction = finalFraction,
+            rawFraction = finalFraction,
             stuckAtEdge = false,
+            inCollapseZone = false,
         )
     }
-}
 
 fun editorCollapsedToastMessage(isWin32: Boolean): String = if (isWin32) {
     "Switched to single-column layout. Re-enable two-column mode in the View menu."
