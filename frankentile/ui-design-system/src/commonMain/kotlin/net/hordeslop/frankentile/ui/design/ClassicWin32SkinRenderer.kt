@@ -867,8 +867,6 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         tickValues: List<Float>,
     ) {
         val palette = LocalFrankenTileSkin.current.palette
-        val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
-        val isWarning = feedbackSeverity == ConfigFeedbackSeverity.WARNING
 
         Column(
             modifier = modifier.fillMaxWidth(),
@@ -878,9 +876,12 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                 text = label,
                 style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
                 color = palette.ink,
+                maxLines = 1,
             )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 30.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -899,50 +900,15 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     snapStops = snapStops,
                     tickValues = tickValues,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width((fieldWidthDp ?: 68).dp)
-                            .heightIn(min = 24.dp)
-                            .background(palette.windowBackground)
-                            .then(
-                                if (isError) {
-                                    Modifier.border(1.dp, palette.failed).padding(1.dp)
-                                } else {
-                                    Modifier.win32SunkenBevel(palette)
-                                },
-                            )
-                            .padding(horizontal = 5.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.CenterStart,
-                    ) {
-                        BasicTextField(
-                            value = valueText,
-                            onValueChange = onValueTextChange,
-                            singleLine = true,
-                            textStyle = win32TextStyle(
-                                color = palette.ink,
-                                fontSize = 11.sp,
-                                lineHeight = 14.sp,
-                                tabularNumerals = true,
-                            ),
-                            cursorBrush = SolidColor(palette.ink),
-                            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .semantics { contentDescription = "$label manual input" },
-                        )
-                    }
-                    if (unitLabel.isNotBlank()) {
-                        Text(
-                            text = unitLabel,
-                            style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
-                            color = palette.secondaryInk,
-                        )
-                    }
-                }
+                Win32NumericInputBox(
+                    valueText = valueText,
+                    onValueTextChange = onValueTextChange,
+                    unitLabel = unitLabel,
+                    isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR,
+                    keyboardType = keyboardType,
+                    widthDp = fieldWidthDp ?: 68,
+                    contentDesc = "$label manual input",
+                )
             }
             if (quickPresets.isNotEmpty() && onSelectPreset != null) {
                 OptionRow(
@@ -954,26 +920,147 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     presentation = OptionPresentation.TOGGLE_BUTTONS,
                 )
             }
-            if (!feedbackMessage.isNullOrBlank()) {
-                val msgColor = when (feedbackSeverity) {
-                    ConfigFeedbackSeverity.ERROR -> palette.failed
-                    ConfigFeedbackSeverity.WARNING -> palette.warning
-                    ConfigFeedbackSeverity.NONE -> palette.secondaryInk
-                }
+            Win32NumericFeedbackText(
+                feedbackSeverity = feedbackSeverity,
+                feedbackMessage = feedbackMessage,
+            )
+        }
+    }
+
+    @Composable
+    override fun CompactNumericField(
+        label: String,
+        valueText: String,
+        onValueTextChange: (String) -> Unit,
+        modifier: Modifier,
+        unitLabel: String,
+        feedbackSeverity: ConfigFeedbackSeverity,
+        feedbackMessage: String?,
+        keyboardType: KeyboardType,
+        fieldWidthDp: Int?,
+    ) {
+        val palette = LocalFrankenTileSkin.current.palette
+        val boxWidthDp = fieldWidthDp ?: 68
+
+        Column(
+            modifier = modifier.widthIn(min = boxWidthDp.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                color = palette.ink,
+                maxLines = 1,
+                softWrap = false,
+            )
+            // Keep the 30dp minimum row height matching Slider so adjacent numeric boxes align horizontally.
+            Row(
+                modifier = Modifier.heightIn(min = 30.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Win32NumericInputBox(
+                    valueText = valueText,
+                    onValueTextChange = onValueTextChange,
+                    unitLabel = unitLabel,
+                    isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR,
+                    keyboardType = keyboardType,
+                    widthDp = boxWidthDp,
+                    contentDesc = label,
+                )
+            }
+            Win32NumericFeedbackText(
+                feedbackSeverity = feedbackSeverity,
+                feedbackMessage = feedbackMessage,
+                modifier = Modifier.widthIn(max = boxWidthDp.dp),
+            )
+        }
+    }
+
+    @Composable
+    private fun Win32NumericInputBox(
+        valueText: String,
+        onValueTextChange: (String) -> Unit,
+        unitLabel: String,
+        isError: Boolean,
+        keyboardType: KeyboardType,
+        widthDp: Int,
+        contentDesc: String,
+    ) {
+        val palette = LocalFrankenTileSkin.current.palette
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(widthDp.dp)
+                    .heightIn(min = 24.dp)
+                    .background(palette.windowBackground)
+                    .then(
+                        if (isError) {
+                            Modifier.border(1.dp, palette.failed).padding(1.dp)
+                        } else {
+                            Modifier.win32SunkenBevel(palette)
+                        },
+                    )
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = valueText,
+                    onValueChange = onValueTextChange,
+                    singleLine = true,
+                    textStyle = win32TextStyle(
+                        color = palette.ink,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
+                        tabularNumerals = true,
+                    ),
+                    cursorBrush = SolidColor(palette.ink),
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = contentDesc },
+                )
+            }
+            if (unitLabel.isNotBlank()) {
                 Text(
-                    text = feedbackMessage,
-                    style = win32TextStyle(fontSize = 10.sp, lineHeight = 13.sp),
-                    color = msgColor,
-                    modifier = if (isError || isWarning) {
-                        Modifier.semantics {
-                            liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
-                        }
-                    } else {
-                        Modifier
-                    },
+                    text = unitLabel,
+                    style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                    color = palette.secondaryInk,
                 )
             }
         }
+    }
+
+    @Composable
+    private fun Win32NumericFeedbackText(
+        feedbackSeverity: ConfigFeedbackSeverity,
+        feedbackMessage: String?,
+        modifier: Modifier = Modifier,
+    ) {
+        if (feedbackMessage.isNullOrBlank()) return
+        val palette = LocalFrankenTileSkin.current.palette
+        val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
+        val isWarning = feedbackSeverity == ConfigFeedbackSeverity.WARNING
+        val msgColor = when (feedbackSeverity) {
+            ConfigFeedbackSeverity.ERROR -> palette.failed
+            ConfigFeedbackSeverity.WARNING -> palette.warning
+            ConfigFeedbackSeverity.NONE -> palette.secondaryInk
+        }
+        Text(
+            text = feedbackMessage,
+            style = win32TextStyle(fontSize = 10.sp, lineHeight = 13.sp),
+            color = msgColor,
+            modifier = if (isError || isWarning) {
+                modifier.semantics {
+                    liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
+                }
+            } else {
+                modifier
+            },
+        )
     }
 
     /** Classic Win32 ComboBox: sunken display well + docked raised 18dp square ▼ button. */

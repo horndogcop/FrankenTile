@@ -363,6 +363,35 @@ fun FtSliderNumericField(
     )
 }
 
+/**
+ * Compact labeled numeric input styled to match [FtSliderNumericField] header placement, vertical
+ * alignment, and box dimensions across both Modern and Classic Win32 skins.
+ */
+@Composable
+fun FtCompactNumericField(
+    label: String,
+    valueText: String,
+    onValueTextChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    unitLabel: String = "",
+    feedbackSeverity: ConfigFeedbackSeverity = ConfigFeedbackSeverity.NONE,
+    feedbackMessage: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Number,
+    fieldWidthDp: Int? = null,
+) {
+    LocalFrankenTileSkin.current.renderer.CompactNumericField(
+        label = label,
+        valueText = valueText,
+        onValueTextChange = onValueTextChange,
+        modifier = modifier,
+        unitLabel = unitLabel,
+        feedbackSeverity = feedbackSeverity,
+        feedbackMessage = feedbackMessage,
+        keyboardType = keyboardType,
+        fieldWidthDp = fieldWidthDp,
+    )
+}
+
 @Composable
 fun FtDropdownTrigger(
     isExpanded: Boolean,

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -53,6 +52,7 @@ import net.hordeslop.frankentile.core.model.validateStepsInput
 import net.hordeslop.frankentile.core.model.validateTileSizeInput
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
+import net.hordeslop.frankentile.ui.design.FtCompactNumericField
 import net.hordeslop.frankentile.ui.design.FtDropdownSelector
 import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
@@ -361,8 +361,8 @@ internal fun ModeConfigCard(
 
                 val stepsFeedback = validateStepsInput(stepsText)
                 val cfgFeedback = validateCfgScaleInput(cfgText)
-                val cfgInvalid = cfgFeedback.severity == ConfigFeedbackSeverity.ERROR
                 val isWin32Skin = LocalFrankenTileSkin.current.capabilities.usesBeveledBorders
+                val numericFieldWidthDp = if (isWin32Skin) 64 else 80
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -390,15 +390,15 @@ internal fun ModeConfigCard(
                         feedbackSeverity = stepsFeedback.severity,
                         feedbackMessage = stepsFeedback.message,
                         steps = IMG2IMG_STEPS_SLIDER_STEPS,
-                        fieldWidthDp = if (isWin32Skin) 44 else 72,
+                        fieldWidthDp = numericFieldWidthDp,
                         modifier = Modifier
                             .weight(1f)
                             .onFocusChanged { stepsFocused = it.hasFocus },
                     )
-                    FtLabeledField(
+                    FtCompactNumericField(
                         label = "CFG Scale",
-                        value = cfgText,
-                        onValueChange = { raw ->
+                        valueText = cfgText,
+                        onValueTextChange = { raw ->
                             cfgText = raw
                             val check = validateCfgScaleInput(raw)
                             val parsed = check.parsedValue
@@ -406,12 +406,11 @@ internal fun ModeConfigCard(
                                 onUpdateMode(mode.copy(cfgScale = parsed.toFloat()))
                             }
                         },
+                        feedbackSeverity = cfgFeedback.severity,
+                        feedbackMessage = if (cfgFeedback.severity == ConfigFeedbackSeverity.ERROR) cfgFeedback.message else null,
                         keyboardType = KeyboardType.Decimal,
-                        isError = cfgInvalid,
-                        supportingText = if (cfgInvalid) cfgFeedback.message else null,
-                        modifier = Modifier
-                            .width(if (isWin32Skin) 84.dp else 108.dp)
-                            .onFocusChanged { cfgFocused = it.hasFocus },
+                        fieldWidthDp = numericFieldWidthDp,
+                        modifier = Modifier.onFocusChanged { cfgFocused = it.hasFocus },
                     )
                 }
 
