@@ -227,7 +227,7 @@ class ModelContractsTest {
         assertEquals(4.0, defaults.resolveInitialTileConfig().scaleFactor)
 
         val customMode = UpscaleModeConfig.Img2Img(
-            model = "EpicRealism",
+            models = listOf("EpicRealism"),
             prompt = "crisp texture",
             negativePrompt = "blurry",
             denoisingStrength = 0.25f,

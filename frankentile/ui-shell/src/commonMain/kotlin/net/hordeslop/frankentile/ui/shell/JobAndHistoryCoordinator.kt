@@ -429,7 +429,7 @@ internal class JobAndHistoryCoordinator(
             }
             val remotePre = i2iMode.preUpscale as? PreUpscaleConfig.RemoteAlchemist
             val workerMaxDim = container.hordeClient.fetchWorkerMaxI2iDimension(
-                model = i2iMode.model,
+                models = i2iMode.effectiveModels(),
                 trustedWorkers = settings.trustedWorkers,
             ).getOrNull()
             val fullCacheEntry = if (activeJob != null && remotePre != null) {

@@ -38,11 +38,11 @@ import kotlin.test.assertEquals
 @OptIn(ExperimentalTestApi::class)
 class I2iModelDropdownTriggerUiTest {
 
-    private fun sampleJob(modelName: String): JobRecord = JobRecord(
+    private fun sampleJob(models: List<String>): JobRecord = JobRecord(
         id = JobId("i2i-model-trigger-job"),
         title = "i2i Trigger Job",
         status = JobStatus.IDLE,
-        mode = UpscaleModeConfig.Img2Img(model = modelName),
+        mode = UpscaleModeConfig.Img2Img(models = models),
         plan = TilePlan(
             sourceWidth = 512,
             sourceHeight = 512,
@@ -74,21 +74,21 @@ class I2iModelDropdownTriggerUiTest {
     )
 
     @Test
-    fun win32ClosedTriggerContainsOnlySelectedModelAndRelocatesMetadata() = runComposeUiTest {
+    fun win32ClosedTriggerContainsOnlySelectedModelAndSupportsMultiToggle() = runComposeUiTest {
         val skin = win32FrankenTileSkin(isDark = false)
-        var pickedModel: String? = null
+        var pickedModels: List<String> = emptyList()
         setContent {
             CompositionLocalProvider(LocalFrankenTileSkin provides skin) {
                 Box(modifier = Modifier.size(960.dp, 960.dp)) {
                     EditorScreen(
                         state = EditorUiState(
-                            activeJob = sampleJob("AlbedoBase XL"),
+                            activeJob = sampleJob(listOf("AlbedoBase XL")),
                             availableModels = sampleModels(),
                         ),
                         onPickImage = {},
                         onLoadSyntheticSample = {},
                         onUpdateJobConfig = { mode, _ ->
-                            pickedModel = (mode as? UpscaleModeConfig.Img2Img)?.model
+                            pickedModels = (mode as? UpscaleModeConfig.Img2Img)?.effectiveModels().orEmpty()
                         },
                         onStartUpscale = {},
                         onPause = {},
@@ -106,13 +106,13 @@ class I2iModelDropdownTriggerUiTest {
         }
 
         onNodeWithText("Upscale Mode").performClick()
-        val trigger = onNodeWithContentDescription("Select i2i model, current: AlbedoBase XL")
+        val trigger = onNodeWithContentDescription("Select i2i models, current: AlbedoBase XL")
         trigger.performScrollTo()
         trigger.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList))
         trigger.assertTextEquals("AlbedoBase XL")
         onNodeWithTag("i2i_model_modern_chevron", useUnmergedTree = true).assertDoesNotExist()
 
-        onNodeWithText("i2i Model · 2 compatible").performScrollTo().assertIsDisplayed()
+        onNodeWithText("i2i Models · 2 compatible").performScrollTo().assertIsDisplayed()
         onNodeWithText("0w (offline) · SDXL · 1024px").performScrollTo().assertIsDisplayed()
         onNodeWithText("No active workers online; jobs will wait until a worker supports this model.")
             .performScrollTo()
@@ -120,18 +120,19 @@ class I2iModelDropdownTriggerUiTest {
 
         trigger.performScrollTo().performClick()
         onNodeWithText("Deliberate").performClick()
-        assertEquals("Deliberate", pickedModel)
+        assertEquals(listOf("AlbedoBase XL", "Deliberate"), pickedModels)
+        onNodeWithText("Done").performClick()
     }
 
     @Test
-    fun modernClosedTriggerKeepsSingleChevronAndCleanText() = runComposeUiTest {
+    fun modernClosedTriggerShowsMultiSummaryAndSingleChevron() = runComposeUiTest {
         val skin = modernFrankenTileSkin(isDark = false)
         setContent {
             CompositionLocalProvider(LocalFrankenTileSkin provides skin) {
                 Box(modifier = Modifier.size(960.dp, 960.dp)) {
                     EditorScreen(
                         state = EditorUiState(
-                            activeJob = sampleJob("Deliberate"),
+                            activeJob = sampleJob(listOf("AlbedoBase XL", "Deliberate")),
                             availableModels = sampleModels(),
                         ),
                         onPickImage = {},
@@ -152,11 +153,12 @@ class I2iModelDropdownTriggerUiTest {
             }
         }
 
-        val trigger = onNodeWithContentDescription("Select i2i model, current: Deliberate")
+        val expectedLabel = "2 selected · AlbedoBase XL…"
+        val trigger = onNodeWithContentDescription("Select i2i models, current: $expectedLabel")
         trigger.performScrollTo()
         trigger.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList))
-        trigger.assertTextEquals("Deliberate")
+        trigger.assertTextEquals(expectedLabel)
         onNodeWithTag("i2i_model_modern_chevron", useUnmergedTree = true).assertExists()
-        onNodeWithText("4w · SD 1.5 · 512px").performScrollTo().assertIsDisplayed()
+        onNodeWithText("4w total across 2 models · SDXL, SD 1.5").performScrollTo().assertIsDisplayed()
     }
 }

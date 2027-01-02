@@ -102,7 +102,12 @@ fun buildExportSettingsJson(
         }
         is UpscaleModeConfig.Img2Img -> {
             putStr("mode", "img2img")
-            putStr("model", mode.model)
+            val activeModels = mode.effectiveModels()
+            if (activeModels.isNotEmpty()) {
+                putStr("model", activeModels.first())
+                val encodedModels = activeModels.joinToString(",") { "\"${escapeJsonAscii(it)}\"" }
+                putRaw("models", "[$encodedModels]")
+            }
             if (mode.prompt.isNotBlank()) putStr("prompt", mode.prompt)
             if (mode.negativePrompt.isNotBlank()) putStr("negativePrompt", mode.negativePrompt)
             putRaw("denoisingStrength", mode.denoisingStrength.toString())

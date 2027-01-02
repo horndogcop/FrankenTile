@@ -220,17 +220,18 @@ internal fun ModeConfigCard(
                     }
                 }
 
-                val selectedModelInfo = remember(availableModels, mode.model) {
-                    availableModels.firstOrNull { it.name == mode.model }
+                val activeModels = remember(mode.models) { mode.effectiveModels() }
+                val selectedModelInfos = remember(availableModels, activeModels) {
+                    val byName = availableModels.associateBy { it.name }
+                    activeModels.mapNotNull { byName[it] }
                 }
 
                 SearchableI2iModelDropdown(
-                    selectedModelName = mode.model,
+                    selectedModels = activeModels,
                     allModels = availableModels,
                     isLoadingModels = isLoadingModels,
-                    onSelectModel = { picked ->
-                        val cleaned = picked.trim().ifEmpty { "stable_diffusion" }
-                        onUpdateMode(mode.copy(model = cleaned))
+                    onUpdateModels = { updated ->
+                        onUpdateMode(mode.withModels(updated))
                     },
                 )
 
@@ -247,20 +248,28 @@ internal fun ModeConfigCard(
                 }
 
                 val keepDisabled = LocalFrankenTileSkin.current.capabilities.keepDisabledActionsVisible
-                val compatibleModel = selectedModelInfo?.takeIf { it.supportsImg2Img && !it.inpaintingOnly }
-                val compatibilityIssues = compatibleModel
-                    ?.let { HordeModelCompatibility.checkCompatibilityIssues(mode, it) }
-                    .orEmpty()
-                if (selectedModelInfo != null && compatibleModel == null) {
+                val incompatibleModels = selectedModelInfos.filter { !it.supportsImg2Img || it.inpaintingOnly }
+                val compatibleModels = selectedModelInfos.filter { it.supportsImg2Img && !it.inpaintingOnly }
+                val commonRequirements = HordeModelCompatibility.lowestCommonRequirements(compatibleModels)
+                val compatibilityIssues = HordeModelCompatibility.checkCompatibilityIssues(mode, compatibleModels)
+                if (incompatibleModels.isNotEmpty()) {
+                    val names = incompatibleModels.joinToString(", ") { "'${it.name}'" }
                     FtBanner(
-                        message = "'${selectedModelInfo.name}' does not support maskless img2img on AI Horde. Select an i2i-compatible model.",
+                        message = "$names ${if (incompatibleModels.size == 1) "does" else "do"} not support maskless img2img on AI Horde. Remove incompatible models.",
                         isError = true,
                     )
-                } else if (compatibleModel != null) {
-                    val reqSummary = HordeModelCompatibility.formatRequirementsSummary(compatibleModel.requirements)
-                    if (reqSummary != null) {
+                }
+                if (compatibleModels.isNotEmpty()) {
+                    val reqSummary = HordeModelCompatibility.formatRequirementsSummary(commonRequirements)
+                    if (reqSummary != null && compatibleModels.size == 1) {
                         Text(
                             text = "Model restrictions: $reqSummary",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else if (reqSummary != null) {
+                        Text(
+                            text = "Combined restrictions: $reqSummary",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -269,14 +278,14 @@ internal fun ModeConfigCard(
                         FtBanner(message = compatibilityIssues.joinToString(" "))
                     }
                 }
-                val canApplyLimits = compatibleModel != null && compatibilityIssues.isNotEmpty()
+                val canApplyLimits = compatibleModels.isNotEmpty() && compatibilityIssues.isNotEmpty()
                 if (canApplyLimits || keepDisabled) {
                     FtOutlinedButton(
                         label = "Apply Model Limits",
                         enabled = canApplyLimits,
                         onClick = {
-                            val targetModel = compatibleModel ?: return@FtOutlinedButton
-                            val clamped = HordeModelCompatibility.clampToModelRequirements(mode, targetModel)
+                            if (compatibleModels.isEmpty()) return@FtOutlinedButton
+                            val clamped = HordeModelCompatibility.clampToModelRequirements(mode, compatibleModels)
                             stepsText = clamped.steps.toString()
                             cfgText = formatDecimal(clamped.cfgScale.toDouble(), 1)
                             onUpdateMode(clamped)

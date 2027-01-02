@@ -327,7 +327,7 @@ private fun HistoryJobCard(
     val pending = job.tiles.values.count { it.status == TileStatus.PENDING }
     val modeLabel = when (val m = job.mode) {
         is UpscaleModeConfig.Alchemist -> "Alchemist · ${m.upscaler.apiName} (${formatScaleFactor(m.scaleFactor)})"
-        is UpscaleModeConfig.Img2Img -> "Img2Img · ${m.model} (${formatScaleFactor(m.scaleFactor)})"
+        is UpscaleModeConfig.Img2Img -> "Img2Img · ${m.formatModelsSummary()} (${formatScaleFactor(m.scaleFactor)})"
     }
     val originalName = job.originalFileName?.takeIf { it.isNotBlank() && it != job.title }
     val cacheKey = job.thumbnailBlobKey ?: job.sourceBlobKey

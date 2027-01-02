@@ -22,6 +22,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import net.hordeslop.frankentile.core.model.AlchemistExtraForm
 import net.hordeslop.frankentile.core.model.AlchemistUpscaler
 import net.hordeslop.frankentile.core.model.FrankenTileError
+import net.hordeslop.frankentile.core.model.HordeModelInfo
+import net.hordeslop.frankentile.core.model.HordeModelRequirements
 import net.hordeslop.frankentile.core.model.HordeTaskId
 import net.hordeslop.frankentile.core.model.InterrogationState
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
@@ -252,7 +254,7 @@ class HordeClientFunctionalTest {
         }
 
         val mode = UpscaleModeConfig.Img2Img(
-            model = "EpicRealism",
+            models = listOf("EpicRealism"),
             prompt = "crisp photograph",
             negativePrompt = "blurry",
             denoisingStrength = 0.25f,
@@ -569,7 +571,7 @@ class HordeClientFunctionalTest {
         assertEquals(2f, dreamshaper.requirements?.cfgScale)
         assertEquals(listOf("k_dpmpp_sde"), dreamshaper.requirements?.samplers)
 
-        val mode = UpscaleModeConfig.Img2Img(model = "DreamShaper XL", steps = 20, cfgScale = 7.0f)
+        val mode = UpscaleModeConfig.Img2Img(models = listOf("DreamShaper XL"), steps = 20, cfgScale = 7.0f)
         val issues = HordeModelCompatibility.checkCompatibilityIssues(mode, dreamshaper)
         assertEquals(2, issues.size)
         val clamped = HordeModelCompatibility.clampToModelRequirements(mode, dreamshaper)
@@ -905,5 +907,75 @@ class HordeClientFunctionalTest {
         assertEquals(512, client.fetchWorkerMaxI2iDimension("DreamShaper XL", trustedWorkers = true).getOrThrow())
         assertNull(client.fetchWorkerMaxI2iDimension("NonExistentModel", trustedWorkers = false).getOrThrow())
         assertEquals(1, workerFetches, "Worker cap queries within TTL should reuse cached /workers list")
+    }
+
+    @Test
+    fun submitAndDryRunSendMultiModelArray() = runTest {
+        val bodies = mutableListOf<String>()
+        val engine = MockEngine { request ->
+            val body = readBody(request)
+            bodies.add(body)
+            val parsed = testJson.parseToJsonElement(body).jsonObject
+            val dryRun = parsed["dry_run"]?.jsonPrimitive?.boolean == true
+            if (dryRun) {
+                respond(
+                    """{"kudos":8.0,"resolved":{"models":["EpicRealism","Deliberate"],"params":{"width":512,"height":512}}}""",
+                    HttpStatusCode.OK,
+                    jsonHeaders(),
+                )
+            } else {
+                respond("""{"id":"multi-1"}""", HttpStatusCode.Accepted, jsonHeaders())
+            }
+        }
+        val mode = UpscaleModeConfig.Img2Img(
+            models = listOf("EpicRealism", "Deliberate", "EpicRealism", " "),
+            prompt = "crisp",
+        )
+        val client = createClient(engine)
+        client.estimateI2iCost("key", 512, 512, mode).getOrThrow()
+        client.submitImg2Img("key", "AAAA", 512, 512, mode, "1", false, true).getOrThrow()
+
+        val dryRunModels = testJson.parseToJsonElement(bodies[0]).jsonObject["models"]!!
+            .jsonArray.map { it.jsonPrimitive.content }
+        val submitModels = testJson.parseToJsonElement(bodies[1]).jsonObject["models"]!!
+            .jsonArray.map { it.jsonPrimitive.content }
+        assertEquals(listOf("EpicRealism", "Deliberate"), dryRunModels)
+        assertEquals(listOf("EpicRealism", "Deliberate"), submitModels)
+    }
+
+    @Test
+    fun lowestCommonRequirementsAggregatesBoundsAndFlagsConflicts() {
+        val modelA = HordeModelInfo(
+            name = "Model A",
+            workerCount = 3,
+            requirements = HordeModelRequirements(minSteps = 10, maxSteps = 30, minCfgScale = 4.0f, maxCfgScale = 8.0f),
+        )
+        val modelB = HordeModelInfo(
+            name = "Model B",
+            workerCount = 5,
+            requirements = HordeModelRequirements(minSteps = 15, maxSteps = 25, minCfgScale = 5.0f, maxCfgScale = 7.0f),
+        )
+        assertEquals(8, HordeModelCompatibility.aggregateWorkerCount(listOf(modelA, modelB)))
+        val common = HordeModelCompatibility.lowestCommonRequirements(listOf(modelA, modelB))!!
+        assertEquals(15, common.minSteps)
+        assertEquals(25, common.maxSteps)
+        assertEquals(5.0f, common.minCfgScale)
+        assertEquals(7.0f, common.maxCfgScale)
+
+        val outOfBounds = UpscaleModeConfig.Img2Img(models = listOf("Model A", "Model B"), steps = 40, cfgScale = 10.0f)
+        val issues = HordeModelCompatibility.checkCompatibilityIssues(outOfBounds, listOf(modelA, modelB))
+        assertEquals(2, issues.size)
+        val clamped = HordeModelCompatibility.clampToModelRequirements(outOfBounds, listOf(modelA, modelB))
+        assertEquals(25, clamped.steps)
+        assertEquals(7.0f, clamped.cfgScale)
+        assertTrue(HordeModelCompatibility.checkCompatibilityIssues(clamped, listOf(modelA, modelB)).isEmpty())
+
+        val conflictModel = HordeModelInfo(
+            name = "Fast Turbo",
+            workerCount = 2,
+            requirements = HordeModelRequirements(minSteps = 2, maxSteps = 6),
+        )
+        val conflictIssues = HordeModelCompatibility.checkCompatibilityIssues(outOfBounds, listOf(modelB, conflictModel))
+        assertTrue(conflictIssues.any { it.contains("conflicting step limits") })
     }
 }

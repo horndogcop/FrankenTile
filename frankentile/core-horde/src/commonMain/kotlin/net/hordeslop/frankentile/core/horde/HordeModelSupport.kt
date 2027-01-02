@@ -145,31 +145,105 @@ object HordeModelCompatibility {
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
+    fun aggregateWorkerCount(models: List<HordeModelInfo>): Int =
+        models.sumOf { it.workerCount }
+
+    /**
+     * Computes the safest lowest-common-denominator parameter requirements across [models].
+     * Minimum bounds take the highest floor and maximum bounds take the lowest ceiling so
+     * a single request payload satisfies every selected model whenever an intersection exists.
+     */
+    fun lowestCommonRequirements(models: List<HordeModelInfo>): HordeModelRequirements? {
+        val reqs = models.mapNotNull { it.requirements }
+        if (reqs.isEmpty()) return null
+        val minSteps = reqs.mapNotNull { it.minSteps }.maxOrNull()
+        val maxSteps = reqs.mapNotNull { it.maxSteps }.minOrNull()
+        val fixedCfgs = reqs.mapNotNull { it.cfgScale }
+        val minCfgScale = reqs.mapNotNull { it.minCfgScale ?: it.cfgScale }.maxOrNull()
+        val maxCfgScale = reqs.mapNotNull { it.maxCfgScale ?: it.cfgScale }.minOrNull()
+        val agreedCfg = when {
+            fixedCfgs.size == reqs.size && fixedCfgs.isNotEmpty() &&
+                fixedCfgs.all { kotlin.math.abs(it - fixedCfgs.first()) <= 0.05f } -> fixedCfgs.first()
+            fixedCfgs.size == 1 && reqs.size == 1 -> fixedCfgs.first()
+            else -> null
+        }
+        val clipSkips = reqs.mapNotNull { it.clipSkip }.distinct()
+        val clipSkip = clipSkips.singleOrNull()
+        val samplerLists = reqs.map { it.samplers }.filter { it.isNotEmpty() }
+        val samplers = if (samplerLists.isEmpty()) {
+            emptyList()
+        } else {
+            samplerLists.reduce { acc, next -> acc.intersect(next.toSet()).toList() }
+        }
+        val schedulerLists = reqs.map { it.schedulers }.filter { it.isNotEmpty() }
+        val schedulers = if (schedulerLists.isEmpty()) {
+            emptyList()
+        } else {
+            schedulerLists.reduce { acc, next -> acc.intersect(next.toSet()).toList() }
+        }
+        return HordeModelRequirements(
+            minSteps = minSteps,
+            maxSteps = maxSteps,
+            cfgScale = agreedCfg,
+            minCfgScale = if (agreedCfg == null) minCfgScale else null,
+            maxCfgScale = if (agreedCfg == null) maxCfgScale else null,
+            clipSkip = clipSkip,
+            samplers = samplers,
+            schedulers = schedulers,
+        ).takeIf {
+            it.minSteps != null ||
+                it.maxSteps != null ||
+                it.cfgScale != null ||
+                it.minCfgScale != null ||
+                it.maxCfgScale != null ||
+                it.clipSkip != null ||
+                it.samplers.isNotEmpty() ||
+                it.schedulers.isNotEmpty()
+        }
+    }
+
     fun checkCompatibilityIssues(
         mode: UpscaleModeConfig.Img2Img,
         model: HordeModelInfo?,
+    ): List<String> = checkCompatibilityIssues(mode, listOfNotNull(model))
+
+    fun checkCompatibilityIssues(
+        mode: UpscaleModeConfig.Img2Img,
+        models: List<HordeModelInfo>,
     ): List<String> {
-        val req = model?.requirements ?: return emptyList()
+        val req = lowestCommonRequirements(models) ?: return emptyList()
         val minSteps = req.minSteps
         val maxSteps = req.maxSteps
         val cfgScale = req.cfgScale
         val minCfgScale = req.minCfgScale
         val maxCfgScale = req.maxCfgScale
+        val isMulti = models.size > 1
+        val scopeLabel = if (isMulti) "selected models" else "model"
         return buildList {
-            if (minSteps != null && mode.steps < minSteps) {
-                add("Steps (${mode.steps}) below model minimum ($minSteps).")
-            }
-            if (maxSteps != null && mode.steps > maxSteps) {
-                add("Steps (${mode.steps}) above model maximum ($maxSteps).")
+            if (minSteps != null && maxSteps != null && minSteps > maxSteps) {
+                add("Selected models have conflicting step limits (min $minSteps > max $maxSteps).")
+            } else {
+                if (minSteps != null && mode.steps < minSteps) {
+                    add("Steps (${mode.steps}) below $scopeLabel minimum ($minSteps).")
+                }
+                if (maxSteps != null && mode.steps > maxSteps) {
+                    add("Steps (${mode.steps}) above $scopeLabel maximum ($maxSteps).")
+                }
             }
             if (cfgScale != null && kotlin.math.abs(mode.cfgScale - cfgScale) > 0.05f) {
-                add("Model recommends CFG ${formatCleanFloat(cfgScale)} (currently ${formatCleanFloat(mode.cfgScale)}).")
+                val verb = if (isMulti) "Selected models recommend" else "Model recommends"
+                add("$verb CFG ${formatCleanFloat(cfgScale)} (currently ${formatCleanFloat(mode.cfgScale)}).")
+            } else if (minCfgScale != null && maxCfgScale != null && minCfgScale > maxCfgScale + 0.05f) {
+                add(
+                    "Selected models have conflicting CFG limits " +
+                        "(min ${formatCleanFloat(minCfgScale)} > max ${formatCleanFloat(maxCfgScale)}).",
+                )
             } else {
-                if (minCfgScale != null && mode.cfgScale < minCfgScale) {
-                    add("CFG (${formatCleanFloat(mode.cfgScale)}) below model minimum (${formatCleanFloat(minCfgScale)}).")
+                if (minCfgScale != null && mode.cfgScale < minCfgScale - 0.05f) {
+                    add("CFG (${formatCleanFloat(mode.cfgScale)}) below $scopeLabel minimum (${formatCleanFloat(minCfgScale)}).")
                 }
-                if (maxCfgScale != null && mode.cfgScale > maxCfgScale) {
-                    add("CFG (${formatCleanFloat(mode.cfgScale)}) above model maximum (${formatCleanFloat(maxCfgScale)}).")
+                if (maxCfgScale != null && mode.cfgScale > maxCfgScale + 0.05f) {
+                    add("CFG (${formatCleanFloat(mode.cfgScale)}) above $scopeLabel maximum (${formatCleanFloat(maxCfgScale)}).")
                 }
             }
         }
@@ -178,8 +252,13 @@ object HordeModelCompatibility {
     fun clampToModelRequirements(
         mode: UpscaleModeConfig.Img2Img,
         model: HordeModelInfo?,
+    ): UpscaleModeConfig.Img2Img = clampToModelRequirements(mode, listOfNotNull(model))
+
+    fun clampToModelRequirements(
+        mode: UpscaleModeConfig.Img2Img,
+        models: List<HordeModelInfo>,
     ): UpscaleModeConfig.Img2Img {
-        val req = model?.requirements ?: return mode
+        val req = lowestCommonRequirements(models) ?: return mode
         val minSteps = req.minSteps
         val maxSteps = req.maxSteps
         val cfgScale = req.cfgScale
@@ -187,16 +266,16 @@ object HordeModelCompatibility {
         val maxCfgScale = req.maxCfgScale
 
         var nextSteps = mode.steps
-        if (minSteps != null && nextSteps < minSteps) nextSteps = minSteps
         if (maxSteps != null && nextSteps > maxSteps) nextSteps = maxSteps
+        if (minSteps != null && nextSteps < minSteps) nextSteps = minSteps
         nextSteps = nextSteps.coerceIn(1, 150)
 
         var nextCfg = cfgScale ?: mode.cfgScale
         if (cfgScale == null) {
-            if (minCfgScale != null && nextCfg < minCfgScale) nextCfg = minCfgScale
             if (maxCfgScale != null && nextCfg > maxCfgScale) nextCfg = maxCfgScale
+            if (minCfgScale != null && nextCfg < minCfgScale) nextCfg = minCfgScale
         }
-        nextCfg = nextCfg.coerceIn(1f, 30f)
+        nextCfg = nextCfg.coerceIn(0f, 30f)
 
         return mode.copy(steps = nextSteps, cfgScale = nextCfg)
     }

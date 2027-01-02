@@ -278,7 +278,7 @@ class PreUpscalePipelineTest {
     fun planPass2DryRunPreviewPredictsResplitTileCountsAndWorkerCaps() {
         val planner = DefaultTilePlanner()
         val mode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             inlineUpscaleFactor = 4.0,
             preUpscale = PreUpscaleConfig.RemoteAlchemist(upscaler = AlchemistUpscaler.REAL_ESRGAN_X4_PLUS),
         )

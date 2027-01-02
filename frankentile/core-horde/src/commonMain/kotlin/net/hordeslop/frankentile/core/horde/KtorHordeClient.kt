@@ -138,6 +138,22 @@ class KtorHordeClient(
         return Result.success(snapped)
     }
 
+    override suspend fun fetchWorkerMaxI2iDimension(
+        models: List<String>,
+        trustedWorkers: Boolean,
+    ): Result<Int?> {
+        val cleanModels = models.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (cleanModels.isEmpty()) return fetchWorkerMaxI2iDimension("", trustedWorkers)
+        if (cleanModels.size == 1) return fetchWorkerMaxI2iDimension(cleanModels.first(), trustedWorkers)
+        val caps = mutableListOf<Int>()
+        for (model in cleanModels) {
+            val result = fetchWorkerMaxI2iDimension(model, trustedWorkers)
+            if (result.isFailure) return result
+            result.getOrNull()?.let(caps::add)
+        }
+        return Result.success(caps.minOrNull())
+    }
+
     private suspend fun getOrFetchWorkers(): Result<List<WorkerSummaryDto>> = workersMutex.withLock {
         val now = nowEpochMillis()
         val cached = cachedWorkers
@@ -179,7 +195,8 @@ class KtorHordeClient(
             applyHordeHeaders(clientAgent, apiKey = apiKey.trim())
             setJsonBody(json, payload)
         }
-        responseMapper.decodeSuccessOrThrow<DryRunResponseDto>(response, contextModel = mode.model).toDomain()
+        val contextModel = mode.effectiveModels().joinToString(", ").ifBlank { "auto" }
+        responseMapper.decodeSuccessOrThrow<DryRunResponseDto>(response, contextModel = contextModel).toDomain()
     }
 
     override suspend fun submitAlchemist(
@@ -277,7 +294,8 @@ class KtorHordeClient(
             applyHordeHeaders(clientAgent, apiKey = apiKey.trim())
             setJsonBody(json, payload)
         }
-        val accepted: AsyncAcceptedDto = responseMapper.decodeSuccessOrThrow(response, contextModel = mode.model)
+        val contextModel = mode.effectiveModels().joinToString(", ").ifBlank { "auto" }
+        val accepted: AsyncAcceptedDto = responseMapper.decodeSuccessOrThrow(response, contextModel = contextModel)
         HordeTaskId(accepted.id)
     }
 

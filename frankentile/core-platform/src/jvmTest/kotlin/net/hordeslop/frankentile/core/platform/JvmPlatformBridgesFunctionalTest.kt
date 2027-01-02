@@ -167,7 +167,7 @@ class JvmPlatformBridgesFunctionalTest {
         )
         val settingsJson = buildExportSettingsJson(
             mode = UpscaleModeConfig.Img2Img(
-                model = "SDXL",
+                models = listOf("SDXL"),
                 prompt = "crisp café landscape",
                 negativePrompt = "blurry",
                 denoisingStrength = 0.4f,

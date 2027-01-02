@@ -54,3 +54,8 @@
 - `rememberWin32TahomaFontFamily()` now memoizes the `FontFamily` with `remember { ... }` instead of reallocating on every recomposition.
 - Audit found **25 raw `TextStyle(...)` / unstyled `Text(...)` sites** in Classic Win32 chrome & controls (`ClassicWin32SkinRenderer`, `Win32Bevels`, `Win32MenuBar`) that omitted `fontFamily`. In particular, both `BasicTextField` inputs (`LabeledField` and `SliderNumericField`) ignored `LocalTextStyle` entirely and rendered in the platform system font instead of Wine Tahoma.
 - All Win32 controls now call `win32TextStyle(...)`, which explicitly reads `LocalFrankenTileSkin.current.typography.bodyMedium.fontFamily`. (`FontFamily.Monospace` in `ThirdPartyLicensesDialog` remains intentional for verbatim license texts.)
+
+## Multi-Model AI Horde `generate/async` Dispatch (#175)
+- `HordeRequestBuilders.buildI2iRequest` submits `models = mode.effectiveModels()` (trimmed, deduplicated list; empty list falls back to AI Horde automatic routing so whichever eligible worker frees up first handles each tile).
+- `KtorHordeClient.fetchWorkerMaxI2iDimension(models, trustedWorkers)` computes the minimum per-model worker cap across all selected models so dual-pass re-split sizing remains safe for every candidate model in the dispatch list.
+- Legacy persisted jobs and settings with `"model": "..."` deserialize seamlessly via `Img2ImgSerializer` (`Img2ImgSurrogate`) into `models = listOf("...")` without requiring a destructive store migration.

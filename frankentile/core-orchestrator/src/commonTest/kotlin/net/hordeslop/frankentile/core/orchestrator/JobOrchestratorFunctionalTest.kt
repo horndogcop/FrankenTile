@@ -646,7 +646,7 @@ class JobOrchestratorFunctionalTest {
     fun badRequest400DoesNotAutoRetrySurfacesErrorAndAllowsRetryAfterChangingParams() = runTest {
         val h = setupHarness(sourceW = 100, sourceH = 100, tileSize = 128, overlap = 0, autoRetry = 2)
         val initial = h.repo.getById(h.jobId)!!
-        val badMode = UpscaleModeConfig.Img2Img(model = "DreamShaper XL", prompt = "")
+        val badMode = UpscaleModeConfig.Img2Img(models = listOf("DreamShaper XL"), prompt = "")
         val badPlan = DefaultTilePlanner().plan(
             sourceWidth = 100,
             sourceHeight = 100,
@@ -692,7 +692,7 @@ class JobOrchestratorFunctionalTest {
         val h = setupHarness(sourceW = 512, sourceH = 512, tileSize = 512, overlap = 0)
         val initial = h.repo.getById(h.jobId)!!
         val mode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "crisp architectural detail",
             inlineUpscaleFactor = 1.5,
         )
@@ -722,7 +722,7 @@ class JobOrchestratorFunctionalTest {
             extraForms = listOf(AlchemistExtraForm.GFPGAN),
         )
         val mode1 = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "crisp",
             inlineUpscaleFactor = 2.5,
             preUpscale = basePre,
@@ -740,7 +740,7 @@ class JobOrchestratorFunctionalTest {
         // Mutate prompt, seed, denoising, model, target scale, mismatch strategy, sharpening -> MUST hit cache.
         val afterRun1 = h.repo.getById(h.jobId)!!
         val mode2 = mode1.copy(
-            model = "AlbedoBase XL",
+            models = listOf("AlbedoBase XL"),
             prompt = "sharper detail",
             sharedSeed = "999",
             denoisingStrength = 0.55f,
@@ -788,7 +788,7 @@ class JobOrchestratorFunctionalTest {
             h.horde.submittedI2iUploads.clear()
             val cur = h.repo.getById(h.jobId)!!
             val mode = UpscaleModeConfig.Img2Img(
-                model = "DreamShaper XL",
+                models = listOf("DreamShaper XL"),
                 prompt = "sharp",
                 inlineUpscaleFactor = 2.5,
                 preUpscale = PreUpscaleConfig.RemoteAlchemist(
@@ -826,7 +826,7 @@ class JobOrchestratorFunctionalTest {
         val initial = h.repo.getById(h.jobId)!!
         val pre = PreUpscaleConfig.RemoteAlchemist(upscaler = AlchemistUpscaler.REAL_ESRGAN_X2_PLUS)
         val mode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "detail",
             inlineUpscaleFactor = 2.0,
             preUpscale = pre,
@@ -863,7 +863,7 @@ class JobOrchestratorFunctionalTest {
 
         // 1. Continuous local filter (Bicubic Catmull-Rom) at exact 2x -> 128x128 with Unsharp Mask.
         val continuousMode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "crisp lines",
             inlineUpscaleFactor = 2.0,
             preUpscale = PreUpscaleConfig.Local(filter = LocalResizeFilter.BICUBIC_CATMULL_ROM),
@@ -882,7 +882,7 @@ class JobOrchestratorFunctionalTest {
         h.horde.submittedI2iUploads.clear()
         h.horde.submittedI2iSizes.clear()
         val pixelArtMode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "pixel crisp",
             inlineUpscaleFactor = 2.5,
             preUpscale = PreUpscaleConfig.Local(
@@ -917,7 +917,7 @@ class JobOrchestratorFunctionalTest {
             reconcileFilter = LocalResizeFilter.BICUBIC_MITCHELL_NETRAVALI,
         )
         val mode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "crisp",
             inlineUpscaleFactor = 2.5,
             preUpscale = pre,
@@ -982,7 +982,7 @@ class JobOrchestratorFunctionalTest {
             extraForms = listOf(AlchemistExtraForm.GFPGAN),
         )
         val mode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "per-tile crisp",
             inlineUpscaleFactor = 2.0,
             preUpscale = pre,
@@ -1036,7 +1036,7 @@ class JobOrchestratorFunctionalTest {
         )
         val initial = h.repo.getById(h.jobId)!!
         val mode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "resplit full source",
             inlineUpscaleFactor = 4.0,
             preUpscale = PreUpscaleConfig.RemoteAlchemist(
@@ -1085,7 +1085,7 @@ class JobOrchestratorFunctionalTest {
         )
         val initial = h.repo.getById(h.jobId)!!
         val mode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "resplit per tile",
             inlineUpscaleFactor = 2.0,
             preUpscale = PreUpscaleConfig.RemoteAlchemist(
@@ -1137,7 +1137,7 @@ class JobOrchestratorFunctionalTest {
         )
         val initial = h.repo.getById(h.jobId)!!
         val mode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "resplit resume safety",
             inlineUpscaleFactor = 4.0,
             preUpscale = PreUpscaleConfig.RemoteAlchemist(
@@ -1200,7 +1200,7 @@ class JobOrchestratorFunctionalTest {
             )
             val initial = h.repo.getById(h.jobId)!!
             val mode = UpscaleModeConfig.Img2Img(
-                model = "DreamShaper XL",
+                models = listOf("DreamShaper XL"),
                 prompt = "resplit mismatch $strategy",
                 inlineUpscaleFactor = 2.0,
                 preUpscale = PreUpscaleConfig.RemoteAlchemist(
@@ -1250,7 +1250,7 @@ class JobOrchestratorFunctionalTest {
         h.horde.workerMaxI2iDimension = 256
         val initial = h.repo.getById(h.jobId)!!
         val mode = UpscaleModeConfig.Img2Img(
-            model = "DreamShaper XL",
+            models = listOf("DreamShaper XL"),
             prompt = "worker cap resplit",
             inlineUpscaleFactor = 4.0,
             preUpscale = PreUpscaleConfig.RemoteAlchemist(

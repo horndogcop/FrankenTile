@@ -70,7 +70,7 @@ internal object HordeRequestBuilders {
             hiresFix = mode.hiresFix,
             hiresFixDenoisingStrength = mode.hiresFixDenoisingStrength.takeIf { mode.hiresFix },
         ),
-        models = listOf(mode.model),
+        models = mode.effectiveModels(),
         nsfw = mode.nsfw,
         censorNsfw = mode.censorNsfw,
         trustedWorkers = trustedWorkers,

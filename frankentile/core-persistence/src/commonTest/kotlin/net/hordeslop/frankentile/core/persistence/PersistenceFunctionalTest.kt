@@ -86,7 +86,7 @@ class PersistenceFunctionalTest {
         val disk = FakeAtomicTextStore()
         val store1 = LocalSettingsStore(disk)
         val savedMode = UpscaleModeConfig.Img2Img(
-            model = "Juggernaut XL",
+            models = listOf("Juggernaut XL"),
             prompt = "highly detailed botanical print",
             negativePrompt = "jpeg artifacts",
             denoisingStrength = 0.3f,

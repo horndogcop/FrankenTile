@@ -86,6 +86,11 @@ interface HordeClient {
         trustedWorkers: Boolean = false,
     ): Result<Int?> = Result.success(null)
 
+    suspend fun fetchWorkerMaxI2iDimension(
+        models: List<String>,
+        trustedWorkers: Boolean = false,
+    ): Result<Int?> = fetchWorkerMaxI2iDimension(models.firstOrNull().orEmpty(), trustedWorkers)
+
     suspend fun estimateI2iCost(
         apiKey: String,
         width: Int,

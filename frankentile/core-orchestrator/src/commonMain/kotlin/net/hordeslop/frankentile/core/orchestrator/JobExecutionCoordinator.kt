@@ -175,7 +175,7 @@ internal class JobExecutionCoordinator(
             DefaultJobOrchestrator.canRunFullSourceAlchemist(preparedSource, fullSourceAlchemistPixelLimit)
         val resolvedWorkerCap = if (remotePre != null && pass2SourceImage == null) {
             maxWorkerI2iDimension
-                ?: hordeClient.fetchWorkerMaxI2iDimension(img2ImgMode.model, settings.trustedWorkers).getOrNull()
+                ?: hordeClient.fetchWorkerMaxI2iDimension(img2ImgMode.effectiveModels(), settings.trustedWorkers).getOrNull()
         } else {
             maxWorkerI2iDimension
         }
