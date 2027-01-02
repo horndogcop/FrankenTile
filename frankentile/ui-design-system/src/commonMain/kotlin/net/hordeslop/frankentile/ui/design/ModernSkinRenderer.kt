@@ -489,18 +489,6 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         tickValues: List<Float>,
     ) {
         val skin = LocalFrankenTileSkin.current
-        val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
-        val isWarning = feedbackSeverity == ConfigFeedbackSeverity.WARNING
-        val fieldColors = when (feedbackSeverity) {
-            ConfigFeedbackSeverity.WARNING -> OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = skin.palette.warning,
-                unfocusedBorderColor = skin.palette.warning,
-                focusedLabelColor = skin.palette.warning,
-                unfocusedLabelColor = skin.palette.warning,
-                cursorColor = skin.palette.warning,
-            )
-            else -> OutlinedTextFieldDefaults.colors()
-        }
         Column(
             modifier = modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -509,6 +497,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 color = skin.palette.secondaryInk,
+                maxLines = 1,
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -530,21 +519,14 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                             stateDescription = "${valueText.ifBlank { "0" }} $unitLabel"
                         },
                 )
-                OutlinedTextField(
-                    value = valueText,
-                    onValueChange = onValueTextChange,
-                    singleLine = true,
-                    isError = isError,
-                    colors = fieldColors,
-                    textStyle = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
-                    suffix = if (unitLabel.isNotBlank()) {
-                        { Text(unitLabel, style = MaterialTheme.typography.labelMedium) }
-                    } else null,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    shape = RoundedCornerShape(skin.metrics.fieldCornerRadius),
-                    modifier = Modifier
-                        .width((fieldWidthDp ?: 120).dp)
-                        .semantics { contentDescription = "$label manual input" },
+                ModernNumericInputBox(
+                    valueText = valueText,
+                    onValueTextChange = onValueTextChange,
+                    unitLabel = unitLabel,
+                    feedbackSeverity = feedbackSeverity,
+                    keyboardType = keyboardType,
+                    widthDp = fieldWidthDp ?: 120,
+                    contentDesc = "$label manual input",
                 )
             }
             if (quickPresets.isNotEmpty() && onSelectPreset != null) {
@@ -557,26 +539,124 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                     presentation = OptionPresentation.TOGGLE_BUTTONS,
                 )
             }
-            if (!feedbackMessage.isNullOrBlank()) {
-                val messageColor = when (feedbackSeverity) {
-                    ConfigFeedbackSeverity.ERROR -> skin.palette.failed
-                    ConfigFeedbackSeverity.WARNING -> skin.palette.warning
-                    ConfigFeedbackSeverity.NONE -> skin.palette.secondaryInk
-                }
-                Text(
-                    text = feedbackMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = messageColor,
-                    modifier = if (isError || isWarning) {
-                        Modifier.semantics {
-                            liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
-                        }
-                    } else {
-                        Modifier
-                    },
-                )
-            }
+            ModernNumericFeedbackText(
+                feedbackSeverity = feedbackSeverity,
+                feedbackMessage = feedbackMessage,
+            )
         }
+    }
+
+    @Composable
+    override fun CompactNumericField(
+        label: String,
+        valueText: String,
+        onValueTextChange: (String) -> Unit,
+        modifier: Modifier,
+        unitLabel: String,
+        feedbackSeverity: ConfigFeedbackSeverity,
+        feedbackMessage: String?,
+        keyboardType: KeyboardType,
+        fieldWidthDp: Int?,
+    ) {
+        val skin = LocalFrankenTileSkin.current
+        val boxWidthDp = fieldWidthDp ?: 80
+        Column(
+            modifier = modifier.widthIn(min = boxWidthDp.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = skin.palette.secondaryInk,
+                maxLines = 1,
+                softWrap = false,
+            )
+            ModernNumericInputBox(
+                valueText = valueText,
+                onValueTextChange = onValueTextChange,
+                unitLabel = unitLabel,
+                feedbackSeverity = feedbackSeverity,
+                keyboardType = keyboardType,
+                widthDp = boxWidthDp,
+                contentDesc = label,
+            )
+            ModernNumericFeedbackText(
+                feedbackSeverity = feedbackSeverity,
+                feedbackMessage = feedbackMessage,
+                modifier = Modifier.widthIn(max = boxWidthDp.dp),
+            )
+        }
+    }
+
+    @Composable
+    private fun ModernNumericInputBox(
+        valueText: String,
+        onValueTextChange: (String) -> Unit,
+        unitLabel: String,
+        feedbackSeverity: ConfigFeedbackSeverity,
+        keyboardType: KeyboardType,
+        widthDp: Int,
+        contentDesc: String,
+    ) {
+        val skin = LocalFrankenTileSkin.current
+        val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
+        val fieldColors = when (feedbackSeverity) {
+            ConfigFeedbackSeverity.WARNING -> OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = skin.palette.warning,
+                unfocusedBorderColor = skin.palette.warning,
+                focusedLabelColor = skin.palette.warning,
+                unfocusedLabelColor = skin.palette.warning,
+                cursorColor = skin.palette.warning,
+            )
+            else -> OutlinedTextFieldDefaults.colors()
+        }
+        OutlinedTextField(
+            value = valueText,
+            onValueChange = onValueTextChange,
+            singleLine = true,
+            isError = isError,
+            colors = fieldColors,
+            textStyle = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
+            suffix = if (unitLabel.isNotBlank()) {
+                { Text(unitLabel, style = MaterialTheme.typography.labelMedium) }
+            } else {
+                null
+            },
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            shape = RoundedCornerShape(skin.metrics.fieldCornerRadius),
+            modifier = Modifier
+                .width(widthDp.dp)
+                .semantics { contentDescription = contentDesc },
+        )
+    }
+
+    @Composable
+    private fun ModernNumericFeedbackText(
+        feedbackSeverity: ConfigFeedbackSeverity,
+        feedbackMessage: String?,
+        modifier: Modifier = Modifier,
+    ) {
+        if (feedbackMessage.isNullOrBlank()) return
+        val skin = LocalFrankenTileSkin.current
+        val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
+        val isWarning = feedbackSeverity == ConfigFeedbackSeverity.WARNING
+        val messageColor = when (feedbackSeverity) {
+            ConfigFeedbackSeverity.ERROR -> skin.palette.failed
+            ConfigFeedbackSeverity.WARNING -> skin.palette.warning
+            ConfigFeedbackSeverity.NONE -> skin.palette.secondaryInk
+        }
+        Text(
+            text = feedbackMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = messageColor,
+            modifier = if (isError || isWarning) {
+                modifier.semantics {
+                    liveRegion = if (isError) LiveRegionMode.Assertive else LiveRegionMode.Polite
+                }
+            } else {
+                modifier
+            },
+        )
     }
 
     @Composable

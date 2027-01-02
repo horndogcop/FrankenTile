@@ -165,6 +165,19 @@ interface FrankenTileSkinRenderer {
     )
 
     @Composable
+    fun CompactNumericField(
+        label: String,
+        valueText: String,
+        onValueTextChange: (String) -> Unit,
+        modifier: Modifier = Modifier,
+        unitLabel: String = "",
+        feedbackSeverity: ConfigFeedbackSeverity = ConfigFeedbackSeverity.NONE,
+        feedbackMessage: String? = null,
+        keyboardType: KeyboardType = KeyboardType.Number,
+        fieldWidthDp: Int? = null,
+    )
+
+    @Composable
     fun DropdownTrigger(
         isExpanded: Boolean,
         contentDescription: String,
