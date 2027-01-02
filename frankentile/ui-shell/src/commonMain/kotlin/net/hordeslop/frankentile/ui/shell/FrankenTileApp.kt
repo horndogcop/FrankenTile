@@ -427,6 +427,14 @@ fun FrankenTileApp(
                     }
                 }
             }
+            val toast = activeToastMessage
+            if (toast != null) {
+                FtToastOverlay(
+                    message = toast,
+                    onDismiss = { activeToastMessage = null },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         }
 
         if (controller.showApiKeyDialog) {
@@ -474,14 +482,6 @@ fun FrankenTileApp(
                 onDismiss = { controller.showPreferencesDialog = false },
             )
         }
-                    val toast = activeToastMessage
-                    if (toast != null) {
-                        FtToastOverlay(
-                            message = toast,
-                            onDismiss = { activeToastMessage = null },
-                            modifier = Modifier.align(Alignment.BottomCenter),
-                        )
-                    }
             }
         }
     }
