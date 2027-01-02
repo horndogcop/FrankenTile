@@ -15,6 +15,77 @@ data class TilingInputFeedback(
     val message: String? = null,
 )
 
+const val OUTPUT_SCALE_SLIDER_MIN: Float = 0.5f
+const val OUTPUT_SCALE_SLIDER_MAX: Float = 4.0f
+const val OUTPUT_SCALE_SLIDER_STEP: Float = 0.25f
+/** Interior stop count between 0.5x and 4.0x in 0.25x increments (14 intervals = 15 stops). */
+const val OUTPUT_SCALE_SLIDER_STEPS: Int = 13
+
+data class OutputScaleInputFeedback(
+    val parsedValue: Double?,
+    val isBlank: Boolean,
+    val isApplicable: Boolean,
+    val severity: ConfigFeedbackSeverity,
+    val message: String? = null,
+)
+
+/** Snaps a slider float value to the nearest 0.25x stop in [0.5, 4.0]. */
+fun snapOutputScaleSlider(raw: Float): Double {
+    val clamped = raw.coerceIn(OUTPUT_SCALE_SLIDER_MIN, OUTPUT_SCALE_SLIDER_MAX)
+    val index = kotlin.math.round((clamped - OUTPUT_SCALE_SLIDER_MIN) / OUTPUT_SCALE_SLIDER_STEP).toInt()
+    val snapped = OUTPUT_SCALE_SLIDER_MIN + (index * OUTPUT_SCALE_SLIDER_STEP)
+    return snapped.toDouble().coerceIn(OUTPUT_SCALE_SLIDER_MIN.toDouble(), OUTPUT_SCALE_SLIDER_MAX.toDouble())
+}
+
+/** Validates custom output scale input for both Alchemist (optional blank) and Img2Img modes. */
+fun validateOutputScaleInput(
+    rawText: String,
+    allowBlank: Boolean = false,
+    blankDescription: String? = null,
+): OutputScaleInputFeedback {
+    val trimmed = rawText.trim()
+    if (trimmed.isEmpty()) {
+        return if (allowBlank) {
+            OutputScaleInputFeedback(
+                parsedValue = null,
+                isBlank = true,
+                isApplicable = true,
+                severity = ConfigFeedbackSeverity.NONE,
+                message = blankDescription,
+            )
+        } else {
+            OutputScaleInputFeedback(
+                parsedValue = null,
+                isBlank = true,
+                isApplicable = false,
+                severity = ConfigFeedbackSeverity.ERROR,
+                message = "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}.",
+            )
+        }
+    }
+    val parsed = trimmed.toDoubleOrNull()
+    if (parsed == null || !parsed.isFinite() || parsed !in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR) {
+        return OutputScaleInputFeedback(
+            parsedValue = parsed,
+            isBlank = false,
+            isApplicable = false,
+            severity = ConfigFeedbackSeverity.ERROR,
+            message = if (allowBlank) {
+                "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}, or leave blank for native scale."
+            } else {
+                "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}."
+            },
+        )
+    }
+    return OutputScaleInputFeedback(
+        parsedValue = parsed,
+        isBlank = false,
+        isApplicable = true,
+        severity = ConfigFeedbackSeverity.NONE,
+        message = null,
+    )
+}
+
 fun validateOverlapInput(rawText: String, tileSize: Int): TilingInputFeedback {
     val maxAllowed = ((tileSize / 2) - 1).coerceAtLeast(0)
     val trimmed = rawText.trim()

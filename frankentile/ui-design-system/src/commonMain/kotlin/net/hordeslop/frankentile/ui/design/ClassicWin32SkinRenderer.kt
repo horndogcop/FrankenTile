@@ -856,6 +856,8 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         onSelectPreset: ((Int) -> Unit)?,
         steps: Int,
         snapStops: List<Float>,
+        keyboardType: KeyboardType,
+        fieldWidthDp: Int?,
     ) {
         val palette = LocalFrankenTileSkin.current.palette
         val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
@@ -895,7 +897,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                 ) {
                     Box(
                         modifier = Modifier
-                            .width(68.dp)
+                            .width((fieldWidthDp ?: 68).dp)
                             .heightIn(min = 24.dp)
                             .background(palette.windowBackground)
                             .then(
@@ -919,7 +921,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                                 tabularNumerals = true,
                             ),
                             cursorBrush = SolidColor(palette.ink),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .semantics { contentDescription = "$label manual input" },

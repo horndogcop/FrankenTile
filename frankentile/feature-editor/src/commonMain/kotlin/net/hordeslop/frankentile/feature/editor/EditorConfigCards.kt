@@ -35,7 +35,13 @@ import net.hordeslop.frankentile.core.model.HordeModelInfo
 import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
+import net.hordeslop.frankentile.core.model.ConfigFeedbackSeverity
+import net.hordeslop.frankentile.core.model.OUTPUT_SCALE_SLIDER_MAX
+import net.hordeslop.frankentile.core.model.OUTPUT_SCALE_SLIDER_MIN
+import net.hordeslop.frankentile.core.model.OUTPUT_SCALE_SLIDER_STEPS
 import net.hordeslop.frankentile.core.model.maxPlannableTileSize
+import net.hordeslop.frankentile.core.model.snapOutputScaleSlider
+import net.hordeslop.frankentile.core.model.validateOutputScaleInput
 import net.hordeslop.frankentile.core.model.validateOverlapInput
 import net.hordeslop.frankentile.core.model.validateTileSizeInput
 import net.hordeslop.frankentile.core.persistence.JobRecord
@@ -111,10 +117,6 @@ internal fun ModeConfigCard(
                         targetScaleDraft = external?.let { formatScaleFactor(it).removeSuffix("×") }.orEmpty()
                     }
                 }
-                val alchemistScaleOptions = remember {
-                    listOf<Double?>(null, 0.5, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0)
-                }
-
                 FtDropdownSelector(
                     label = "Alchemist Upscaler",
                     options = AlchemistUpscaler.entries,
@@ -123,46 +125,47 @@ internal fun ModeConfigCard(
                     onSelect = { onUpdateMode(mode.copy(upscaler = it)) },
                 )
 
-                val currentTarget = mode.targetScaleFactor
-                FtOptionRow(
-                    label = "Target Output Scale (optional)",
-                    options = alchemistScaleOptions,
-                    presentation = OptionPresentation.TOGGLE_BUTTONS,
-                    selected = alchemistScaleOptions.firstOrNull { opt ->
-                        if (opt == null) currentTarget == null
-                        else currentTarget != null && abs(opt - currentTarget) < 1e-4
-                    },
-                    optionLabel = { it?.let(::formatScaleFactor) ?: "Native (${mode.upscaler.scaleFactor}×)" },
-                    onSelect = { chosen ->
-                        targetScaleDraft = chosen?.let { formatScaleFactor(it).removeSuffix("×") }.orEmpty()
-                        onUpdateMode(mode.copy(targetScaleFactor = chosen))
-                    },
+                val alchScaleFeedback = validateOutputScaleInput(
+                    rawText = targetScaleDraft,
+                    allowBlank = true,
+                    blankDescription = "Using native ${mode.upscaler.scaleFactor}× output. Adjust slider or enter a custom scale to resize after upscaling.",
                 )
+                val alchSliderValue = (mode.targetScaleFactor ?: mode.upscaler.scaleFactor.toDouble())
+                    .toFloat()
+                    .coerceIn(OUTPUT_SCALE_SLIDER_MIN, OUTPUT_SCALE_SLIDER_MAX)
 
-                val alchScaleInvalid = targetScaleDraft.isNotBlank() &&
-                    (targetScaleDraft.toDoubleOrNull()?.let { !it.isFinite() || it !in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR } != false)
-                FtLabeledField(
-                    label = "Custom output scale (blank = native ${mode.upscaler.scaleFactor}×)",
-                    value = targetScaleDraft,
-                    onValueChange = { raw ->
+                FtSliderNumericField(
+                    label = "Output Scale Factor",
+                    valueText = targetScaleDraft,
+                    onValueTextChange = { raw ->
                         targetScaleDraft = raw
-                        val trimmed = raw.trim()
-                        if (trimmed.isEmpty()) {
-                            onUpdateMode(mode.copy(targetScaleFactor = null))
-                        } else {
-                            val parsed = trimmed.toDoubleOrNull()
-                            if (parsed != null && parsed.isFinite() && parsed in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR) {
-                                onUpdateMode(mode.copy(targetScaleFactor = parsed))
-                            }
+                        val check = validateOutputScaleInput(raw, allowBlank = true)
+                        if (check.isApplicable) {
+                            onUpdateMode(mode.copy(targetScaleFactor = check.parsedValue))
                         }
                     },
-                    placeholder = "e.g. 1.5, 2.5, 3.0",
+                    sliderValue = alchSliderValue,
+                    sliderRange = OUTPUT_SCALE_SLIDER_MIN..OUTPUT_SCALE_SLIDER_MAX,
+                    onSliderValueChange = { raw ->
+                        val snapped = snapOutputScaleSlider(raw)
+                        targetScaleDraft = formatScaleFactor(snapped).removeSuffix("×")
+                        onUpdateMode(mode.copy(targetScaleFactor = snapped))
+                    },
+                    unitLabel = "×",
+                    feedbackSeverity = alchScaleFeedback.severity,
+                    feedbackMessage = alchScaleFeedback.message,
+                    steps = OUTPUT_SCALE_SLIDER_STEPS,
                     keyboardType = KeyboardType.Decimal,
-                    isError = alchScaleInvalid,
-                    supportingText = if (alchScaleInvalid) {
-                        "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}, or leave blank for native scale."
-                    } else null,
                 )
+                if (mode.targetScaleFactor != null) {
+                    FtOutlinedButton(
+                        label = "Reset to Native (${mode.upscaler.scaleFactor}×)",
+                        onClick = {
+                            targetScaleDraft = ""
+                            onUpdateMode(mode.copy(targetScaleFactor = null))
+                        },
+                    )
+                }
 
                 AlchemistExtraFormsChecklist(
                     title = "Optional Post-Processing Forms",
@@ -375,37 +378,32 @@ internal fun ModeConfigCard(
                         scaleDraft = formatScaleFactor(mode.inlineUpscaleFactor).removeSuffix("×")
                     }
                 }
-                val scaleOptions = remember { listOf(0.5, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0) }
-                val scaleInvalid = scaleDraft.trim().toDoubleOrNull()
-                    ?.let { !it.isFinite() || it !in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR } != false
+                val scaleFeedback = validateOutputScaleInput(scaleDraft, allowBlank = false)
+                val scaleInvalid = scaleFeedback.severity == ConfigFeedbackSeverity.ERROR
 
-                FtOptionRow(
+                FtSliderNumericField(
                     label = "Output Scale Factor",
-                    options = scaleOptions,
-                    presentation = OptionPresentation.TOGGLE_BUTTONS,
-                    selected = scaleOptions.firstOrNull { abs(it - mode.inlineUpscaleFactor) < 1e-4 } ?: -1.0,
-                    optionLabel = ::formatScaleFactor,
-                    onSelect = { chosen ->
-                        scaleDraft = formatScaleFactor(chosen).removeSuffix("×")
-                        onUpdateMode(mode.copy(inlineUpscaleFactor = chosen))
-                    },
-                )
-                FtLabeledField(
-                    label = "Custom scale (${AppSettings.MIN_SCALE_FACTOR}–${AppSettings.MAX_SCALE_FACTOR})",
-                    value = scaleDraft,
-                    onValueChange = { raw ->
+                    valueText = scaleDraft,
+                    onValueTextChange = { raw ->
                         scaleDraft = raw
-                        val parsed = raw.trim().toDoubleOrNull()
-                        if (parsed != null && parsed.isFinite() && parsed in AppSettings.MIN_SCALE_FACTOR..AppSettings.MAX_SCALE_FACTOR) {
+                        val check = validateOutputScaleInput(raw, allowBlank = false)
+                        val parsed = check.parsedValue
+                        if (check.isApplicable && parsed != null) {
                             onUpdateMode(mode.copy(inlineUpscaleFactor = parsed))
                         }
                     },
-                    placeholder = "e.g. 1.5, 2.25, 3.0",
+                    sliderValue = mode.inlineUpscaleFactor.toFloat().coerceIn(OUTPUT_SCALE_SLIDER_MIN, OUTPUT_SCALE_SLIDER_MAX),
+                    sliderRange = OUTPUT_SCALE_SLIDER_MIN..OUTPUT_SCALE_SLIDER_MAX,
+                    onSliderValueChange = { raw ->
+                        val snapped = snapOutputScaleSlider(raw)
+                        scaleDraft = formatScaleFactor(snapped).removeSuffix("×")
+                        onUpdateMode(mode.copy(inlineUpscaleFactor = snapped))
+                    },
+                    unitLabel = "×",
+                    feedbackSeverity = scaleFeedback.severity,
+                    feedbackMessage = scaleFeedback.message,
+                    steps = OUTPUT_SCALE_SLIDER_STEPS,
                     keyboardType = KeyboardType.Decimal,
-                    isError = scaleInvalid,
-                    supportingText = if (scaleInvalid) {
-                        "Enter a number between ${AppSettings.MIN_SCALE_FACTOR} and ${AppSettings.MAX_SCALE_FACTOR}."
-                    } else null,
                 )
                 if (!scaleInvalid) {
                     Text(

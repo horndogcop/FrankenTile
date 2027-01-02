@@ -436,6 +436,8 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         onSelectPreset: ((Int) -> Unit)?,
         steps: Int,
         snapStops: List<Float>,
+        keyboardType: KeyboardType,
+        fieldWidthDp: Int?,
     ) {
         val skin = LocalFrankenTileSkin.current
         val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
@@ -486,10 +488,10 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                     colors = fieldColors,
                     textStyle = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
                     suffix = { Text(unitLabel, style = MaterialTheme.typography.labelMedium) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                     shape = RoundedCornerShape(skin.metrics.fieldCornerRadius),
                     modifier = Modifier
-                        .width(120.dp)
+                        .width((fieldWidthDp ?: 120).dp)
                         .semantics { contentDescription = "$label manual input" },
                 )
             }

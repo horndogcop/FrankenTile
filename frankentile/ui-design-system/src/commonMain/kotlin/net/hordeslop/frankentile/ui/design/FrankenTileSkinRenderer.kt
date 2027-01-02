@@ -158,6 +158,8 @@ interface FrankenTileSkinRenderer {
         onSelectPreset: ((Int) -> Unit)?,
         steps: Int = 0,
         snapStops: List<Float> = emptyList(),
+        keyboardType: KeyboardType = KeyboardType.Number,
+        fieldWidthDp: Int? = null,
     )
 
     @Composable

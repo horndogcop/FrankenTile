@@ -314,6 +314,8 @@ fun FtSliderNumericField(
     onSelectPreset: ((Int) -> Unit)? = null,
     steps: Int = 0,
     snapStops: List<Float> = emptyList(),
+    keyboardType: KeyboardType = KeyboardType.Number,
+    fieldWidthDp: Int? = null,
 ) {
     LocalFrankenTileSkin.current.renderer.SliderNumericField(
         label = label,
@@ -331,6 +333,8 @@ fun FtSliderNumericField(
         onSelectPreset = onSelectPreset,
         steps = steps,
         snapStops = snapStops,
+        keyboardType = keyboardType,
+        fieldWidthDp = fieldWidthDp,
     )
 }
 
