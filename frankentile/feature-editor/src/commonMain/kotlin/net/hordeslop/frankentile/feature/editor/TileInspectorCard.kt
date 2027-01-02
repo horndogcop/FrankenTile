@@ -3,14 +3,17 @@
 package net.hordeslop.frankentile.feature.editor
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -21,11 +24,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import net.hordeslop.frankentile.core.imaging.LocalResampler
 import net.hordeslop.frankentile.core.imaging.PreUpscalePipeline
@@ -40,16 +55,19 @@ import net.hordeslop.frankentile.core.model.runSuspendCatching
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.core.platform.RawPixelImage
 import net.hordeslop.frankentile.ui.design.FtBanner
+import net.hordeslop.frankentile.ui.design.FtDropdownSelector
+import net.hordeslop.frankentile.ui.design.FtIconButton
 import net.hordeslop.frankentile.ui.design.FtKeyValueRow
 import net.hordeslop.frankentile.ui.design.FtLabeledField
-import net.hordeslop.frankentile.ui.design.FtDropdownSelector
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
 import net.hordeslop.frankentile.ui.design.FtProgressBar
 import net.hordeslop.frankentile.ui.design.FtSurfaceCard
 import net.hordeslop.frankentile.ui.design.FtThumbnailWell
-import net.hordeslop.frankentile.ui.design.rememberPreviewMaxHeightDp
+import net.hordeslop.frankentile.ui.design.LocalFrankenTileSkin
 import net.hordeslop.frankentile.ui.design.rawRgbaToImageBitmap
+import net.hordeslop.frankentile.ui.design.rememberPreviewMaxHeightDp
+import net.hordeslop.frankentile.ui.design.withTabularNumerals
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -269,6 +287,10 @@ private fun TilePreviewSection(
     previewMode: TileInspectorPreviewMode,
     onSelectPreviewMode: (TileInspectorPreviewMode) -> Unit,
 ) {
+    val skin = LocalFrankenTileSkin.current
+    var viewportState by remember(tile.id) { mutableStateOf(PreviewViewportState()) }
+    var activeContentSize by remember(tile.id, previewMode) { mutableStateOf(IntSize.Zero) }
+
     val hasPadding = tile.padLeft > 0 || tile.padTop > 0 || tile.padRight > 0 || tile.padBottom > 0
     val sourceCaption = buildString {
         append("Source (${tile.srcWidth}×${tile.srcHeight} px)")
@@ -282,6 +304,22 @@ private fun TilePreviewSection(
         "Upscaled (${tile.targetWidth}×${tile.targetHeight} px)"
     }
 
+    val effectiveMode = if (hasOutputBlob) previewMode else TileInspectorPreviewMode.SOURCE
+    val hasActiveBitmap = when (effectiveMode) {
+        TileInspectorPreviewMode.SOURCE -> sourceBitmap != null
+        TileInspectorPreviewMode.UPSCALED -> outputEntry?.bitmap != null
+        TileInspectorPreviewMode.SIDE_BY_SIDE -> sourceBitmap != null || outputEntry?.bitmap != null
+    }
+    val nativeReferenceWidth = when (effectiveMode) {
+        TileInspectorPreviewMode.UPSCALED -> outputEntry?.width ?: tile.targetWidth
+        else -> tile.srcWidth
+    }
+    val zoomLabel = if (activeContentSize.width > 0 && nativeReferenceWidth > 0) {
+        viewportState.effectivePercentLabel(activeContentSize.width, nativeReferenceWidth)
+    } else {
+        viewportState.percentLabel
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (hasOutputBlob) {
             FtOptionRow(
@@ -293,7 +331,6 @@ private fun TilePreviewSection(
             )
         }
 
-        val effectiveMode = if (hasOutputBlob) previewMode else TileInspectorPreviewMode.SOURCE
         when (effectiveMode) {
             TileInspectorPreviewMode.SOURCE -> {
                 TilePreviewFrame(
@@ -301,6 +338,10 @@ private fun TilePreviewSection(
                     caption = sourceCaption,
                     contentDesc = "Source preview for tile ${tile.id.value}",
                     emptyText = "Source crop unavailable.",
+                    viewportState = viewportState,
+                    onViewportChange = { viewportState = it },
+                    onContentSizeChanged = { activeContentSize = it },
+                    zoomLabel = zoomLabel,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -310,6 +351,10 @@ private fun TilePreviewSection(
                     caption = outputCaption,
                     contentDesc = "Upscaled output preview for tile ${tile.id.value}",
                     emptyText = if (isLoadingOutput) "Loading upscaled tile…" else "Upscaled tile blob unavailable.",
+                    viewportState = viewportState,
+                    onViewportChange = { viewportState = it },
+                    onContentSizeChanged = { activeContentSize = it },
+                    zoomLabel = zoomLabel,
                     isLoading = isLoadingOutput,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -321,6 +366,10 @@ private fun TilePreviewSection(
                         caption = sourceCaption,
                         contentDesc = "Source preview for tile ${tile.id.value}",
                         emptyText = "Source unavailable.",
+                        viewportState = viewportState,
+                        onViewportChange = { viewportState = it },
+                        onContentSizeChanged = { activeContentSize = it },
+                        zoomLabel = zoomLabel,
                         modifier = frameMod,
                     )
                 }
@@ -330,6 +379,10 @@ private fun TilePreviewSection(
                         caption = outputCaption,
                         contentDesc = "Upscaled output preview for tile ${tile.id.value}",
                         emptyText = if (isLoadingOutput) "Loading…" else "Output unavailable.",
+                        viewportState = viewportState,
+                        onViewportChange = { viewportState = it },
+                        onContentSizeChanged = { if (sourceBitmap == null) activeContentSize = it },
+                        zoomLabel = zoomLabel,
                         isLoading = isLoadingOutput,
                         modifier = frameMod,
                     )
@@ -353,6 +406,39 @@ private fun TilePreviewSection(
             }
         }
 
+        val icons = skin.icons
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FtIconButton(
+                icon = icons.remove,
+                contentDescription = "Zoom out tile preview",
+                onClick = { viewportState = viewportState.zoomBy(1f / PREVIEW_ZOOM_STEP, activeContentSize) },
+                enabled = hasActiveBitmap && viewportState.scale > MIN_PREVIEW_ZOOM + 0.001f,
+            )
+            Text(
+                text = zoomLabel,
+                style = MaterialTheme.typography.labelLarge.withTabularNumerals(),
+                color = skin.palette.ink,
+                modifier = Modifier.semantics {
+                    contentDescription = "Tile inspector zoom level $zoomLabel"
+                },
+            )
+            FtIconButton(
+                icon = icons.add,
+                contentDescription = "Zoom in tile preview",
+                onClick = { viewportState = viewportState.zoomBy(PREVIEW_ZOOM_STEP, activeContentSize) },
+                enabled = hasActiveBitmap && viewportState.scale < MAX_PREVIEW_ZOOM - 0.001f,
+            )
+            FtOutlinedButton(
+                label = "Reset",
+                onClick = { viewportState = viewportState.reset() },
+                enabled = viewportState.isZoomed,
+            )
+        }
+
         if (outputLoadError != null) {
             FtBanner(message = outputLoadError, isError = true)
         } else if (!hasOutputBlob && sourceBitmap != null) {
@@ -371,9 +457,20 @@ private fun TilePreviewFrame(
     caption: String,
     contentDesc: String,
     emptyText: String,
+    viewportState: PreviewViewportState,
+    onViewportChange: (PreviewViewportState) -> Unit,
+    onContentSizeChanged: (IntSize) -> Unit,
+    zoomLabel: String,
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
 ) {
+    var contentSize by remember { mutableStateOf(IntSize.Zero) }
+    var outerSize by remember { mutableStateOf(IntSize.Zero) }
+    val latestViewport by rememberUpdatedState(viewportState)
+    val latestContentSize by rememberUpdatedState(contentSize)
+    val latestOuterSize by rememberUpdatedState(outerSize)
+    val latestOnViewportChange by rememberUpdatedState(onViewportChange)
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -382,15 +479,113 @@ private fun TilePreviewFrame(
         FtThumbnailWell(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 220.dp, max = tilePreviewMaxHeight),
+                .heightIn(min = 220.dp, max = tilePreviewMaxHeight)
+                .clipToBounds()
+                .onSizeChanged { outerSize = it }
+                .semantics {
+                    contentDescription = "$contentDesc viewport"
+                    stateDescription = "Zoom $zoomLabel"
+                }
+                .pointerInput(bitmap != null) {
+                    if (bitmap == null) return@pointerInput
+                    detectTransformGestures { centroid, pan, zoom, _ ->
+                        val size = latestContentSize
+                        if (size.width <= 0 || size.height <= 0) return@detectTransformGestures
+                        val current = latestViewport
+                        if (zoom != 1f || current.isZoomed) {
+                            val oSize = latestOuterSize
+                            val mappedCentroid = if (oSize.width > 0 && oSize.height > 0) {
+                                Offset(
+                                    x = centroid.x - (oSize.width - size.width) / 2f,
+                                    y = centroid.y - (oSize.height - size.height) / 2f,
+                                )
+                            } else {
+                                centroid
+                            }
+                            val next = current
+                                .zoomBy(factor = zoom, viewportSize = size, centroid = mappedCentroid)
+                                .panBy(pan = pan, viewportSize = size)
+                            latestOnViewportChange(next)
+                        }
+                    }
+                }
+                .pointerInput(bitmap != null) {
+                    if (bitmap == null) return@pointerInput
+                    awaitPointerEventScope {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.type == PointerEventType.Scroll) {
+                                val change = event.changes.firstOrNull() ?: continue
+                                val deltaY = change.scrollDelta.y
+                                if (deltaY == 0f) continue
+                                val size = latestContentSize
+                                val oSize = latestOuterSize
+                                val mappedPos = if (oSize.width > 0 && oSize.height > 0) {
+                                    Offset(
+                                        x = change.position.x - (oSize.width - size.width) / 2f,
+                                        y = change.position.y - (oSize.height - size.height) / 2f,
+                                    )
+                                } else {
+                                    change.position
+                                }
+                                val factor = if (deltaY < 0f) 1.2f else 1f / 1.2f
+                                val next = latestViewport.zoomBy(
+                                    factor = factor,
+                                    viewportSize = size,
+                                    centroid = mappedPos,
+                                )
+                                if (next != latestViewport) {
+                                    latestOnViewportChange(next)
+                                    change.consume()
+                                }
+                            }
+                        }
+                    }
+                },
         ) {
             if (bitmap != null) {
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = contentDesc,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize().padding(4.dp),
-                )
+                val aspect = (bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1).toFloat())
+                    .coerceIn(0.25f, 4f)
+                Box(
+                    modifier = Modifier
+                        .aspectRatio(aspect, matchHeightConstraintsFirst = false)
+                        .padding(4.dp)
+                        .onSizeChanged { measured ->
+                            contentSize = measured
+                            onContentSizeChanged(measured)
+                            val clamped = latestViewport.clamped(measured)
+                            if (clamped != latestViewport) {
+                                latestOnViewportChange(clamped)
+                            }
+                        }
+                        .graphicsLayer {
+                            scaleX = viewportState.scale
+                            scaleY = viewportState.scale
+                            translationX = viewportState.offsetX
+                            translationY = viewportState.offsetY
+                            transformOrigin = TransformOrigin.Center
+                        }
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onDoubleTap = { tapOffset ->
+                                    val cSize = latestContentSize
+                                    val cur = latestViewport
+                                    val screenTap = Offset(
+                                        x = (tapOffset.x - cSize.width / 2f) * cur.scale + cur.offsetX + cSize.width / 2f,
+                                        y = (tapOffset.y - cSize.height / 2f) * cur.scale + cur.offsetY + cSize.height / 2f,
+                                    )
+                                    latestOnViewportChange(cur.toggleDoubleTap(cSize, screenTap))
+                                },
+                            )
+                        },
+                ) {
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = contentDesc,
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             } else {
                 Text(
                     text = emptyText,

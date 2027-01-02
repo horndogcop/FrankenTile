@@ -56,12 +56,45 @@ fun resolveSliderStopFractions(
  *   always preserving both endpoints and landing strictly on reachable stop indices.
  * - Continuous sliders (`steps <= 0 && snapStops.isEmpty()`): evenly spaced ticks along `0f..1f`.
  */
+/**
+ * Maps explicit preset [tickValues] within [valueRange] to sorted, deduplicated normalized
+ * `[0f, 1f]` fractions. Unlike uniform Material step ticks, preset ticks stay visible even
+ * when the dynamic range endpoint is not a multiple of the snap interval (e.g. overlap max 127).
+ */
+fun resolvePresetTickFractions(
+    valueRange: ClosedFloatingPointRange<Float>,
+    tickValues: List<Float>,
+): List<Float> {
+    val span = valueRange.endInclusive - valueRange.start
+    if (span <= 0f || tickValues.isEmpty()) {
+        return if (tickValues.isNotEmpty() && valueRange.start in tickValues) listOf(0f) else emptyList()
+    }
+    val sorted = tickValues
+        .asSequence()
+        .filter { it.isFinite() && it >= valueRange.start - 1e-4f && it <= valueRange.endInclusive + 1e-4f }
+        .map { ((it - valueRange.start) / span).coerceIn(0f, 1f) }
+        .sorted()
+        .toList()
+    if (sorted.isEmpty()) return emptyList()
+    val deduped = ArrayList<Float>(sorted.size)
+    for (frac in sorted) {
+        if (deduped.isEmpty() || abs(frac - deduped.last()) > 1e-5f) {
+            deduped.add(frac)
+        }
+    }
+    return deduped
+}
+
 fun resolveWin32SliderTickFractions(
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int = 0,
     snapStops: List<Float> = emptyList(),
     maxTicks: Int = WIN32_SLIDER_MAX_TICKS,
+    tickValues: List<Float> = emptyList(),
 ): List<Float> {
+    if (tickValues.isNotEmpty()) {
+        return resolvePresetTickFractions(valueRange, tickValues)
+    }
     val stopFractions = resolveSliderStopFractions(valueRange, steps, snapStops)
     if (stopFractions.isEmpty()) {
         if (valueRange.endInclusive <= valueRange.start) return listOf(0f)

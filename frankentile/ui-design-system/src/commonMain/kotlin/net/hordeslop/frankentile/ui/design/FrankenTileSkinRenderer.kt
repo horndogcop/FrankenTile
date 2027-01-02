@@ -139,6 +139,7 @@ interface FrankenTileSkinRenderer {
         enabled: Boolean,
         steps: Int = 0,
         snapStops: List<Float> = emptyList(),
+        tickValues: List<Float> = emptyList(),
     )
 
     @Composable
@@ -160,6 +161,7 @@ interface FrankenTileSkinRenderer {
         snapStops: List<Float> = emptyList(),
         keyboardType: KeyboardType = KeyboardType.Number,
         fieldWidthDp: Int? = null,
+        tickValues: List<Float> = emptyList(),
     )
 
     @Composable

@@ -664,6 +664,7 @@ internal fun TilingConfigCard(
         val tilePresets = remember(tileSliderMax) {
             listOf(256, 512, 768, 1024, 1280, 1536).filter { it <= tileSliderMax }
         }
+        val tileTickValues = remember(tilePresets) { tilePresets.map { it.toFloat() } }
         val tileSizeFeedback = validateTileSizeInput(tileSizeDraft, job.mode)
 
         val overlapSliderMax = min(256, (cfg.tileSize / 2) - 1).coerceAtLeast(0)
@@ -682,9 +683,10 @@ internal fun TilingConfigCard(
         } else {
             0
         }
-        val overlapPresets = remember(cfg.tileSize) {
-            listOf(0, 32, 64, 96, 128, 256).filter { it < cfg.tileSize / 2 }
+        val overlapPresets = remember(overlapSliderMax) {
+            listOf(0, 32, 64, 96, 128, 256).filter { it <= overlapSliderMax }
         }
+        val overlapTickValues = remember(overlapPresets) { overlapPresets.map { it.toFloat() } }
         val overlapFeedback = validateOverlapInput(overlapDraft, cfg.tileSize)
 
         val applyTileSize = { size: Int ->
@@ -713,14 +715,9 @@ internal fun TilingConfigCard(
             },
             feedbackSeverity = tileSizeFeedback.severity,
             feedbackMessage = tileSizeFeedback.message,
-            quickPresets = tilePresets,
-            selectedPreset = cfg.tileSize,
-            onSelectPreset = { size ->
-                onTileSizeDraftChange(size.toString())
-                applyTileSize(size)
-            },
             steps = tileSteps,
             snapStops = tileSnapStops,
+            tickValues = tileTickValues,
         )
 
         FtSliderNumericField(
@@ -748,14 +745,9 @@ internal fun TilingConfigCard(
             },
             feedbackSeverity = overlapFeedback.severity,
             feedbackMessage = overlapFeedback.message,
-            quickPresets = overlapPresets,
-            selectedPreset = cfg.overlap,
-            onSelectPreset = { overlap ->
-                onOverlapDraftChange(overlap.toString())
-                onUpdateTileConfig(cfg.copy(overlap = overlap, featherWidthPx = overlap))
-            },
             steps = overlapSteps,
             snapStops = overlapSnapStops,
+            tickValues = overlapTickValues,
         )
 
         FtOptionRow(

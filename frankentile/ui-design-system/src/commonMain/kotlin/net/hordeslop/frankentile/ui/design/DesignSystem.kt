@@ -281,6 +281,7 @@ fun FtSlider(
     enabled: Boolean = true,
     steps: Int = 0,
     snapStops: List<Float> = emptyList(),
+    tickValues: List<Float> = emptyList(),
 ) {
     LocalFrankenTileSkin.current.renderer.Slider(
         value = value,
@@ -290,12 +291,13 @@ fun FtSlider(
         enabled = enabled,
         steps = steps,
         snapStops = snapStops,
+        tickValues = tickValues,
     )
 }
 
 /**
- * Combined slider and numeric text input with quick preset buttons. See [FtSlider] for [steps]
- * and [snapStops] stop-metadata semantics used to align Win32 trackbar ticks and discrete snapping.
+ * Combined slider and numeric text input with optional preset ticks and buttons. See [FtSlider] for
+ * [steps], [snapStops], and [tickValues] semantics used to align trackbar ticks and discrete snapping.
  */
 @Composable
 fun FtSliderNumericField(
@@ -316,6 +318,7 @@ fun FtSliderNumericField(
     snapStops: List<Float> = emptyList(),
     keyboardType: KeyboardType = KeyboardType.Number,
     fieldWidthDp: Int? = null,
+    tickValues: List<Float> = emptyList(),
 ) {
     LocalFrankenTileSkin.current.renderer.SliderNumericField(
         label = label,
@@ -335,6 +338,7 @@ fun FtSliderNumericField(
         snapStops = snapStops,
         keyboardType = keyboardType,
         fieldWidthDp = fieldWidthDp,
+        tickValues = tickValues,
     )
 }
 

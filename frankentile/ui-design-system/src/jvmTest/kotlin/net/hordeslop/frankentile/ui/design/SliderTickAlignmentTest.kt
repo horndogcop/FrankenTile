@@ -125,4 +125,56 @@ class SliderTickAlignmentTest {
         }
         assertEquals(0.40f, current, 1e-4f)
     }
+
+    @Test
+    fun presetTickValuesStayVisibleForLowNonUniformOverlapRange() {
+        val presets = listOf(0f, 32f, 64f, 96f)
+        val range = 0f..127f
+        val snapStops = listOf(0f, 16f, 32f, 48f, 64f, 80f, 96f, 112f, 127f)
+
+        val direct = resolvePresetTickFractions(valueRange = range, tickValues = presets)
+        val win32Ticks = resolveWin32SliderTickFractions(
+            valueRange = range,
+            steps = 0,
+            snapStops = snapStops,
+            tickValues = presets,
+        )
+
+        assertEquals(4, direct.size)
+        assertEquals(direct, win32Ticks)
+        presets.forEachIndexed { idx, preset ->
+            assertEquals(preset / 127f, win32Ticks[idx], 1e-5f)
+        }
+    }
+
+    @Test
+    fun presetTickValuesExcludeOutOfRangePresetsAndSkipNonPresetStops() {
+        val presets = listOf(256f, 512f, 768f, 1024f)
+        val range = 256f..576f
+        val ticks = resolvePresetTickFractions(valueRange = range, tickValues = presets)
+
+        assertEquals(2, ticks.size)
+        assertEquals(0f, ticks[0], 1e-5f)
+        assertEquals((512f - 256f) / (576f - 256f), ticks[1], 1e-5f)
+    }
+
+    @Test
+    fun modernSliderWithPresetTickValuesAcceptsNonUniformOverlapRange() = runComposeUiTest {
+        val skin = modernFrankenTileSkin(isDark = false)
+        var current by mutableFloatStateOf(32f)
+        setContent {
+            CompositionLocalProvider(LocalFrankenTileSkin provides skin) {
+                FtSlider(
+                    value = current,
+                    onValueChange = { current = it },
+                    valueRange = 0f..127f,
+                    steps = 0,
+                    snapStops = listOf(0f, 16f, 32f, 48f, 64f, 80f, 96f, 112f, 127f),
+                    tickValues = listOf(0f, 32f, 64f, 96f),
+                    modifier = Modifier.testTag("preset_ticks_modern_slider"),
+                )
+            }
+        }
+        onNodeWithTag("preset_ticks_modern_slider").assertExists()
+    }
 }

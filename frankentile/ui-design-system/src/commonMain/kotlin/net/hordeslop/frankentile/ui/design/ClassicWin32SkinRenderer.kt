@@ -725,13 +725,19 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         enabled: Boolean,
         steps: Int,
         snapStops: List<Float>,
+        tickValues: List<Float>,
     ) {
         val palette = LocalFrankenTileSkin.current.palette
         val rawSpan = valueRange.endInclusive - valueRange.start
         val span = rawSpan.coerceAtLeast(0.0001f)
         val fraction = if (rawSpan <= 0f) 0f else ((value - valueRange.start) / span).coerceIn(0f, 1f)
-        val tickFractions = remember(valueRange, steps, snapStops) {
-            resolveWin32SliderTickFractions(valueRange, steps, snapStops)
+        val tickFractions = remember(valueRange, steps, snapStops, tickValues) {
+            resolveWin32SliderTickFractions(
+                valueRange = valueRange,
+                steps = steps,
+                snapStops = snapStops,
+                tickValues = tickValues,
+            )
         }
         var trackWidthPx by remember { mutableIntStateOf(1) }
 
@@ -858,6 +864,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
         snapStops: List<Float>,
         keyboardType: KeyboardType,
         fieldWidthDp: Int?,
+        tickValues: List<Float>,
     ) {
         val palette = LocalFrankenTileSkin.current.palette
         val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
@@ -890,6 +897,7 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                     enabled = true,
                     steps = steps,
                     snapStops = snapStops,
+                    tickValues = tickValues,
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

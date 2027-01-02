@@ -3,6 +3,7 @@
 package net.hordeslop.frankentile.ui.design
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -396,27 +399,72 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         enabled: Boolean,
         steps: Int,
         snapStops: List<Float>,
+        tickValues: List<Float>,
     ) {
+        val skin = LocalFrankenTileSkin.current
         val effectiveSteps = when {
+            tickValues.isNotEmpty() -> 0
             steps > 0 -> steps
             snapStops.size >= 2 && areSliderStopsUniform(valueRange, snapStops) -> snapStops.size - 2
             else -> 0
         }
-        Material3Slider(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = { raw ->
-                val target = if (snapStops.isNotEmpty() || steps > 0) {
-                    snapSliderValue(raw, valueRange, steps, snapStops)
-                } else {
-                    raw
+        if (tickValues.isEmpty()) {
+            Material3Slider(
+                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                onValueChange = { raw ->
+                    val target = if (snapStops.isNotEmpty() || steps > 0) {
+                        snapSliderValue(raw, valueRange, steps, snapStops)
+                    } else {
+                        raw
+                    }
+                    onValueChange(target)
+                },
+                valueRange = valueRange,
+                steps = effectiveSteps,
+                enabled = enabled,
+                modifier = modifier,
+            )
+        } else {
+            val tickFractions = remember(valueRange, tickValues) {
+                resolvePresetTickFractions(valueRange, tickValues)
+            }
+            Column(modifier = modifier) {
+                Material3Slider(
+                    value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                    onValueChange = { raw ->
+                        val target = if (snapStops.isNotEmpty() || steps > 0) {
+                            snapSliderValue(raw, valueRange, steps, snapStops)
+                        } else {
+                            raw
+                        }
+                        onValueChange(target)
+                    },
+                    valueRange = valueRange,
+                    steps = 0,
+                    enabled = enabled,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp),
+                ) {
+                    val thumbInset = 10.dp.toPx()
+                    val usable = (size.width - thumbInset * 2f).coerceAtLeast(1f)
+                    val color = if (enabled) skin.palette.secondaryInk else skin.palette.disabledInk
+                    val stroke = 1.5.dp.toPx()
+                    for (frac in tickFractions) {
+                        val x = thumbInset + usable * frac
+                        drawLine(
+                            color = color,
+                            start = Offset(x, 0f),
+                            end = Offset(x, size.height),
+                            strokeWidth = stroke,
+                        )
+                    }
                 }
-                onValueChange(target)
-            },
-            valueRange = valueRange,
-            steps = effectiveSteps,
-            enabled = enabled,
-            modifier = modifier,
-        )
+            }
+        }
     }
 
     @Composable
@@ -438,6 +486,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
         snapStops: List<Float>,
         keyboardType: KeyboardType,
         fieldWidthDp: Int?,
+        tickValues: List<Float>,
     ) {
         val skin = LocalFrankenTileSkin.current
         val isError = feedbackSeverity == ConfigFeedbackSeverity.ERROR
@@ -473,6 +522,7 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                     enabled = true,
                     steps = steps,
                     snapStops = snapStops,
+                    tickValues = tickValues,
                     modifier = Modifier
                         .weight(1f)
                         .semantics {
