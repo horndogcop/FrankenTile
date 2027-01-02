@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import net.hordeslop.frankentile.core.horde.HordeCallException
+import net.hordeslop.frankentile.core.imaging.BenchmarkSamplePreset
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.DryRunEstimate
 import net.hordeslop.frankentile.core.model.HordeModelInfo
@@ -104,6 +105,9 @@ internal class AppController(
 
     fun loadSyntheticSample(settings: AppSettings) =
         jobCoordinator.loadSyntheticSample(settings)
+
+    fun loadBenchmarkSample(preset: BenchmarkSamplePreset, settings: AppSettings) =
+        jobCoordinator.loadBenchmarkSample(preset, settings)
 
     fun updateJobConfig(current: JobRecord, mode: UpscaleModeConfig, tileConfig: TileConfig) =
         jobCoordinator.updateJobConfig(current, mode, tileConfig)

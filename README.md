@@ -10,6 +10,7 @@ It breaks large images into overlapping tiles, upscales them remotely using **Al
 - **Kudos-safe workflow** — pre-flight `dry_run` cost estimates, single-tile test mode, crash-resumable checkpoints, and separate **Pause** (keep active Horde tasks alive) and **Cancel** (`DELETE` active tasks) controls.
 - **Clean seams** — premultiplied-alpha feathering (`Cosine`, `Smoothstep`, `Linear`), edge padding, optional transparent-pixel RGB stripping, source-anchored linear-RGB color matching, and offline re-stitching at zero kudos cost.
 - **Multiple formats** — upload as `WebP`, `PNG`, or `JPEG`; export as `Match Source`, `WebP`, `PNG`, or `JPEG`.
+- **Built-in local benchmark samples** — deterministic procedural test images (pixel art sprite, diagonal lines & micro-text, botanical foliage, portrait alpha cutout, and seam test grid) generated locally with zero downloads or kudos until you submit a job.
 
 ## Documentation
 

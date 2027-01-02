@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import net.hordeslop.frankentile.core.imaging.BenchmarkSamplePreset
 import net.hordeslop.frankentile.core.imaging.DefaultSeamHeatmapRenderer
 import net.hordeslop.frankentile.core.model.DryRunEstimate
 import net.hordeslop.frankentile.core.model.HordeModelInfo
@@ -117,8 +118,17 @@ fun EditorScreen(
     onLoadTileOutput: suspend (blobKey: String) -> RawPixelImage? = { null },
     onUpdateSplitFraction: (Float?) -> Unit = {},
     onCollapseToSingleColumn: (String) -> Unit = {},
+    onLoadBenchmarkSample: (BenchmarkSamplePreset) -> Unit = { onLoadSyntheticSample() },
     modifier: Modifier = Modifier,
 ) {
+    var showSamplePicker by remember { mutableStateOf(false) }
+    if (showSamplePicker) {
+        SamplePickerDialog(
+            onSelectSample = onLoadBenchmarkSample,
+            onDismiss = { showSamplePicker = false },
+        )
+    }
+
     val job = state.activeJob
     if (job == null) {
         EditorEmptyState(
@@ -126,7 +136,7 @@ fun EditorScreen(
             statusMessage = state.statusMessage,
             errorMessage = state.errorMessage,
             onPickImage = onPickImage,
-            onLoadSyntheticSample = onLoadSyntheticSample,
+            onLoadSyntheticSample = { showSamplePicker = true },
             modifier = modifier,
         )
         return
@@ -219,7 +229,7 @@ fun EditorScreen(
                 onToggleGrid = { showGrid = it },
                 onSelectTile = { selectedTileId = it },
                 onPickImage = onPickImage,
-                onLoadSyntheticSample = onLoadSyntheticSample,
+                onLoadSyntheticSample = { showSamplePicker = true },
                 onRenameJob = onRenameJob,
             )
 
@@ -595,7 +605,7 @@ private fun EditorEmptyState(
                 }
             }
             Text(
-                text = "The synthetic sample generates a 640×480 test grid with gradients, diagonal hairlines, and an alpha cutout ring so you can inspect tiling, seam heatmaps, and offline re-stitching without an API key.",
+                text = "Load curated local benchmark samples (pixel sprite, line art & micro-text, botanical foliage, portrait alpha cutout, or seam test grid) to evaluate resamplers, Alchemist upscalers, and stitching without an API key.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

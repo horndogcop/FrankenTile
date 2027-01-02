@@ -422,6 +422,18 @@ class DefaultSeamHeatmapRenderer : SeamHeatmapRenderer {
  * sharp diagonal/grid hairlines, a corner checkerboard, and a transparent alpha badge.
  */
 class DefaultSyntheticSampleGenerator : SyntheticSampleGenerator {
+    override fun generate(
+        preset: BenchmarkSamplePreset,
+        width: Int,
+        height: Int,
+    ): RawPixelImage = when (preset) {
+        BenchmarkSamplePreset.PIXEL_SPRITE -> BenchmarkSampleGenerators.generatePixelSprite(width, height)
+        BenchmarkSamplePreset.LINE_ART_MICRO_TEXT -> BenchmarkSampleGenerators.generateLineArtAndMicroText(width, height)
+        BenchmarkSamplePreset.BOTANICAL_TEXTURE -> BenchmarkSampleGenerators.generateBotanicalTexture(width, height)
+        BenchmarkSamplePreset.PORTRAIT_ALPHA_CUTOUT -> BenchmarkSampleGenerators.generatePortraitAlphaCutout(width, height)
+        BenchmarkSamplePreset.SYNTHETIC_GRID -> generate(width, height)
+    }
+
     override fun generate(width: Int, height: Int): RawPixelImage {
         require(width > 0 && height > 0) { "Sample dimensions must be positive" }
         val rgba = ByteArray(width * height * 4)

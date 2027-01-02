@@ -305,6 +305,7 @@ fun FrankenTileApp(
                             ),
                             onPickImage = { imagePicker.launch() },
                             onLoadSyntheticSample = { controller.loadSyntheticSample(settings) },
+                            onLoadBenchmarkSample = { preset -> controller.loadBenchmarkSample(preset, settings) },
                             onUpdateJobConfig = { mode, tileConfig ->
                                 activeJob?.let { controller.updateJobConfig(it, mode, tileConfig) }
                             },

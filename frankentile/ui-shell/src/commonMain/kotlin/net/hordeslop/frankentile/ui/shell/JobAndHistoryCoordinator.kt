@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import net.hordeslop.frankentile.core.horde.HordeModelCompatibility
+import net.hordeslop.frankentile.core.imaging.BenchmarkSamplePreset
 import net.hordeslop.frankentile.core.imaging.PreUpscalePipeline
 import net.hordeslop.frankentile.core.model.AppSettings
 import net.hordeslop.frankentile.core.model.JobId
@@ -154,24 +155,31 @@ internal class JobAndHistoryCoordinator(
         }
     }
 
-    fun loadSyntheticSample(settings: AppSettings) {
+    fun loadSyntheticSample(settings: AppSettings) =
+        loadBenchmarkSample(BenchmarkSamplePreset.SYNTHETIC_GRID, settings)
+
+    fun loadBenchmarkSample(preset: BenchmarkSamplePreset, settings: AppSettings) {
         scope.launch {
             state.editorBusy = true
             state.editorError = null
-            state.editorStatus = "Generating 640×480 synthetic test sample…"
+            state.editorStatus = "Generating ${preset.displayName} (${preset.defaultWidth}×${preset.defaultHeight})…"
             try {
-                val sample = container.syntheticSampleGenerator.generate(width = 640, height = 480)
+                val sample = container.syntheticSampleGenerator.generate(
+                    preset = preset,
+                    width = preset.defaultWidth,
+                    height = preset.defaultHeight,
+                )
                 val pngBytes = container.imageCodec.encode(sample, UploadFormat.PNG, 100)
                 createJobFromImageBytes(
                     bytes = pngBytes,
-                    title = "synthetic-sample-640x480.png",
+                    title = preset.fileName,
                     settings = settings,
                     predecoded = sample,
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
-                state.editorError = "Failed to generate synthetic sample: ${t.message}"
+                state.editorError = "Failed to generate sample '${preset.displayName}': ${t.message}"
                 state.editorStatus = null
             } finally {
                 state.editorBusy = false

@@ -76,4 +76,10 @@ interface SeamHeatmapRenderer {
 
 interface SyntheticSampleGenerator {
     fun generate(width: Int = 1024, height: Int = 768): RawPixelImage
+
+    fun generate(
+        preset: BenchmarkSamplePreset,
+        width: Int = preset.defaultWidth,
+        height: Int = preset.defaultHeight,
+    ): RawPixelImage = generate(width, height)
 }
