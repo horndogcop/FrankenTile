@@ -128,10 +128,12 @@ class UpscalerDropdownMigrationUiTest {
         }
 
         onNodeWithText("Upscale Mode").performClick()
+        onNodeWithText("Pre-Upscale & USM").performScrollTo().performClick()
         onNodeWithContentDescription(
             "Pass-1 Alchemist Upscaler, current: ${AlchemistUpscaler.REAL_ESRGAN_X4_PLUS.apiName} (${AlchemistUpscaler.REAL_ESRGAN_X4_PLUS.scaleFactor}×)",
         ).performScrollTo().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList))
 
+        onNodeWithText("Hires & Flags").performScrollTo().performClick()
         onNodeWithContentDescription("Inline Upscaler (post_processing), current: None")
             .performScrollTo()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.DropdownList))

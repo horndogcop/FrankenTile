@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +58,7 @@ import net.hordeslop.frankentile.ui.design.FtLabeledField
 import net.hordeslop.frankentile.ui.design.FtOptionRow
 import net.hordeslop.frankentile.ui.design.OptionPresentation
 import net.hordeslop.frankentile.ui.design.FtOutlinedButton
+import net.hordeslop.frankentile.ui.design.FtPropertySheet
 import net.hordeslop.frankentile.ui.design.FtSectionHeader
 import net.hordeslop.frankentile.ui.design.FtSlider
 import net.hordeslop.frankentile.ui.design.FtSliderNumericField
@@ -220,20 +222,35 @@ internal fun ModeConfigCard(
                     }
                 }
 
-                val activeModels = remember(mode.models) { mode.effectiveModels() }
-                val selectedModelInfos = remember(availableModels, activeModels) {
-                    val byName = availableModels.associateBy { it.name }
-                    activeModels.mapNotNull { byName[it] }
+                val skin = LocalFrankenTileSkin.current
+                val useNestedSubTabs = skin.capabilities.prefersPropertySheetSubTabs
+                var activeSubTab by remember(job.id) { mutableStateOf(Img2ImgSubTab.PROMPT_AND_MODEL) }
+
+                var scaleDraft by remember(job.id) {
+                    mutableStateOf(formatScaleFactor(mode.inlineUpscaleFactor).removeSuffix("×"))
+                }
+                LaunchedEffect(mode.inlineUpscaleFactor) {
+                    val parsedDraft = scaleDraft.trim().toDoubleOrNull()
+                    if (parsedDraft == null || abs(parsedDraft - mode.inlineUpscaleFactor) >= 1e-4) {
+                        scaleDraft = formatScaleFactor(mode.inlineUpscaleFactor).removeSuffix("×")
+                    }
                 }
 
-                SearchableI2iModelDropdown(
-                    selectedModels = activeModels,
-                    allModels = availableModels,
-                    isLoadingModels = isLoadingModels,
-                    onUpdateModels = { updated ->
-                        onUpdateMode(mode.withModels(updated))
-                    },
-                )
+                val promptAndModelContent: @Composable () -> Unit = {
+                    val activeModels = remember(mode.models) { mode.effectiveModels() }
+                    val selectedModelInfos = remember(availableModels, activeModels) {
+                        val byName = availableModels.associateBy { it.name }
+                        activeModels.mapNotNull { byName[it] }
+                    }
+
+                    SearchableI2iModelDropdown(
+                        selectedModels = activeModels,
+                        allModels = availableModels,
+                        isLoadingModels = isLoadingModels,
+                        onUpdateModels = { updated ->
+                            onUpdateMode(mode.withModels(updated))
+                        },
+                    )
 
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -398,15 +415,6 @@ internal fun ModeConfigCard(
                     )
                 }
 
-                var scaleDraft by remember(job.id) {
-                    mutableStateOf(formatScaleFactor(mode.inlineUpscaleFactor).removeSuffix("×"))
-                }
-                LaunchedEffect(mode.inlineUpscaleFactor) {
-                    val parsedDraft = scaleDraft.trim().toDoubleOrNull()
-                    if (parsedDraft == null || abs(parsedDraft - mode.inlineUpscaleFactor) >= 1e-4) {
-                        scaleDraft = formatScaleFactor(mode.inlineUpscaleFactor).removeSuffix("×")
-                    }
-                }
                 val scaleFeedback = validateOutputScaleInput(scaleDraft, allowBlank = false)
                 val scaleInvalid = scaleFeedback.severity == ConfigFeedbackSeverity.ERROR
 
@@ -442,113 +450,6 @@ internal fun ModeConfigCard(
                     )
                 }
 
-                PreUpscaleAndSharpenSection(
-                    job = job,
-                    mode = mode,
-                    onUpdateMode = { onUpdateMode(it) },
-                    onClearPreUpscaleCache = onClearPreUpscaleCache,
-                )
-
-                FtSectionHeader(
-                    title = "Hires Fix & Inline Upscaler",
-                    subtitle = "AI Horde worker-side 2-pass refinement (hires_fix) and optional post_processing upscaler.",
-                )
-
-                FtSwitchRow(
-                    label = "Enable hires_fix",
-                    description = "Runs diffusion at base resolution before upscaling to tile target. Increases kudos cost and requires workers with hires_fix support.",
-                    checked = mode.hiresFix,
-                    onCheckedChange = { enabled -> onUpdateMode(mode.copy(hiresFix = enabled)) },
-                )
-
-                if (mode.hiresFix) {
-                    FtBanner(
-                        message = "hires_fix adds a second diffusion pass inside the worker (higher kudos cost; best when requested tile output exceeds model native resolution).",
-                    )
-                    FtSwitchRow(
-                        label = "Custom hires_fix denoising strength",
-                        description = "Override the worker's default second-pass denoising strength (0.05–1.00).",
-                        checked = mode.hiresFixDenoisingStrength != null,
-                        onCheckedChange = { custom ->
-                            val nextStrength = if (custom) (mode.hiresFixDenoisingStrength ?: 0.45f) else null
-                            onUpdateMode(mode.copy(hiresFixDenoisingStrength = nextStrength))
-                        },
-                    )
-                    val strength = mode.hiresFixDenoisingStrength
-                    if (strength != null) {
-                        Text(
-                            text = "Hires fix denoising strength: ${formatDecimal(strength.toDouble(), 2)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        val hiresSteps = (((UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH - 0.05f) * 20f).roundToInt() - 1).coerceAtLeast(0)
-                        FtSlider(
-                            value = strength,
-                            onValueChange = { raw ->
-                                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(
-                                    0.05f,
-                                    UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH,
-                                )
-                                onUpdateMode(mode.copy(hiresFixDenoisingStrength = snapped))
-                            },
-                            valueRange = 0.05f..UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH,
-                            steps = hiresSteps,
-                            modifier = Modifier.semantics {
-                                contentDescription = "Hires fix denoising strength"
-                                stateDescription = formatDecimal(strength.toDouble(), 2)
-                            },
-                        )
-                    }
-                }
-
-                val inlineUpscalerOptions = remember { listOf<AlchemistUpscaler?>(null) + AlchemistUpscaler.entries }
-                FtDropdownSelector(
-                    label = "Inline Upscaler (post_processing)",
-                    options = inlineUpscalerOptions,
-                    selected = mode.inlineUpscaler,
-                    optionLabel = { it?.let { upscaler -> "${upscaler.apiName} (${upscaler.scaleFactor}×)" } ?: "None" },
-                    onSelect = { chosen -> onUpdateMode(mode.copy(inlineUpscaler = chosen)) },
-                )
-                val selectedInlineUpscaler = mode.inlineUpscaler
-                if (selectedInlineUpscaler != null) {
-                    Text(
-                        text = "Worker applies ${selectedInlineUpscaler.apiName} in post_processing after img2img diffusion (increases kudos cost; returned pixels are reconciled to tile target dimensions).",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                FtSwitchRow(
-                    label = "Use shared seed across tiles",
-                    checked = mode.useSharedSeed,
-                    onCheckedChange = { onUpdateMode(mode.copy(useSharedSeed = it)) },
-                )
-                if (mode.useSharedSeed) {
-                    FtLabeledField(
-                        label = "Shared seed (blank = random)",
-                        value = sharedSeed,
-                        onValueChange = {
-                            sharedSeed = it
-                            onUpdateMode(mode.copy(sharedSeed = it.trim()))
-                        },
-                        keyboardType = KeyboardType.Number,
-                        modifier = Modifier.onFocusChanged { sharedSeedFocused = it.hasFocus },
-                    )
-                }
-
-                FtSwitchRow(
-                    label = "Allow NSFW",
-                    description = "Permits unfiltered generation on AI Horde (mutually exclusive with Censor NSFW).",
-                    checked = mode.nsfw,
-                    onCheckedChange = { enabled -> onUpdateMode(mode.withNsfw(enabled)) },
-                )
-                FtSwitchRow(
-                    label = "Censor NSFW",
-                    description = "Requests server-side censoring of NSFW outputs (mutually exclusive with Allow NSFW).",
-                    checked = mode.censorNsfw,
-                    onCheckedChange = { enabled -> onUpdateMode(mode.withCensorNsfw(enabled)) },
-                )
-
                 if (dryRunEstimate != null) {
                     val tileCount = dryRunEstimate.tileCount.coerceAtLeast(1)
                     val totalKudos = dryRunEstimate.kudos * tileCount
@@ -574,9 +475,151 @@ internal fun ModeConfigCard(
                             resplitNote,
                     )
                 }
+                }
+
+                val hiresAndFlagsContent: @Composable () -> Unit = {
+                    FtSectionHeader(
+                        title = "Hires Fix & Inline Upscaler",
+                        subtitle = "AI Horde worker-side 2-pass refinement (hires_fix) and optional post_processing upscaler.",
+                    )
+
+                    FtSwitchRow(
+                        label = "Enable hires_fix",
+                        description = "Runs diffusion at base resolution before upscaling to tile target. Increases kudos cost and requires workers with hires_fix support.",
+                        checked = mode.hiresFix,
+                        onCheckedChange = { enabled -> onUpdateMode(mode.copy(hiresFix = enabled)) },
+                    )
+
+                    if (mode.hiresFix) {
+                        FtBanner(
+                            message = "hires_fix adds a second diffusion pass inside the worker (higher kudos cost; best when requested tile output exceeds model native resolution).",
+                        )
+                        FtSwitchRow(
+                            label = "Custom hires_fix denoising strength",
+                            description = "Override the worker's default second-pass denoising strength (0.05–1.00).",
+                            checked = mode.hiresFixDenoisingStrength != null,
+                            onCheckedChange = { custom ->
+                                val nextStrength = if (custom) (mode.hiresFixDenoisingStrength ?: 0.45f) else null
+                                onUpdateMode(mode.copy(hiresFixDenoisingStrength = nextStrength))
+                            },
+                        )
+                        val strength = mode.hiresFixDenoisingStrength
+                        if (strength != null) {
+                            Text(
+                                text = "Hires fix denoising strength: ${formatDecimal(strength.toDouble(), 2)}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            val hiresSteps = (((UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH - 0.05f) * 20f).roundToInt() - 1).coerceAtLeast(0)
+                            FtSlider(
+                                value = strength,
+                                onValueChange = { raw ->
+                                    val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(
+                                        0.05f,
+                                        UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH,
+                                    )
+                                    onUpdateMode(mode.copy(hiresFixDenoisingStrength = snapped))
+                                },
+                                valueRange = 0.05f..UpscaleModeConfig.Img2Img.MAX_HIRES_FIX_DENOISING_STRENGTH,
+                                steps = hiresSteps,
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Hires fix denoising strength"
+                                    stateDescription = formatDecimal(strength.toDouble(), 2)
+                                },
+                            )
+                        }
+                    }
+
+                    val inlineUpscalerOptions = remember { listOf<AlchemistUpscaler?>(null) + AlchemistUpscaler.entries }
+                    FtDropdownSelector(
+                        label = "Inline Upscaler (post_processing)",
+                        options = inlineUpscalerOptions,
+                        selected = mode.inlineUpscaler,
+                        optionLabel = { it?.let { upscaler -> "${upscaler.apiName} (${upscaler.scaleFactor}×)" } ?: "None" },
+                        onSelect = { chosen -> onUpdateMode(mode.copy(inlineUpscaler = chosen)) },
+                    )
+                    val selectedInlineUpscaler = mode.inlineUpscaler
+                    if (selectedInlineUpscaler != null) {
+                        Text(
+                            text = "Worker applies ${selectedInlineUpscaler.apiName} in post_processing after img2img diffusion (increases kudos cost; returned pixels are reconciled to tile target dimensions).",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+
+                    FtSwitchRow(
+                        label = "Use shared seed across tiles",
+                        checked = mode.useSharedSeed,
+                        onCheckedChange = { onUpdateMode(mode.copy(useSharedSeed = it)) },
+                    )
+                    if (mode.useSharedSeed) {
+                        FtLabeledField(
+                            label = "Shared seed (blank = random)",
+                            value = sharedSeed,
+                            onValueChange = {
+                                sharedSeed = it
+                                onUpdateMode(mode.copy(sharedSeed = it.trim()))
+                            },
+                            keyboardType = KeyboardType.Number,
+                            modifier = Modifier.onFocusChanged { sharedSeedFocused = it.hasFocus },
+                        )
+                    }
+
+                    FtSwitchRow(
+                        label = "Allow NSFW",
+                        description = "Permits unfiltered generation on AI Horde (mutually exclusive with Censor NSFW).",
+                        checked = mode.nsfw,
+                        onCheckedChange = { enabled -> onUpdateMode(mode.withNsfw(enabled)) },
+                    )
+                    FtSwitchRow(
+                        label = "Censor NSFW",
+                        description = "Requests server-side censoring of NSFW outputs (mutually exclusive with Allow NSFW).",
+                        checked = mode.censorNsfw,
+                        onCheckedChange = { enabled -> onUpdateMode(mode.withCensorNsfw(enabled)) },
+                    )
+                }
+
+                if (useNestedSubTabs) {
+                    FtPropertySheet(
+                        selectedIndex = activeSubTab.ordinal,
+                        tabs = Img2ImgSubTab.entries.map { it.label },
+                        onSelectTab = { idx ->
+                            Img2ImgSubTab.entries.getOrNull(idx)?.let { activeSubTab = it }
+                        },
+                        fillHeight = false,
+                        sheetModifier = Modifier.padding(skin.metrics.cardPadding),
+                        verticalArrangement = Arrangement.spacedBy(skin.metrics.sectionGap),
+                    ) {
+                        when (activeSubTab) {
+                            Img2ImgSubTab.PROMPT_AND_MODEL -> promptAndModelContent()
+                            Img2ImgSubTab.PRE_UPSCALE -> PreUpscaleAndSharpenSection(
+                                job = job,
+                                mode = mode,
+                                onUpdateMode = { onUpdateMode(it) },
+                                onClearPreUpscaleCache = onClearPreUpscaleCache,
+                            )
+                            Img2ImgSubTab.HIRES_AND_FLAGS -> hiresAndFlagsContent()
+                        }
+                    }
+                } else {
+                    promptAndModelContent()
+                    PreUpscaleAndSharpenSection(
+                        job = job,
+                        mode = mode,
+                        onUpdateMode = { onUpdateMode(it) },
+                        onClearPreUpscaleCache = onClearPreUpscaleCache,
+                    )
+                    hiresAndFlagsContent()
+                }
             }
         }
     }
+}
+
+private enum class Img2ImgSubTab(val label: String) {
+    PROMPT_AND_MODEL("Prompt & Model"),
+    PRE_UPSCALE("Pre-Upscale & USM"),
+    HIRES_AND_FLAGS("Hires & Flags"),
 }
 
 @Composable
