@@ -191,7 +191,7 @@ sealed interface UpscaleModeConfig {
         init {
             require(denoisingStrength in 0f..1f) { "denoisingStrength must be in 0..1" }
             require(steps > 0) { "steps must be positive" }
-            require(cfgScale > 0f) { "cfgScale must be positive" }
+            require(cfgScale.isFinite() && cfgScale >= 0f) { "cfgScale must be non-negative" }
             require(
                 hiresFixDenoisingStrength == null ||
                     (hiresFixDenoisingStrength.isFinite() &&

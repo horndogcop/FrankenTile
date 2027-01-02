@@ -927,11 +927,13 @@ object ClassicWin32SkinRenderer : FrankenTileSkinRenderer {
                                 .semantics { contentDescription = "$label manual input" },
                         )
                     }
-                    Text(
-                        text = unitLabel,
-                        style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
-                        color = palette.secondaryInk,
-                    )
+                    if (unitLabel.isNotBlank()) {
+                        Text(
+                            text = unitLabel,
+                            style = win32TextStyle(fontSize = 11.sp, lineHeight = 13.sp),
+                            color = palette.secondaryInk,
+                        )
+                    }
                 }
             }
             if (quickPresets.isNotEmpty() && onSelectPreset != null) {

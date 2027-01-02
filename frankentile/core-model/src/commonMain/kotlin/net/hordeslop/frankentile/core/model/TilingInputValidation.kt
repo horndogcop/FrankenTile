@@ -86,6 +86,81 @@ fun validateOutputScaleInput(
     )
 }
 
+const val IMG2IMG_STEPS_SLIDER_MIN: Int = 1
+const val IMG2IMG_STEPS_SLIDER_MAX: Int = 50
+const val IMG2IMG_STEPS_MAX_INPUT: Int = 100
+/** Interior stops for integers 1..50 (49 intervals = 48 interior steps). */
+const val IMG2IMG_STEPS_SLIDER_STEPS: Int = 48
+
+const val IMG2IMG_CFG_MIN: Float = 0.0f
+const val IMG2IMG_CFG_MAX: Float = 30.0f
+const val IMG2IMG_CFG_STEP: Float = 0.5f
+
+fun validateStepsInput(rawText: String): TilingInputFeedback {
+    val trimmed = rawText.trim()
+    val parsed = trimmed.toIntOrNull()
+        ?: return TilingInputFeedback(
+            parsedValue = null,
+            isApplicable = false,
+            severity = ConfigFeedbackSeverity.ERROR,
+            message = "Enter a whole number ($IMG2IMG_STEPS_SLIDER_MIN–$IMG2IMG_STEPS_MAX_INPUT).",
+        )
+    if (parsed !in IMG2IMG_STEPS_SLIDER_MIN..IMG2IMG_STEPS_MAX_INPUT) {
+        return TilingInputFeedback(
+            parsedValue = parsed,
+            isApplicable = false,
+            severity = ConfigFeedbackSeverity.ERROR,
+            message = "Steps must be between $IMG2IMG_STEPS_SLIDER_MIN and $IMG2IMG_STEPS_MAX_INPUT.",
+        )
+    }
+    return if (parsed > IMG2IMG_STEPS_SLIDER_MAX) {
+        TilingInputFeedback(
+            parsedValue = parsed,
+            isApplicable = true,
+            severity = ConfigFeedbackSeverity.WARNING,
+            message = "Above $IMG2IMG_STEPS_SLIDER_MAX steps increases kudos cost and queue time.",
+        )
+    } else {
+        TilingInputFeedback(
+            parsedValue = parsed,
+            isApplicable = true,
+            severity = ConfigFeedbackSeverity.NONE,
+            message = null,
+        )
+    }
+}
+
+fun validateCfgScaleInput(rawText: String): OutputScaleInputFeedback {
+    val trimmed = rawText.trim()
+    val parsed = trimmed.toDoubleOrNull()
+    if (parsed == null || !parsed.isFinite() || parsed < IMG2IMG_CFG_MIN.toDouble() || parsed > IMG2IMG_CFG_MAX.toDouble()) {
+        return OutputScaleInputFeedback(
+            parsedValue = parsed,
+            isBlank = trimmed.isEmpty(),
+            isApplicable = false,
+            severity = ConfigFeedbackSeverity.ERROR,
+            message = "0.0–30.0",
+        )
+    }
+    val stepRemainder = kotlin.math.abs((parsed / IMG2IMG_CFG_STEP.toDouble()) - kotlin.math.round(parsed / IMG2IMG_CFG_STEP.toDouble()))
+    if (stepRemainder > 1e-4) {
+        return OutputScaleInputFeedback(
+            parsedValue = parsed,
+            isBlank = false,
+            isApplicable = false,
+            severity = ConfigFeedbackSeverity.ERROR,
+            message = "Use 0.5 steps",
+        )
+    }
+    return OutputScaleInputFeedback(
+        parsedValue = parsed,
+        isBlank = false,
+        isApplicable = true,
+        severity = ConfigFeedbackSeverity.NONE,
+        message = null,
+    )
+}
+
 fun validateOverlapInput(rawText: String, tileSize: Int): TilingInputFeedback {
     val maxAllowed = ((tileSize / 2) - 1).coerceAtLeast(0)
     val trimmed = rawText.trim()

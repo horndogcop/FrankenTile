@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,13 +37,18 @@ import net.hordeslop.frankentile.core.model.TileConfig
 import net.hordeslop.frankentile.core.model.UploadFormat
 import net.hordeslop.frankentile.core.model.UpscaleModeConfig
 import net.hordeslop.frankentile.core.model.ConfigFeedbackSeverity
+import net.hordeslop.frankentile.core.model.IMG2IMG_STEPS_SLIDER_MAX
+import net.hordeslop.frankentile.core.model.IMG2IMG_STEPS_SLIDER_MIN
+import net.hordeslop.frankentile.core.model.IMG2IMG_STEPS_SLIDER_STEPS
 import net.hordeslop.frankentile.core.model.OUTPUT_SCALE_SLIDER_MAX
 import net.hordeslop.frankentile.core.model.OUTPUT_SCALE_SLIDER_MIN
 import net.hordeslop.frankentile.core.model.OUTPUT_SCALE_SLIDER_STEPS
 import net.hordeslop.frankentile.core.model.maxPlannableTileSize
 import net.hordeslop.frankentile.core.model.snapOutputScaleSlider
+import net.hordeslop.frankentile.core.model.validateCfgScaleInput
 import net.hordeslop.frankentile.core.model.validateOutputScaleInput
 import net.hordeslop.frankentile.core.model.validateOverlapInput
+import net.hordeslop.frankentile.core.model.validateStepsInput
 import net.hordeslop.frankentile.core.model.validateTileSizeInput
 import net.hordeslop.frankentile.core.persistence.JobRecord
 import net.hordeslop.frankentile.ui.design.FtBanner
@@ -327,25 +333,38 @@ internal fun ModeConfigCard(
                     },
                 )
 
-                val stepsInvalid = stepsText.trim().toIntOrNull()?.let { it !in 1..150 } != false
-                val cfgInvalid = cfgText.trim().toFloatOrNull()?.let { !it.isFinite() || it !in 1f..30f } != false
+                val stepsFeedback = validateStepsInput(stepsText)
+                val cfgFeedback = validateCfgScaleInput(cfgText)
+                val cfgInvalid = cfgFeedback.severity == ConfigFeedbackSeverity.ERROR
+                val isWin32Skin = LocalFrankenTileSkin.current.capabilities.usesBeveledBorders
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    FtLabeledField(
+                    FtSliderNumericField(
                         label = "Steps",
-                        value = stepsText,
-                        onValueChange = {
-                            stepsText = it
-                            val parsed = it.trim().toIntOrNull()
-                            if (parsed != null && parsed in 1..150) {
+                        valueText = stepsText,
+                        onValueTextChange = { raw ->
+                            stepsText = raw
+                            val check = validateStepsInput(raw)
+                            val parsed = check.parsedValue
+                            if (check.isApplicable && parsed != null) {
                                 onUpdateMode(mode.copy(steps = parsed))
                             }
                         },
-                        keyboardType = KeyboardType.Number,
-                        isError = stepsInvalid,
-                        supportingText = if (stepsInvalid) "1–150" else null,
+                        sliderValue = mode.steps.toFloat().coerceIn(IMG2IMG_STEPS_SLIDER_MIN.toFloat(), IMG2IMG_STEPS_SLIDER_MAX.toFloat()),
+                        sliderRange = IMG2IMG_STEPS_SLIDER_MIN.toFloat()..IMG2IMG_STEPS_SLIDER_MAX.toFloat(),
+                        onSliderValueChange = { raw ->
+                            val snapped = raw.roundToInt().coerceIn(IMG2IMG_STEPS_SLIDER_MIN, IMG2IMG_STEPS_SLIDER_MAX)
+                            stepsText = snapped.toString()
+                            onUpdateMode(mode.copy(steps = snapped))
+                        },
+                        unitLabel = "",
+                        feedbackSeverity = stepsFeedback.severity,
+                        feedbackMessage = stepsFeedback.message,
+                        steps = IMG2IMG_STEPS_SLIDER_STEPS,
+                        fieldWidthDp = if (isWin32Skin) 44 else 72,
                         modifier = Modifier
                             .weight(1f)
                             .onFocusChanged { stepsFocused = it.hasFocus },
@@ -353,18 +372,19 @@ internal fun ModeConfigCard(
                     FtLabeledField(
                         label = "CFG Scale",
                         value = cfgText,
-                        onValueChange = {
-                            cfgText = it
-                            val parsed = it.trim().toFloatOrNull()
-                            if (parsed != null && parsed.isFinite() && parsed in 1f..30f) {
-                                onUpdateMode(mode.copy(cfgScale = parsed))
+                        onValueChange = { raw ->
+                            cfgText = raw
+                            val check = validateCfgScaleInput(raw)
+                            val parsed = check.parsedValue
+                            if (check.isApplicable && parsed != null) {
+                                onUpdateMode(mode.copy(cfgScale = parsed.toFloat()))
                             }
                         },
                         keyboardType = KeyboardType.Decimal,
                         isError = cfgInvalid,
-                        supportingText = if (cfgInvalid) "1.0–30.0" else null,
+                        supportingText = if (cfgInvalid) cfgFeedback.message else null,
                         modifier = Modifier
-                            .weight(1f)
+                            .width(if (isWin32Skin) 84.dp else 108.dp)
                             .onFocusChanged { cfgFocused = it.hasFocus },
                     )
                 }

@@ -487,7 +487,9 @@ object ModernSkinRenderer : FrankenTileSkinRenderer {
                     isError = isError,
                     colors = fieldColors,
                     textStyle = MaterialTheme.typography.bodyMedium.withTabularNumerals(),
-                    suffix = { Text(unitLabel, style = MaterialTheme.typography.labelMedium) },
+                    suffix = if (unitLabel.isNotBlank()) {
+                        { Text(unitLabel, style = MaterialTheme.typography.labelMedium) }
+                    } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
                     shape = RoundedCornerShape(skin.metrics.fieldCornerRadius),
                     modifier = Modifier
